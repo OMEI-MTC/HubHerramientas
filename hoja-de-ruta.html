@@ -810,7 +810,6 @@
     color: #1F2937; text-align: left; white-space: normal; display: none; pointer-events: none; }
   .tip-motivo.visible { display: block; }
   .tip-motivo h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #B5651D; margin: 0 0 6px; }
-  .tip-motivo .tip-meta { margin-top: 8px; font-size: 11px; color: #6B7280; border-top: 1px dashed #E5E7EB; padding-top: 6px; }
 </style>
 </head>
 <body>
@@ -2545,7 +2544,7 @@ function chipEstadoCumpl(estado, eh) {
   const motivo = estado === 'Reprogramado' && eh ? String(eh.motivo || '').trim() : '';
   const estilo = `display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600;background:${e.bg};color:${e.color};white-space:nowrap`;
   if (!motivo) return `<span style="${estilo}">${e.ico} ${esc(estado)}</span>`;
-  return `<span class="chip-motivo" tabindex="0" style="${estilo}" data-motivo="${esc(motivo)}" data-fecha="${esc(eh.fechaReg || '')}" aria-label="Reprogramado. Motivo: ${esc(motivo)}">${e.ico} ${esc(estado)} <span style="opacity:.8">ⓘ</span></span>`;
+  return `<span class="chip-motivo" tabindex="0" style="${estilo}" data-motivo="${esc(motivo)}" aria-label="Reprogramado. Motivo: ${esc(motivo)}">${e.ico} ${esc(estado)} <span style="opacity:.8">ⓘ</span></span>`;
 }
 
 // Ventana flotante con el motivo de reprogramación (una sola para toda la página).
@@ -2559,8 +2558,7 @@ function chipEstadoCumpl(estado, eh) {
   let actual = null;
   const mostrar = chip => {
     actual = chip;
-    tip.innerHTML = `<h4>📅 Motivo de reprogramación</h4>${esc(chip.dataset.motivo)}` +
-      (chip.dataset.fecha ? `<div class="tip-meta">Registrado el ${esc(chip.dataset.fecha)}</div>` : '');
+    tip.innerHTML = `<h4>📅 Motivo de reprogramación</h4>${esc(chip.dataset.motivo)}`;
     tip.classList.add('visible');
     const r = chip.getBoundingClientRect();
     const w = tip.offsetWidth, h = tip.offsetHeight;

@@ -146,7 +146,6 @@
     display:none; pointer-events:none; }
   .tip-motivo.visible { display:block; }
   .tip-motivo h4 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:#8a6200; margin:0 0 5px; }
-  .tip-motivo .tip-meta { margin-top:7px; font-size:11px; color:#6B7280; border-top:1px dashed #E5E7EB; padding-top:5px; }
 
   /* Modales */
   .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:500; align-items:center; justify-content:center; padding:20px; }
@@ -542,7 +541,7 @@ function chipEstado(e, h){
   if(!e) return '—';
   const motivo = k.startsWith('reprogramado') && h ? String(h.motivo||'').trim() : '';
   if(!motivo) return '<span class="est '+cls+'">'+escapeHtml(e)+'</span>';
-  return '<span class="est '+cls+' chip-motivo" tabindex="0" data-motivo="'+escapeHtml(motivo)+'" data-fecha="'+escapeHtml(h.regTxt||'')+'" aria-label="Reprogramado. Motivo: '+escapeHtml(motivo)+'">'+escapeHtml(e)+' <span style="opacity:.8">ⓘ</span></span>';
+  return '<span class="est '+cls+' chip-motivo" tabindex="0" data-motivo="'+escapeHtml(motivo)+'" aria-label="Reprogramado. Motivo: '+escapeHtml(motivo)+'">'+escapeHtml(e)+' <span style="opacity:.8">ⓘ</span></span>';
 }
 
 // Ventana flotante con el motivo de reprogramación (una sola para toda la página).
@@ -554,8 +553,7 @@ function chipEstado(e, h){
   let actual=null;
   const mostrar=chip=>{
     actual=chip;
-    tip.innerHTML='<h4>📅 Motivo de reprogramación</h4>'+escapeHtml(chip.dataset.motivo)+
-      (chip.dataset.fecha ? '<div class="tip-meta">Registrado el '+escapeHtml(chip.dataset.fecha)+'</div>' : '');
+    tip.innerHTML='<h4>📅 Motivo de reprogramación</h4>'+escapeHtml(chip.dataset.motivo);
     tip.classList.add('visible');
     const r=chip.getBoundingClientRect(), w=tip.offsetWidth, hh=tip.offsetHeight;
     const left=Math.min(Math.max(8, r.right-w), window.innerWidth-w-8);
