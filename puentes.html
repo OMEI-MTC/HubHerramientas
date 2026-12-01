@@ -112,6 +112,29 @@
   .lista-cambios { border:1px solid var(--border); border-radius:8px; font-size:13px; max-height:220px; overflow:auto; }
   .lista-cambios div { padding:8px 12px; border-top:1px solid #EEF1F5; } .lista-cambios div:first-child { border-top:0; }
   .aviso-flot { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1F2933; color:#fff; padding:12px 18px; border-radius:10px; font-size:14px; z-index:60; box-shadow:0 8px 24px rgba(0,0,0,.25); max-width:90vw; }
+  /* Filtros de selección múltiple (v2) */
+  .pill.on::before { content:"✓ "; }
+  .pill.todas.on::before { content:""; }
+  .ms { position:relative; }
+  .ms-btn { font-family:inherit; font-size:13px; font-weight:700; padding:8px 14px; border:1px solid #C9D2DC; border-radius:8px; background:#fff; color:#1F2933; min-height:40px; min-width:260px; text-align:left; cursor:pointer; }
+  .ms-btn.act { border-color:var(--blue); color:var(--blue); background:var(--blue-lt); }
+  .ms-list { position:absolute; z-index:20; top:44px; left:0; background:#fff; border:1px solid #C9D2DC; border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.12); padding:6px; max-height:300px; overflow:auto; min-width:280px; display:none; }
+  .ms.open .ms-list { display:block; }
+  .ms-list label { display:flex; gap:8px; align-items:center; padding:5px 8px; font-size:13px; font-weight:500; min-width:0; cursor:pointer; border-radius:6px; }
+  .ms-list label:hover { background:#F5F7FA; }
+  .ms-list .ms-n { margin-left:auto; color:var(--text-3); font-size:12px; }
+  .activos { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:13px; }
+  .activos .x { background:var(--blue-lt); color:var(--blue); border-radius:999px; padding:3px 10px; font-weight:700; }
+  .limpiar { font-family:inherit; font-size:13px; font-weight:700; color:var(--red); background:none; border:0; cursor:pointer; text-decoration:underline; }
+  .kpis { grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); }
+  .grid2 { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:16px; align-items:start; }
+  .barras-1 { display:flex; flex-direction:column; gap:2px; }
+  .barras-1 .barra { grid-template-columns:150px 1fr 48px; }
+  .mini { min-width:0; font-size:13px; } .mini th, .mini td { padding:7px 10px; } .mini td:first-child { font-weight:700; }
+  .calidad { background:#FFF6E8; border:1px solid #F2C17D; border-radius:10px; padding:10px 14px; font-size:13px; }
+  .tag { font-size:11px; color:var(--text-3); font-weight:500; }
+  .obs { display:block; font-size:11px; color:#8A4B00; font-weight:500; margin-top:2px; }
+  @media (max-width:980px){ .grid2 { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -134,14 +157,13 @@
     <div class="head">
       <div>
         <h1>Puentes del MTC</h1>
-        <p class="sub">Información reportada por cada órgano. Las cifras de una pestaña no se suman con las de otra.</p>
+        <p class="sub">Inventario nacional unificado de puentes · PVN, DGPPT (concesiones) y PVD</p>
       </div>
       <button class="btn btn-excel" id="btn-excel" type="button">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Descargar Excel
+        Descargar inventario filtrado
       </button>
     </div>
-    <nav class="tabs" id="tabs"></nav>
     <div id="contenido"><div class="estado">Cargando información…</div></div>
   </div>
 </main>
@@ -155,9 +177,13 @@
 const URL_PUBLICADA = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ5SK2Gqdw1braZA5s1yKGTlKUuptHXeXi4p93pkc2pJZ0flhcDgILsWU3_lqKdvbYOXJ-h_eO39Tto/pub';
 // Aplicación web del Apps Script del Sheet (Implementar → Aplicación web). Recibe el estado situacional.
 const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxCVxza9_p7yd6nVYjtHmXkotJuKHre3aQwZkBKIC-OrfR21Sl9aPaurizlOSm4mys5/exec';
-const GID = { PVN: '260217824', DGPPT: '1059504539', PVD: '321728799', Control: '65635837' };
+// Pestaña "Inventario" (la crea el script en la primera carga) y pestaña "Control"
+const GID = { Inventario: '1736044441', Control: '65635837' };
 
 const CORS_PROXIES = [ u => u, u => 'https://corsproxy.io/?' + encodeURIComponent(u), u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) ];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const pct = (n, t) => t ? Math.round(n / t * 100) + '%' : '0%';
+const contar = (rows, f) => rows.filter(f).length;
 async function traer(url){
   let ultimo = null;
   for (const fn of CORS_PROXIES){
@@ -182,215 +208,170 @@ function leerCSV(t){
   return filas.filter(f => f.some(x => x.trim())).map(f => { const o = {}; cab.forEach((h, i) => o[h] = (f[i] || '').trim()); return o; });
 }
 const fmt = n => Number(n).toLocaleString('es-PE');
-const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
-const pct = (n, t) => t ? Math.round(n / t * 100) + '%' : '0%';
-const contar = (rows, f) => rows.filter(f).length;
+const num = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isNaN(n) ? null : n; };
+
+// ── Campos de la pestaña Inventario ─────────────────────────────────────────
+const C = { num:'N°', unidad:'Unidad reportante', resp:'Responsable', dep:'Departamento', nombre:'Nombre del puente', lon:'Longitud (m)',
+  tipo:'Tipo', cond:'Condición', sit:'Situación', obs:'Observaciones de la carga' };
+const CAMPO_ESTADO = 'Estado situacional', CAMPO_FECHA = 'Fecha de actualización', CAMPO_AUTOR = 'Actualizado por', CAMPO_ANTERIOR = 'Estado situacional anterior';
+const UNIDAD_NOMBRE = { PVN:'Provías Nacional', DGPPT:'DGPPT · concesiones', PVD:'Provías Descentralizado' };
+const COLOR_COND = { 'Bueno':'#2E9E5B', 'Regular':'#E3B341', 'Malo':'#E07B39', 'Crítico':'#C8102E', 'Sin dato':'#B8C0CC' };
 const CHIP = { 'Bueno':['#E6F4EC','#1B6B3A'], 'Regular':['#FBF3D9','#6B5300'], 'Malo':['#FDEEE2','#8A3D00'], 'Crítico':['#FDE8EA','#A50E26'], 'Sin dato':['#EEF1F5','#374151'],
-  'Culminado':['#E6F4EC','#1B6B3A'], 'En ejecución física':['#E8F0FA','#0055A5'], 'En contratación':['#E8F0FA','#0055A5'], 'En estudios':['#F0EDF8','#4B3A8C'],
-  'Sin iniciar':['#EEF1F5','#374151'], 'Paralizado':['#FDE8EA','#A50E26'], 'Suspendido':['#FDEEE2','#8A3D00'] };
+  'En estudio':['#F0EDF8','#4B3A8C'], 'En ejecución':['#E8F0FA','#0055A5'], 'Sin intervención':['#F5F7FA','#6B7A90'] };
 const chip = v => { const c = CHIP[v] || ['#EEF1F5','#374151']; return `<span class="chip" style="background:${c[0]};color:${c[1]}">${esc(v || '—')}</span>`; };
-// opciones de un filtro: las conocidas en su orden y luego cualquier valor nuevo que traiga el archivo
-const opciones = (rows, campo, conocidas) => { const v = [...new Set(rows.map(r => r[campo]).filter(Boolean))]; return conocidas.filter(x => v.includes(x)).concat(v.filter(x => !conocidas.includes(x)).sort()); };
-const PARAL = 'Paralizado o suspendido';
+const GRAVEDAD = { 'Crítico':0, 'Malo':1, 'Regular':2, 'Sin dato':3, 'Bueno':4 };
+const ordenTabla = (a, b) => (GRAVEDAD[a[C.cond]] ?? 2.5) - (GRAVEDAD[b[C.cond]] ?? 2.5) || (num(b[C.lon]) || 0) - (num(a[C.lon]) || 0);
+const sinZona = z => /^(Sin |.* \/ )/.test(z);
 
-// ── Definición de cada pestaña ──────────────────────────────────────────────
-const TABS = {
-  PVN: {
-    nombre:'Red Vial Nacional', org:'PVN', titulo:'Red Vial Nacional', fuente:'Inventario de puentes RVN 2025 · archivo remitido por PVN',
-    zona:'Departamento', grafico:'Puentes por departamento',
-    kpis(rows){
-      const t = rows.length, b = contar(rows, r => r['Condición'] === 'Bueno'), g = contar(rows, r => r['Condición'] === 'Regular'), m = contar(rows, r => r['Condición'] === 'Malo');
-      return [
-        { v:fmt(t), e:'Puentes registrados', n:(() => { const nr = new Set(rows.map(r => r.Ruta).filter(Boolean)).size, nd = new Set(rows.map(r => r.Departamento)).size;
-            return `En ${nr} ${nr === 1 ? 'ruta' : 'rutas'}` + (nd > 1 ? ` de ${nd} departamentos` : ''); })() },
-        { v:fmt(b), e:'Buen estado', n:`${pct(b, t)} del inventario` },
-        { v:fmt(g), e:'Estado regular', n:`${pct(g, t)} del inventario`, c:'ambar' },
-        { v:fmt(m), e:'Mal estado', n:`${fmt(contar(rows, r => r['Condición'] === 'Malo' && r.Tipo === 'Definitivo'))} de ellos son puentes definitivos`, c:'rojo' } ];
-    },
-    filtros(rows){ return [
-      { id:'cond', lab:'Condición', tipo:'pills', campo:'Condición', opts:['Todos'].concat(opciones(rows, 'Condición', ['Bueno','Regular','Malo','Crítico','Sin dato'])) },
-      { id:'tipo', lab:'Tipo de puente', tipo:'pills', campo:'Tipo', opts:['Todos'].concat(opciones(rows, 'Tipo', ['Definitivo','Temporal','Obras de drenaje','Artesanal'])) } ]; },
-    tabla:{ titulo:'Puentes (ordenados por longitud)', cols:[['Puente','Puente'],['Departamento','Departamento'],['Tipo','Tipo'],['Ruta y progresiva', r => [r.Ruta, r.Progresiva && 'km ' + r.Progresiva].filter(Boolean).join(', ')],['Longitud', r => r['Longitud (m)'] ? fmt(parseFloat(r['Longitud (m)'])) + ' m' : '—'],['Condición', r => chip(r['Condición']), true]],
-      orden:(a, b) => (parseFloat(b['Longitud (m)']) || 0) - (parseFloat(a['Longitud (m)']) || 0) }
-  },
-  DGPPT: {
-    nombre:'Concesiones', org:'DGPPT', titulo:'Inventario general de puentes vehiculares DGPPT / DINPTRA', fuente:'Corte al 15/09/2026 · archivo remitido por DGPPT',
-    zona:'Departamento', grafico:'Puentes por departamento',
-    kpis(rows){
-      const cr = contar(rows, r => r.Estado === 'Crítico'), ma = contar(rows, r => r.Estado === 'Malo');
-      const al = contar(rows, r => r['Calificación'] === 'Alarmante'), ri = contar(rows, r => r['Calificación'] === 'Riesgo inaceptable');
-      const sd = contar(rows, r => r.Departamento === 'Sin departamento');
-      return [
-        { v:fmt(rows.length), e:'Puentes registrados', n:(() => { const n = new Set(rows.map(r => r['Concesión'])).size; return `En ${n} ${n === 1 ? 'tramo concesionado' : 'tramos concesionados'}`; })() },
-        { v:fmt(cr), e:'Estado crítico', n:`Además, ${fmt(ma)} en estado malo`, c:'rojo' },
-        { v:fmt(al + ri), e:'Alarmante o riesgo inaceptable', n:`Según la calificación técnica del inventario: ${fmt(al)} alarmante y ${fmt(ri)} riesgo inaceptable`, c:'rojo' },
-        { v:fmt(sd), e:'Sin departamento registrado', n:'Registros del inventario sin este dato', c:'ambar' } ];
-    },
-    filtros(rows){ return [
-      { id:'est', lab:'Estado', tipo:'pills', campo:'Estado', opts:['Todos'].concat(opciones(rows, 'Estado', ['Bueno','Regular','Malo','Crítico','Sin dato'])) },
-      { id:'conc', lab:'Concesión', tipo:'select', campo:'Concesión', opts:['Todas'].concat([...new Set(rows.map(r => r['Concesión']))].sort()) } ]; },
-    tabla:{ titulo:'Puentes (primero los de estado más grave)', cols:[['Puente','Puente'],['Departamento','Departamento'],['Concesión','Concesión'],['Calificación técnica', r => r['Calificación'] || '—'],['Estado', r => chip(r.Estado), true]],
-      orden:(a, b) => { const E = { 'Crítico':0, 'Malo':1, 'Regular':2, 'Sin dato':3, 'Bueno':4 }, C = { 'Riesgo inaceptable':0, 'Alarmante':1, 'Seria':2, 'Deficiente':3 };
-        return (E[a.Estado] ?? 2.5) - (E[b.Estado] ?? 2.5) || (C[a['Calificación']] ?? 9) - (C[b['Calificación']] ?? 9); } }
-  },
-  PVD: {
-    nombre:'Provías Descentralizado', org:'PVD', titulo:'Provías Descentralizado', fuente:'Estado situacional de los puentes a cargo de PVD · archivo remitido por PVD',
-    zona:'Región', grafico:'Puentes por región', apilar:{ campo:'Tipo', vals:[['Definitivo','#0055A5'],['Modular','#7FB2E5']] },
-    kpis(rows){
-      const cu = rows.filter(r => r['Situación'] === 'Culminado'), pa = rows.filter(r => ['Paralizado','Suspendido'].includes(r['Situación']));
-      const cur = rows.filter(r => !['Culminado','Paralizado','Suspendido'].includes(r['Situación']));
-      const t = v => contar(rows, r => r.Tipo === v), tc = v => contar(cu, r => r.Tipo === v);
-      const s = v => contar(cur, r => r['Situación'] === v);
-      return [
-        { v:fmt(rows.length), e:'Puentes en la cartera', n:(() => { const nr = new Set(rows.map(r => r['Región'])).size; return `${fmt(t('Modular'))} modulares y ${fmt(t('Definitivo'))} definitivos` + (nr > 1 ? `, en ${nr} regiones` : ''); })() },
-        { v:fmt(cu.length), e:'Culminados', n:`${fmt(tc('Modular'))} modulares y ${fmt(tc('Definitivo'))} definitivos` },
-        { v:fmt(cur.length), e:'Por iniciar o en curso', n:`${fmt(s('Sin iniciar'))} sin iniciar, ${fmt(s('En estudios'))} en estudios, ${fmt(s('En contratación') + s('En ejecución física'))} en contratación o ejecución`, c:'ambar' },
-        { v:fmt(pa.length), e:'Paralizados o suspendidos', n:`${fmt(contar(pa, r => r.Etapa === 'Estudio definitivo'))} en etapa de estudio y ${fmt(contar(pa, r => r.Etapa === 'Ejecución'))} en ejecución`, c:'rojo' } ];
-    },
-    filtros(rows){ return [
-      { id:'sit', lab:'Situación', tipo:'pills', campo:'_sit', opts:['Todas'].concat(opciones(rows, '_sit', ['Culminado','En ejecución física','En contratación','En estudios','Sin iniciar', PARAL])) },
-      { id:'tipo', lab:'Tipo de puente', tipo:'pills', campo:'Tipo', opts:['Todos'].concat(opciones(rows, 'Tipo', ['Definitivo','Modular'])) } ]; },
-    tabla:{ titulo:'Puentes (primero los paralizados o suspendidos)', cols:[['Puente','Puente'],['Región','Región'],['Tipo','Tipo'],['Etapa','Etapa'],['CUI', r => r.CUI || '—'],['Situación', r => chip(r['Situación']), true]],
-      orden:(a, b) => { const S = { 'Paralizado':0, 'Suspendido':0, 'En ejecución física':1, 'En contratación':2, 'En estudios':3, 'Sin iniciar':4, 'Culminado':5 };
-        return (S[a['Situación']] ?? 4.5) - (S[b['Situación']] ?? 4.5) || a['Región'].localeCompare(b['Región']); } },
-    preparar(rows){ rows.forEach(r => r._sit = ['Paralizado','Suspendido'].includes(r['Situación']) ? PARAL : r['Situación']); }
-  }
-};
+// ── Filtros: todos de selección múltiple ────────────────────────────────────
+// Botones: las opciones conocidas en su orden y luego cualquier valor nuevo que traiga el archivo.
+const FILTROS = [
+  { id:'u', lab:'Unidad reportante', campo:C.unidad, conocidas:['PVN','DGPPT','PVD'] },
+  { id:'c', lab:'Condición', campo:C.cond, conocidas:['Bueno','Regular','Malo','Crítico','Sin dato'] },
+  { id:'t', lab:'Tipo de puente', campo:C.tipo, conocidas:['Definitivo','Temporal','Modular','Obras de drenaje','Artesanal','Sin dato'] },
+  { id:'s', lab:'Situación', campo:C.sit, conocidas:['Sin intervención','En estudio','En ejecución'] },
+  { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro'] }
+];
+// Listas desplegables con casillas
+const LISTAS = [ { id:'dep', lab:'Departamento', campo:C.dep, todos:'Todos los departamentos' }, { id:'resp', lab:'Responsable', campo:C.resp, todos:'Todos los responsables' } ];
 
-// ── Estado y dibujo ─────────────────────────────────────────────────────────
-const DATOS = {}, CONTROL = {};
-let activa = (location.hash.replace('#','').toUpperCase() in TABS) ? location.hash.replace('#','').toUpperCase() : 'PVN';
-const sel = {};      // filtros elegidos por pestaña
-const zonaSel = {};  // departamento o región elegido con clic en el gráfico, por pestaña
-let verTodo = false;
+let DATOS = null, CONTROL = null, ERROR = '', verTodo = false;
+const S = {}; FILTROS.concat(LISTAS).forEach(f => S[f.id] = new Set());
+let abierta = null;   // lista desplegable abierta
 
-function filtrar(clave){
-  const T = TABS[clave], rows = DATOS[clave] || [], s = sel[clave] || {};
-  return rows.filter(r => T._filtros.every(f => { const v = s[f.id] || f.opts[0]; return v === f.opts[0] || r[f.campo] === v; }));
+const opciones = (campo, conocidas) => { const v = [...new Set(DATOS.map(r => r[campo]).filter(Boolean))]; return conocidas.filter(x => v.includes(x)).concat(v.filter(x => !conocidas.includes(x)).sort()); };
+const pasa = (r, excepto) => FILTROS.concat(LISTAS).every(f => f.id === excepto || !S[f.id].size || S[f.id].has(r[f.campo]));
+const filtrados = () => DATOS.filter(r => pasa(r));
+const hayFiltros = () => Object.values(S).some(s => s.size);
+
+function resumenFiltros(){
+  const p = FILTROS.concat(LISTAS).filter(f => S[f.id].size).map(f => f.lab + ': ' + [...S[f.id]].join(' + '));
+  return p.length ? 'Filtros aplicados: ' + p.join(' · ') + '.' : 'Sin filtros (inventario completo).';
 }
 
-function filtrarTabla(clave){
-  const z = zonaSel[clave], T = TABS[clave];
-  return z ? filtrar(clave).filter(r => (r[T.zona] || 'Sin dato') === z) : filtrar(clave);
-}
-
-function dibujarTabs(){
-  document.getElementById('tabs').innerHTML = Object.keys(TABS).map(k =>
-    `<button type="button" class="tab ${k === activa ? 'on' : ''}" data-tab="${k}">${TABS[k].nombre} <span>· ${TABS[k].org}</span></button>`).join('');
-}
-
+// ── Dibujo ──────────────────────────────────────────────────────────────────
 function dibujar(){
-  dibujarTabs();
-  const T = TABS[activa], rows = DATOS[activa], cont = document.getElementById('contenido');
-  if (!rows){ cont.innerHTML = `<div class="estado error">No se pudo cargar la información de ${T.org}. ${esc(T._error || '')}</div>`; return; }
-  const s = sel[activa] = sel[activa] || {};
-  const vis = filtrar(activa);
-  const zs = zonaSel[activa];
-  const visTabla = filtrarTabla(activa);
-  const ctrl = CONTROL[activa];
-  // gráfico
-  const por = {};
-  vis.forEach(r => { const z = r[T.zona] || 'Sin dato'; por[z] = por[z] || { total:0 }; por[z].total++; if (T.apilar){ const k = r[T.apilar.campo]; por[z][k] = (por[z][k] || 0) + 1; } });
-  const sinZona = z => /^Sin /.test(z);
-  const lista = Object.keys(por).sort((a, b) => sinZona(a) - sinZona(b) || por[b].total - por[a].total);
-  const max = Math.max(1, ...lista.map(z => por[z].total));
-  const barras = lista.map(z => {
-    const segs = T.apilar
-      ? T.apilar.vals.map(([v, col]) => `<span style="width:${(por[z][v] || 0) / max * 100}%;background:${col}"></span>`).join('')
-        + `<span style="width:${(por[z].total - T.apilar.vals.reduce((a, [v]) => a + (por[z][v] || 0), 0)) / max * 100}%;background:#A7B0BC"></span>`
-      : `<span style="width:${por[z].total / max * 100}%;background:#0055A5"></span>`;
-    // Al pasar el cursor: desglose por tipo (p. ej. "Piura: 30 definitivos · 34 modulares")
-    let tip = z + ': ' + fmt(por[z].total) + ' puentes';
-    if (T.apilar){
-      const partes = T.apilar.vals.map(([v]) => fmt(por[z][v] || 0) + ' ' + v.toLowerCase() + ((por[z][v] || 0) === 1 ? '' : (/[aeiou]$/i.test(v) ? 's' : 'es')));
-      const otros = por[z].total - T.apilar.vals.reduce((a, [v]) => a + (por[z][v] || 0), 0);
-      if (otros) partes.push(fmt(otros) + ' sin tipo');
-      tip = z + ': ' + partes.join(' · ');
-    }
-    const clase = zs ? (z === zs ? 'sel' : 'dim') : '';
-    return `<button type="button" class="barra ${clase}" data-zona="${esc(z)}" aria-pressed="${z === zs}" title="${esc(tip)}"><span class="nom">${esc(z)}</span><span class="pista">${segs}</span><b>${fmt(por[z].total)}</b></button>`;
-  }).join('');
-  // tabla
-  const ord = visTabla.slice().sort(T.tabla.orden);
-  const mostrar = verTodo ? ord : ord.slice(0, 10);
-  const filas = mostrar.map(r => '<tr>' + T.tabla.cols.map(([, c, html]) => { const v = typeof c === 'function' ? c(r) : r[c]; return `<td>${html ? v : esc(v || '—')}</td>`; }).join('') + celdaEstado(r) + '</tr>').join('');
+  const cont = document.getElementById('contenido');
+  if (!DATOS){ cont.innerHTML = `<div class="estado error">No se pudo cargar el inventario de puentes. ${esc(ERROR)}</div>`; return; }
+  const R = filtrados(), ctrl = CONTROL || {};
+  const c = k => contar(R, r => r[C.cond] === k), s = k => contar(R, r => r[C.sit] === k);
+  const km = R.reduce((a, r) => a + (num(r[C.lon]) || 0), 0);
+  const deps = new Set(R.map(r => r[C.dep]).filter(d => d && !sinZona(d))).size;
+  const conReg = contar(R, r => r._reg === 'Con registro');
+  const kpis = [
+    { v:fmt(R.length), e:'Puentes', n:`En ${deps} ${deps === 1 ? 'departamento' : 'departamentos'} · ${(Math.round(km / 100) / 10).toLocaleString('es-PE')} km de longitud registrada` },
+    { v:fmt(c('Bueno')), e:'Buen estado', n:pct(c('Bueno'), R.length) + (hayFiltros() ? ' de los filtrados' : ' del inventario') },
+    { v:fmt(c('Regular')), e:'Estado regular', n:pct(c('Regular'), R.length) + (hayFiltros() ? ' de los filtrados' : ' del inventario'), k:'ambar' },
+    { v:fmt(c('Malo') + c('Crítico')), e:'Malo o crítico', n:`${fmt(c('Malo'))} malo · ${fmt(c('Crítico'))} crítico`, k:'rojo' },
+    { v:fmt(s('En estudio') + s('En ejecución')), e:'Con intervención en curso', n:`${fmt(s('En estudio'))} en estudio · ${fmt(s('En ejecución'))} en ejecución` },
+    { v:fmt(conReg), e:'Con estado situacional', n:`${pct(conReg, R.length)} · ${fmt(R.length - conReg)} sin registro` } ];
   // filtros
-  const filtrosHtml = T._filtros.map(f => {
-    const actual = s[f.id] || f.opts[0];
-    if (f.tipo === 'select') return `<div class="fila-f"><label for="f-${f.id}">${f.lab}</label><select id="f-${f.id}" data-f="${f.id}">${f.opts.map(o => `<option ${o === actual ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
-    return `<div class="fila-f"><span class="lab">${f.lab}</span>${f.opts.map(o => `<button type="button" class="pill ${o === actual ? 'on' : ''}" data-f="${f.id}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+  const botones = FILTROS.map(f => {
+    const ops = opciones(f.campo, f.conocidas);
+    return `<div class="fila-f"><span class="lab">${f.lab}</span><button type="button" class="pill todas ${S[f.id].size ? '' : 'on'}" data-f="${f.id}" data-v="">Todas</button>${ops.map(o =>
+      `<button type="button" class="pill ${S[f.id].has(o) ? 'on' : ''}" data-f="${f.id}" data-v="${esc(o)}" aria-pressed="${S[f.id].has(o)}">${esc(o)}</button>`).join('')}</div>`;
   }).join('');
+  const listas = LISTAS.map(l => {
+    const base = DATOS.filter(r => pasa(r, l.id)), cuenta = {};
+    base.forEach(r => cuenta[r[l.campo]] = (cuenta[r[l.campo]] || 0) + 1);
+    const ops = [...new Set(DATOS.map(r => r[l.campo]).filter(Boolean))].sort((a, b) => sinZona(a) - sinZona(b) || a.localeCompare(b, 'es'));
+    const n = S[l.id].size;
+    return `<span class="lab" style="min-width:0">${l.lab}</span><div class="ms ${abierta === l.id ? 'open' : ''}" data-ms="${l.id}">
+      <button type="button" class="ms-btn ${n ? 'act' : ''}" data-ms-btn="${l.id}">${n ? (n === 1 ? esc([...S[l.id]][0]) : n + ' seleccionados') : l.todos} ▾</button>
+      <div class="ms-list">${ops.map(o => `<label><input type="checkbox" data-ms-op="${l.id}" value="${esc(o)}" ${S[l.id].has(o) ? 'checked' : ''}>${esc(o)}<span class="ms-n">${fmt(cuenta[o] || 0)}</span></label>`).join('')}</div></div>`;
+  }).join('<span style="width:14px"></span>');
+  const activos = FILTROS.concat(LISTAS).filter(f => S[f.id].size).map(f => `<span class="x">${f.lab}: ${esc([...S[f.id]].join(' + '))}</span>`);
+  // gráfico por departamento, apilado por condición
+  const por = {};
+  R.forEach(r => { const z = r[C.dep] || 'Sin departamento'; por[z] = por[z] || { t:0 }; por[z].t++; por[z][r[C.cond]] = (por[z][r[C.cond]] || 0) + 1; });
+  const lista = Object.keys(por).sort((a, b) => sinZona(a) - sinZona(b) || por[b].t - por[a].t);
+  const max = Math.max(1, ...lista.map(z => por[z].t));
+  const conds = Object.keys(COLOR_COND);
+  const barras = lista.map(z => {
+    const tip = z + ': ' + conds.filter(k => por[z][k]).map(k => fmt(por[z][k]) + ' ' + k.toLowerCase()).join(' · ');
+    const clase = S.dep.size ? (S.dep.has(z) ? 'sel' : '') : '';
+    return `<button type="button" class="barra ${clase}" data-zona="${esc(z)}" aria-pressed="${S.dep.has(z)}" title="${esc(tip)}"><span class="nom">${esc(z)}</span><span class="pista">${
+      conds.map(k => `<span style="width:${(por[z][k] || 0) / max * 100}%;background:${COLOR_COND[k]}"></span>`).join('')}</span><b>${fmt(por[z].t)}</b></button>`;
+  }).join('');
+  // resumen por unidad
+  const unidades = [...new Set(R.map(r => r[C.unidad]))].sort((a, b) => (['PVN','DGPPT','PVD'].indexOf(a) + 9) % 9 - (['PVN','DGPPT','PVD'].indexOf(b) + 9) % 9);
+  const mini = unidades.map(u => { const x = R.filter(r => r[C.unidad] === u), f = k => contar(x, r => r[C.cond] === k);
+    return `<tr><td>${esc(u)}</td><td>${fmt(x.length)}</td><td>${fmt(f('Bueno'))}</td><td>${fmt(f('Regular'))}</td><td>${fmt(f('Malo') + f('Crítico'))}</td><td>${fmt(contar(x, r => r[C.sit] !== 'Sin intervención'))}</td><td>${fmt(contar(x, r => r._reg === 'Con registro'))}</td></tr>`; }).join('');
+  // calidad de datos (de los puentes filtrados)
+  const obs = k => contar(R, r => (r[C.obs] || '').includes(k));
+  const calidad = [['Sin departamento','sin departamento'],['Sin tipo','sin tipo'],['Sin condición','sin condición ni intervención'],['Sin longitud','sin longitud'],['Posible duplicado','marcados como posible duplicado']]
+    .map(([k, t]) => [obs(k), t]).filter(([n]) => n).map(([n, t]) => fmt(n) + ' ' + t);
+  // tabla
+  const ord = R.slice().sort(ordenTabla), mostrar = verTodo ? ord : ord.slice(0, 10);
+  const filas = mostrar.map(r => `<tr><td>${esc(r[C.nombre])}${(r[C.obs] || '').includes('Posible duplicado') ? '<span class="obs">Posible duplicado en consulta con la unidad</span>' : ''}</td><td>${esc(r[C.dep])}</td>
+    <td>${esc(r[C.unidad])}${r[C.resp] && r[C.resp] !== r[C.unidad] ? ' · <span class="tag">' + esc(r[C.resp]) + '</span>' : ''}</td><td>${esc(r[C.tipo])}</td>
+    <td>${num(r[C.lon]) == null ? '—' : num(r[C.lon]).toLocaleString('es-PE')}</td><td>${chip(r[C.cond])}</td><td>${chip(r[C.sit])}</td>${celdaEstado(r)}</tr>`).join('');
+
   cont.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:22px">
-      <div class="fuente"><b>${T.titulo}</b><small>${T.fuente}${ctrl ? ` · archivo «${esc(ctrl.Archivo)}» cargado el ${esc(ctrl.Cargado)}` : ''}</small></div>
-      <div class="resumen-head"><span class="r-tit">Resumen</span><span class="r-lugar">${zs ? esc(zs) : 'Todo el país'}</span>
-        ${zs ? `<button type="button" class="btn-pais" id="quitar-zona">Ver todo el país ✕</button>` : `<span class="ayuda">Haz clic en ${T.zona === 'Región' ? 'una región' : 'un departamento'} del gráfico para ver su resumen</span>`}</div>
-      <div class="kpis">${T.kpis(zs ? rows.filter(r => (r[T.zona] || 'Sin dato') === zs) : rows).map(k => `<div class="kpi ${k.c || ''}"><span class="v">${k.v}</span><span class="e">${k.e}</span><span class="n">${k.n}</span></div>`).join('')}</div>
-      <div class="filtros"><span class="tit">Filtros de detalle · se aplican al gráfico y a la tabla</span>${filtrosHtml}</div>
-      <div class="caja">
-        <div class="caja-head"><h2>${T.grafico} <span>· ${fmt(vis.length)} puentes</span></h2><span class="ayuda">${zs ? 'Haz clic de nuevo en ' + esc(zs) + ' para volver a todo el país' : 'Haz clic en ' + (T.zona === 'Región' ? 'una región' : 'un departamento') + ' para ver su resumen y sus puentes'}</span>
-          ${T.apilar ? `<div class="leyenda">${T.apilar.vals.map(([v, c]) => `<span><i style="background:${c}"></i>${v}</span>`).join('')}</div>` : ''}</div>
-        <div class="barras">${barras || '<span class="nota">Sin puentes para los filtros elegidos.</span>'}</div>
+      <div class="fuente"><b>Inventario de puentes</b><small>${ctrl.Archivo ? `Archivo «${esc(ctrl.Archivo)}» cargado el ${esc(ctrl.Cargado)}` : 'Archivo unificado PVN, DGPPT y PVD'}${ctrl['Por unidad'] ? ' · ' + esc(ctrl['Por unidad']) : ''}</small></div>
+      <div class="kpis">${kpis.map(k => `<div class="kpi ${k.k || ''}"><span class="v">${k.v}</span><span class="e">${k.e}</span><span class="n">${k.n}</span></div>`).join('')}</div>
+      <div class="filtros">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="tit">Filtros · selección múltiple · se aplican a los indicadores, al gráfico, a la tabla y a las descargas</span>${hayFiltros() ? '<button type="button" class="limpiar" id="limpiar">Limpiar filtros</button>' : ''}</div>
+        ${botones}
+        <div class="fila-f">${listas}</div>
+        <div class="activos">${activos.length ? '<b>Filtros activos:</b> ' + activos.join('') : '<span class="nota">Sin filtros: se muestra todo el inventario.</span>'}</div>
+      </div>
+      <div class="grid2">
+        <div class="caja"><div class="caja-head"><h2>Puentes por departamento <span>· ${fmt(R.length)} puentes</span></h2>
+          <div class="leyenda">${conds.map(k => `<span><i style="background:${COLOR_COND[k]}"></i>${k}</span>`).join('')}</div></div>
+          <div class="barras-1">${barras || '<span class="nota">Sin puentes para los filtros elegidos.</span>'}</div>
+          <span class="ayuda">Haz clic en un departamento para agregarlo o quitarlo del filtro.</span></div>
+        <div class="caja"><h2>Resumen por unidad reportante <span>· con los filtros aplicados</span></h2>
+          <table class="mini"><thead><tr><th>Unidad</th><th>Puentes</th><th>Bueno</th><th>Regular</th><th>Malo / crítico</th><th>En intervención</th><th>Con estado sit.</th></tr></thead><tbody>${mini}</tbody></table>
+          <p class="nota">PVN reporta Bueno, Regular o Malo; DGPPT agrega «Crítico». En PVD, los puentes en estudio o en ejecución se informan por su situación y no tienen condición.</p>
+          ${calidad.length ? `<div class="calidad"><b>Calidad de datos:</b> ${calidad.join(' · ')}.</div>` : ''}</div>
       </div>
       <div class="tabla-wrap">
-        <div class="tabla-head"><h2 style="font-size:16px">${T.tabla.titulo}${zs ? ' · ' + esc(zs) : ''}</h2>
-          <div class="acciones-tabla"><span class="nota">Mostrando ${fmt(mostrar.length)} de ${fmt(visTabla.length)} · ${fmt(contar(visTabla, r => r._reg === 'Con registro'))} con estado situacional</span>
-            ${hayClaves(activa) ? `<button type="button" class="btn-sec" id="btn-plantilla">Descargar plantilla</button><button type="button" class="btn-sec" id="btn-cargar">Cargar plantilla</button><input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden>` : ''}</div></div>
+        <div class="tabla-head"><div><h2 style="font-size:16px">Puentes filtrados <span class="nota">· ${fmt(R.length)} puentes · ${fmt(conReg)} con estado situacional</span></h2><span class="nota">Primero los de condición crítica y mala, luego por longitud</span></div>
+          <div class="acciones-tabla"><button type="button" class="btn-sec" id="btn-plantilla">Descargar plantilla de estado situacional (${fmt(R.length)} puentes)</button><button type="button" class="btn-sec" id="btn-cargar">Cargar plantilla</button><input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden></div></div>
         <div style="padding:0 20px 12px"><div class="beta"><b>Beta</b><span>El registro del estado situacional está abierto: cualquier persona con el enlace puede actualizarlo. Indica tu nombre u órgano al registrar.</span></div></div>
-        <table><thead><tr>${T.tabla.cols.map(([h]) => `<th>${h}</th>`).join('')}<th>Estado situacional</th></tr></thead><tbody>${filas}</tbody></table>
-        ${visTabla.length > 10 ? `<div class="ver"><button type="button" class="link" id="ver-todo">${verTodo ? 'Mostrar solo los primeros 10' : 'Ver la lista completa'}</button></div>` : ''}
+        <table><thead><tr><th>Puente</th><th>Departamento</th><th>Unidad · Responsable</th><th>Tipo</th><th>Long. (m)</th><th>Condición</th><th>Situación</th><th>Estado situacional</th></tr></thead><tbody>${filas || '<tr><td colspan="8" class="nota">Sin puentes para los filtros elegidos.</td></tr>'}</tbody></table>
+        ${R.length > 10 ? `<div class="ver"><button type="button" class="link" id="ver-todo">${verTodo ? 'Mostrar solo los primeros 10' : 'Ver la lista completa (' + fmt(R.length) + ')'}</button></div>` : ''}
       </div>
-      ${ctrl && ctrl.Advertencias ? `<p class="nota">Observaciones de la última carga: ${esc(ctrl.Advertencias)}</p>` : ''}
+      ${ctrl.Advertencias ? `<p class="nota">Observaciones de la última carga: ${esc(ctrl.Advertencias)}</p>` : ''}
+      ${ctrl.Resultado && ctrl.Resultado !== 'Actualizado' ? `<p class="nota error">${esc(ctrl.Resultado)}</p>` : ''}
     </div>`;
 }
 
-function limpiarZona(){
-  const z = zonaSel[activa]; if (!z) return;
-  if (!filtrar(activa).some(r => (r[TABS[activa].zona] || 'Sin dato') === z)) zonaSel[activa] = null;
-}
+function alternar(id, v){ if (!v) S[id].clear(); else S[id].has(v) ? S[id].delete(v) : S[id].add(v); verTodo = false; dibujar(); }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab]');
-  if (t){ activa = t.dataset.tab; verTodo = false; history.replaceState(null, '', '#' + activa.toLowerCase()); dibujar(); return; }
   const p = e.target.closest('.pill[data-f]');
-  if (p){ sel[activa][p.dataset.f] = p.dataset.v; verTodo = false; limpiarZona(); dibujar(); return; }
+  if (p){ alternar(p.dataset.f, p.dataset.v); return; }
+  const mb = e.target.closest('[data-ms-btn]');
+  if (mb){ abierta = abierta === mb.dataset.msBtn ? null : mb.dataset.msBtn; dibujar(); return; }
+  if (abierta && !e.target.closest('.ms')){ abierta = null; dibujar(); }
+  if (e.target.id === 'limpiar'){ Object.values(S).forEach(s => s.clear()); verTodo = false; dibujar(); return; }
   if (e.target.id === 'ver-todo'){ verTodo = !verTodo; dibujar(); return; }
-  if (e.target.id === 'quitar-zona'){ zonaSel[activa] = null; verTodo = false; dibujar(); return; }
   const b = e.target.closest('.barra[data-zona]');
-  if (b){ zonaSel[activa] = zonaSel[activa] === b.dataset.zona ? null : b.dataset.zona; verTodo = false; dibujar(); }
+  if (b){ alternar('dep', b.dataset.zona); }
 });
 document.addEventListener('change', e => {
-  if (e.target.matches('select[data-f]')){ sel[activa][e.target.dataset.f] = e.target.value; verTodo = false; limpiarZona(); dibujar(); }
+  if (e.target.matches('[data-ms-op]')){ const id = e.target.dataset.msOp; e.target.checked ? S[id].add(e.target.value) : S[id].delete(e.target.value); verTodo = false; dibujar(); }
 });
+
 // ── Descarga a Excel (mismo formato que el módulo Intervenciones MTC) ───────
-function resumenFiltros(){
-  const T = TABS[activa], s = sel[activa] || {};
-  const p = (T._filtros || []).filter(f => s[f.id] && s[f.id] !== f.opts[0]).map(f => f.lab + ': ' + s[f.id]);
-  if (zonaSel[activa]) p.push(T.zona + ': ' + zonaSel[activa]);
-  return p.length ? 'Filtros aplicados: ' + p.join(' · ') + '.' : 'Sin filtros (información completa).';
-}
-const ANCHOS = { 'Puente':50, 'Departamento':16, 'Región':16, 'Provincia':16, 'Distrito':18, 'Concesión':26, 'Ruta':10, 'Progresiva':12,
-  'Longitud (m)':12, 'Tipo':16, 'Condición':12, 'Estado':12, 'Calificación':18, 'Responsable O&M':16, 'Latitud':12, 'Longitud':12,
-  'Tipo de vía':22, 'Tipo de inversión':22, 'Grupo':16, 'CUI':11, 'Etapa':18, 'Situación':20 };
-const NUMERICAS = ['Longitud (m)'];
+const COLS_EXCEL = [C.num, C.unidad, C.resp, C.dep, C.nombre, C.lon, C.tipo, C.cond, C.sit, C.obs, CAMPO_ESTADO, CAMPO_FECHA, CAMPO_AUTOR];
+const ANCHOS = { 'N°':7, 'Unidad reportante':12, 'Responsable':16, 'Departamento':16, 'Nombre del puente':50, 'Longitud (m)':12, 'Tipo':16, 'Condición':12,
+  'Situación':16, 'Observaciones de la carga':28, 'Estado situacional':60, 'Fecha de actualización':16, 'Actualizado por':20 };
 document.getElementById('btn-excel').addEventListener('click', () => {
   if (typeof XLSX === 'undefined'){ alert('No se pudo cargar el componente de exportación.'); return; }
-  const T = TABS[activa];
-  if (!DATOS[activa]){ alert('La información de esta pestaña no está disponible.'); return; }
-  const filas = filtrarTabla(activa);
+  if (!DATOS){ alert('La información no está disponible.'); return; }
+  const filas = filtrados().slice().sort(ordenTabla);
   if (!filas.length){ alert('No hay puentes para exportar con los filtros actuales.'); return; }
-  const headers = Object.keys(filas[0]).filter(h => !h.startsWith('_'));
-  const nc = headers.length, ctrl = CONTROL[activa];
-  const titulo = 'Puentes del MTC · ' + T.nombre + ' (' + T.org + ')' + (ctrl && ctrl.Cargado ? ' · información cargada el ' + ctrl.Cargado : '');
+  const headers = COLS_EXCEL, nc = headers.length, ctrl = CONTROL || {};
   const rows = [
-    [titulo].concat(Array(nc - 1).fill('')),
+    ['Puentes del MTC · Inventario nacional' + (ctrl.Cargado ? ' · información cargada el ' + ctrl.Cargado : '')].concat(Array(nc - 1).fill('')),
     [resumenFiltros()].concat(Array(nc - 1).fill('')),
     headers
   ];
-  filas.forEach(r => rows.push(headers.map(h => {
-    if (NUMERICAS.includes(h)){ const n = parseFloat(String(r[h]).replace(/,/g, '')); return isNaN(n) ? (r[h] || '') : n; }
-    return r[h] || '';
-  })));
+  filas.forEach(r => rows.push(headers.map(h => h === C.lon ? (num(r[h]) ?? '') : (h === C.num ? (num(r[h]) ?? r[h] ?? '') : (r[h] || '')))));
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!merges'] = [{ s:{r:0,c:0}, e:{r:0,c:nc-1} }, { s:{r:1,c:0}, e:{r:1,c:nc-1} }];
   ws['!cols'] = headers.map(h => ({ wch: ANCHOS[h] || 14 }));
@@ -399,23 +380,19 @@ document.getElementById('btn-excel').addEventListener('click', () => {
   const estHead = { font:{ bold:true, color:{ rgb:'FFFFFF' }, sz:10 }, fill:{ fgColor:{ rgb:'0055A5' } }, alignment:{ horizontal:'center', vertical:'center', wrapText:true } };
   const estCel = { font:{ sz:10 }, alignment:{ vertical:'top', wrapText:true } };
   const estNum = { font:{ sz:10 }, alignment:{ vertical:'top' }, numFmt:'#,##0.0' };
-  const colNum = headers.map(h => NUMERICAS.includes(h));
   for (let c = 0; c < nc; c++){ const ref = XLSX.utils.encode_cell({ r:2, c }); if (ws[ref]) ws[ref].s = estHead; }
   for (let r = 3; r < rows.length; r++) for (let c = 0; c < nc; c++){
-    const ref = XLSX.utils.encode_cell({ r, c }); if (ws[ref]) ws[ref].s = colNum[c] ? estNum : estCel;
+    const ref = XLSX.utils.encode_cell({ r, c }); if (ws[ref]) ws[ref].s = headers[c] === C.lon ? estNum : estCel;
   }
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Puentes ' + T.org);
-  XLSX.writeFile(wb, 'puentes_' + T.org.toLowerCase() + '_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, 'Puentes');
+  XLSX.writeFile(wb, 'puentes_mtc_' + new Date().toISOString().slice(0, 10) + '.xlsx');
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ESTADO SITUACIONAL (fase beta: registro abierto, sin usuarios ni validación)
 // ═══════════════════════════════════════════════════════════════════════════
-const CAMPO_ESTADO = 'Estado situacional', CAMPO_FECHA = 'Fecha de actualización', CAMPO_AUTOR = 'Actualizado por', CAMPO_ANTERIOR = 'Estado situacional anterior';
-const hayClaves = k => (DATOS[k] || []).some(r => r.Clave);
-const buscarFila = (k, clave) => (DATOS[k] || []).find(r => r.Clave === clave);
-const ubicacion = r => r.Departamento || r['Región'] || '';
+const buscarFila = clave => (DATOS || []).find(r => r.Clave === clave);
 const recordarAutor = v => { try { localStorage.setItem('puentes_autor', v); } catch (e) {} };
 const autorGuardado = () => { try { return localStorage.getItem('puentes_autor') || ''; } catch (e) { return ''; } };
 
@@ -440,7 +417,7 @@ function abrirModal(html){
   const primero = f.querySelector('textarea, input[type=text]'); if (primero) primero.focus();
 }
 function cerrarModal(){ const m = document.getElementById('modal'); if (m) m.remove(); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ cerrarModal(); if (abierta){ abierta = null; dibujar(); } } });
 
 async function enviar(payload){
   if (!/^https:\/\/script\.google\.com\//.test(WEBAPP_URL)) throw new Error('Falta configurar WEBAPP_URL con la dirección de la aplicación web del Apps Script.');
@@ -453,8 +430,8 @@ async function enviar(payload){
   if (!d.ok) throw new Error(d.mensaje || 'No se pudo guardar.');
   return d;
 }
-function aplicarLocal(k, clave, estado, res){
-  const r = buscarFila(k, clave); if (!r) return;
+function aplicarLocal(clave, estado, res){
+  const r = buscarFila(clave); if (!r) return;
   const previo = (r[CAMPO_ESTADO] || '').trim();
   if (previo && previo !== estado.trim()) r[CAMPO_ANTERIOR] = previo + ' [' + [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ') + ']';
   r[CAMPO_ESTADO] = estado; r[CAMPO_FECHA] = res.fecha; r[CAMPO_AUTOR] = res.autor;
@@ -463,10 +440,12 @@ function aplicarLocal(k, clave, estado, res){
 
 // ── Registro individual ─────────────────────────────────────────────────────
 function abrirRegistro(clave){
-  const r = buscarFila(activa, clave); if (!r) return;
+  const r = buscarFila(clave); if (!r) return;
+  const datos = [r[C.dep], r[C.unidad] + (r[C.resp] && r[C.resp] !== r[C.unidad] ? ' · ' + r[C.resp] : ''), r[C.tipo], num(r[C.lon]) != null ? r[C.lon] + ' m' : '',
+    'Condición: ' + r[C.cond], r[C.sit] !== 'Sin intervención' ? r[C.sit] : ''].filter(Boolean).join(' · ');
   abrirModal(`
-    <h3>${esc(r.Puente || 'Puente')}</h3>
-    <span class="nota">${esc(ubicacion(r))}${r.Ruta ? ' · ' + esc(r.Ruta) : ''}${r.Progresiva ? ' km ' + esc(r.Progresiva) : ''}${r['Concesión'] ? ' · ' + esc(r['Concesión']) : ''}${r.CUI ? ' · CUI ' + esc(r.CUI) : ''}</span>
+    <h3>${esc(r[C.nombre] || 'Puente')}</h3>
+    <span class="nota">${esc(datos)}</span>
     ${r[CAMPO_FECHA] ? `<span class="nota">Último registro: ${esc(r[CAMPO_FECHA])} · ${esc(r[CAMPO_AUTOR] || '')}</span>` : ''}
     ${r[CAMPO_ANTERIOR] ? `<span class="nota">Estado anterior: ${esc(r[CAMPO_ANTERIOR])}</span>` : ''}
     <label for="m-estado">Estado situacional</label>
@@ -480,30 +459,26 @@ function abrirRegistro(clave){
     if (!autor){ aviso('Indica tu nombre u órgano.'); return; }
     e.target.disabled = true; e.target.textContent = 'Guardando…';
     try {
-      const res = await enviar({ accion:'guardarEstado', fuente:activa, clave, estado, autor });
-      recordarAutor(autor); aplicarLocal(activa, clave, estado, res); cerrarModal(); dibujar(); aviso('Estado situacional guardado.');
+      const res = await enviar({ accion:'guardarEstado', clave, estado, autor });
+      recordarAutor(autor); aplicarLocal(clave, estado, res); cerrarModal(); dibujar(); aviso('Estado situacional guardado.');
     } catch (err) { e.target.disabled = false; e.target.textContent = 'Guardar'; aviso(err.message); }
   });
 }
 
-// ── Plantilla para carga masiva ─────────────────────────────────────────────
-const REFERENCIA = { PVN: ['Ruta y progresiva', r => [r.Ruta, r.Progresiva && 'km ' + r.Progresiva].filter(Boolean).join(', ')],
-  DGPPT: ['Concesión', r => r['Concesión']], PVD: ['CUI', r => r.CUI] };
-const CONDICION = { PVN: ['Condición', 'Condición'], DGPPT: ['Estado', 'Estado'], PVD: ['Situación', 'Situación'] };
-
+// ── Plantilla para carga masiva (con los puentes filtrados) ─────────────────
 const COL_EDITABLE = 'Estado situacional', COL_ULTIMO = 'Último registro';
-function cabeceraPlantilla(k){ return ['Clave', 'Puente', TABS[k].zona, REFERENCIA[k][0], CONDICION[k][0], COL_EDITABLE, COL_ULTIMO]; }
-function filaPlantilla(k, r){
-  return [r.Clave, r.Puente || '', ubicacion(r), REFERENCIA[k][1](r) || '', r[CONDICION[k][1]] || '', r[CAMPO_ESTADO] || '',
+const CAB_PLANTILLA = ['Clave', C.unidad, C.resp, C.dep, C.nombre, C.cond, C.sit, COL_EDITABLE, COL_ULTIMO];
+function filaPlantilla(r){
+  return [r.Clave, r[C.unidad] || '', r[C.resp] || '', r[C.dep] || '', r[C.nombre] || '', r[C.cond] || '', r[C.sit] || '', r[CAMPO_ESTADO] || '',
     [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ')];
 }
 const comparable = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
 // Clasifica las filas de una plantilla cargada. Solo la columna "Estado situacional" puede cambiar:
 // una fila con cualquier otro dato distinto, una clave repetida o una plantilla desactualizada no se guarda.
-function clasificarCarga(k, cab, filasArchivo){
-  const esperada = cabeceraPlantilla(k), iE = esperada.indexOf(COL_EDITABLE), iU = esperada.indexOf(COL_ULTIMO);
-  const pos = esperada.map(h => cab.indexOf(h));
+function clasificarCarga(cab, filasArchivo){
+  const iE = CAB_PLANTILLA.indexOf(COL_EDITABLE), iU = CAB_PLANTILLA.indexOf(COL_ULTIMO);
+  const pos = CAB_PLANTILLA.map(h => cab.indexOf(h));
   const res = { cambios:[], sinCambio:0, vacias:0, noEnc:[], repetidas:[], modificadas:[], desactualizadas:[] };
   const veces = {};
   filasArchivo.forEach(f => { const c = comparable(f[pos[0]]); if (c) veces[c] = (veces[c] || 0) + 1; });
@@ -511,36 +486,35 @@ function clasificarCarga(k, cab, filasArchivo){
   filasArchivo.forEach(f => {
     const valores = pos.map(i => i < 0 ? '' : f[i]);
     const clave = comparable(valores[0]); if (!clave) return;
-    const r = buscarFila(k, clave);
+    const r = buscarFila(clave);
     if (!r){ res.noEnc.push(clave); return; }
-    if (veces[clave] > 1){ if (!reportada[clave]){ reportada[clave] = true; res.repetidas.push(r.Puente); } return; }
-    const actual = filaPlantilla(k, r);
-    const distinta = esperada.findIndex((h, j) => j !== iE && j !== iU && comparable(valores[j]) !== comparable(actual[j]));
-    if (distinta >= 0){ res.modificadas.push(r.Puente + ' (columna «' + esperada[distinta] + '»)'); return; }
+    if (veces[clave] > 1){ if (!reportada[clave]){ reportada[clave] = true; res.repetidas.push(r[C.nombre]); } return; }
+    const actual = filaPlantilla(r);
+    const distinta = CAB_PLANTILLA.findIndex((h, j) => j !== iE && j !== iU && comparable(valores[j]) !== comparable(actual[j]));
+    if (distinta >= 0){ res.modificadas.push(r[C.nombre] + ' (columna «' + CAB_PLANTILLA[distinta] + '»)'); return; }
     const estado = comparable(valores[iE]);
     if (!estado){ res.vacias++; return; }
     if (estado === comparable(actual[iE])){ res.sinCambio++; return; }
-    if (comparable(valores[iU]) !== comparable(actual[iU])){ res.desactualizadas.push(r.Puente); return; }
-    res.cambios.push({ clave, estado:String(valores[iE]).trim(), puente:r.Puente, lugar:ubicacion(r) });
+    if (comparable(valores[iU]) !== comparable(actual[iU])){ res.desactualizadas.push(r[C.nombre]); return; }
+    res.cambios.push({ clave, estado:String(valores[iE]).trim(), puente:r[C.nombre], lugar:r[C.dep] + ' · ' + r[C.unidad] });
   });
   return res;
 }
 
 function descargarPlantilla(){
   if (typeof XLSX === 'undefined'){ aviso('No se pudo cargar el componente de Excel.'); return; }
-  const T = TABS[activa], filas = filtrarTabla(activa).slice().sort(T.tabla.orden);
+  const filas = filtrados().slice().sort(ordenTabla);
   if (!filas.length){ aviso('No hay puentes con los filtros actuales.'); return; }
-  const cab = cabeceraPlantilla(activa);
-  const nc = cab.length;
+  const cab = CAB_PLANTILLA, nc = cab.length, iE = cab.indexOf(COL_EDITABLE);
   const rows = [
-    ['Plantilla de estado situacional · ' + T.nombre + ' (' + T.org + ') · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
+    ['Plantilla de estado situacional · Puentes del MTC · ' + fmt(filas.length) + ' puentes · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
     ['Escribe o actualiza solo la columna "Estado situacional" (en amarillo). No modifiques las demás columnas ni agregues o copies filas: las filas con otros cambios no se cargarán. Las celdas vacías no borran el estado actual.'].concat(Array(nc - 1).fill('')),
     cab
   ];
-  filas.forEach(r => rows.push(filaPlantilla(activa, r)));
+  filas.forEach(r => rows.push(filaPlantilla(r)));
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!merges'] = [{ s:{r:0,c:0}, e:{r:0,c:nc-1} }, { s:{r:1,c:0}, e:{r:1,c:nc-1} }];
-  ws['!cols'] = [{wch:30},{wch:40},{wch:16},{wch:24},{wch:14},{wch:60},{wch:24}];
+  ws['!cols'] = [{wch:30},{wch:10},{wch:14},{wch:16},{wch:44},{wch:12},{wch:16},{wch:60},{wch:24}];
   ws['A1'].s = { font:{ bold:true, color:{ rgb:'C8102E' }, sz:13 } };
   ws['A2'].s = { font:{ italic:true, color:{ rgb:'444444' }, sz:9 }, alignment:{ wrapText:true } };
   const head = { font:{ bold:true, color:{ rgb:'FFFFFF' }, sz:10 }, fill:{ fgColor:{ rgb:'0055A5' } }, alignment:{ horizontal:'center', vertical:'center', wrapText:true } };
@@ -548,11 +522,11 @@ function descargarPlantilla(){
   for (let r = 3; r < rows.length; r++) for (let c = 0; c < nc; c++){
     const ref = XLSX.utils.encode_cell({ r, c }); if (!ws[ref]) ws[ref] = { t:'s', v:'' };
     ws[ref].s = { font:{ sz:10, color:{ rgb: c === 0 ? '6B7A90' : '1F2933' } }, alignment:{ vertical:'top', wrapText:true },
-      fill: c === 5 ? { fgColor:{ rgb:'FFF4D6' } } : (c === 0 ? { fgColor:{ rgb:'EEF1F5' } } : undefined) };
+      fill: c === iE ? { fgColor:{ rgb:'FFF4D6' } } : (c === 0 ? { fgColor:{ rgb:'EEF1F5' } } : undefined) };
   }
   ws['!rows'] = [{ hpt:20 }, { hpt:30 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Plantilla');
-  XLSX.writeFile(wb, 'plantilla_estado_' + T.org.toLowerCase() + '_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+  XLSX.writeFile(wb, 'plantilla_estado_puentes_' + new Date().toISOString().slice(0, 10) + '.xlsx');
 }
 
 async function leerPlantilla(archivo){
@@ -567,11 +541,9 @@ async function leerPlantilla(archivo){
 async function cargarPlantilla(archivo){
   let hoja;
   try { hoja = await leerPlantilla(archivo); } catch (e) { aviso(e.message); return; }
-  const faltan = cabeceraPlantilla(activa).filter(h => !hoja.cab.includes(h));
-  if (faltan.length){ aviso('La plantilla no tiene las columnas: ' + faltan.join(', ') + '. Usa la plantilla descargada desde esta pestaña.'); return; }
-  const iC = hoja.cab.indexOf('Clave');
-  if (hoja.filas.some(f => comparable(f[iC]) && !comparable(f[iC]).startsWith(activa + '|'))){ aviso('La plantilla no corresponde a la pestaña ' + TABS[activa].org + '. Ábrela en su pestaña o descarga una nueva.'); return; }
-  const c = clasificarCarga(activa, hoja.cab, hoja.filas), cambios = c.cambios;
+  const faltan = CAB_PLANTILLA.filter(h => !hoja.cab.includes(h));
+  if (faltan.length){ aviso('La plantilla no tiene las columnas: ' + faltan.join(', ') + '. Descarga una plantilla nueva desde el Hub.'); return; }
+  const c = clasificarCarga(hoja.cab, hoja.filas), cambios = c.cambios;
   const lista = (t, xs) => xs.length ? `<p class="nota" style="color:#8A3D00"><b>${t} (${fmt(xs.length)}):</b> ${esc(xs.slice(0, 8).join('; '))}${xs.length > 8 ? '…' : ''}</p>` : '';
   const excl = lista('No se guardan porque se modificaron otras columnas además del estado situacional', c.modificadas)
     + lista('No se guardan porque la fila está repetida en la plantilla', c.repetidas)
@@ -579,7 +551,7 @@ async function cargarPlantilla(archivo){
   const notas = [ c.sinCambio && `${fmt(c.sinCambio)} sin cambios`, c.vacias && `${fmt(c.vacias)} celdas vacías, que no borran el estado actual`,
     c.noEnc.length && `${fmt(c.noEnc.length)} filas con claves que no existen en el inventario (se ignoran)` ].filter(Boolean);
   abrirModal(`
-    <h3>Carga masiva · ${esc(TABS[activa].org)}</h3>
+    <h3>Carga masiva de estado situacional</h3>
     <p style="font-size:15px"><b>${fmt(cambios.length)}</b> ${cambios.length === 1 ? 'puente cambiará' : 'puentes cambiarán'} su estado situacional.</p>
     ${notas.length ? `<p class="nota">${notas.join(' · ')}.</p>` : ''}
     ${excl}
@@ -594,8 +566,8 @@ async function cargarPlantilla(archivo){
     if (!autor){ aviso('Indica tu nombre u órgano.'); return; }
     btn.disabled = true; btn.textContent = 'Guardando…';
     try {
-      const res = await enviar({ accion:'cargaMasiva', fuente:activa, autor, registros:cambios.map(c => ({ clave:c.clave, estado:c.estado })) });
-      recordarAutor(autor); cambios.forEach(c => { if (!res.noEncontradas.includes(c.clave) && !(res.repetidas || []).includes(c.clave)) aplicarLocal(activa, c.clave, c.estado, res); });
+      const res = await enviar({ accion:'cargaMasiva', autor, registros:cambios.map(c => ({ clave:c.clave, estado:c.estado })) });
+      recordarAutor(autor); cambios.forEach(c => { if (!res.noEncontradas.includes(c.clave) && !(res.repetidas || []).includes(c.clave)) aplicarLocal(c.clave, c.estado, res); });
       cerrarModal(); dibujar();
       aviso(`${fmt(res.guardados)} ${res.guardados === 1 ? 'estado guardado' : 'estados guardados'}` + (res.noEncontradas.length ? ` · ${res.noEncontradas.length} no encontrados` : '') + '.');
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar cambios'; aviso(err.message); }
@@ -612,20 +584,16 @@ document.addEventListener('change', e => {
   if (e.target.id === 'archivo-plantilla' && e.target.files[0]){ const f = e.target.files[0]; e.target.value = ''; cargarPlantilla(f); }
 });
 
-
 (async function iniciar(){
-  dibujarTabs();
   const url = gid => `${URL_PUBLICADA}?gid=${gid}&single=true&output=csv`;
-  try { leerCSV(await traer(url(GID.Control))).forEach(c => CONTROL[c.Fuente] = c); } catch(e) {}
-  await Promise.all(Object.keys(TABS).map(async k => {
-    try {
-      const rows = leerCSV(await traer(url(GID[k])));
-      if (TABS[k].preparar) TABS[k].preparar(rows);
-      rows.forEach(r => r._reg = (r['Estado situacional'] || '').trim() ? 'Con registro' : 'Sin registro');
-      DATOS[k] = rows;
-      TABS[k]._filtros = TABS[k].filtros(rows).concat([{ id:'reg', lab:'Estado situacional', tipo:'pills', campo:'_reg', opts:['Todos','Con registro','Sin registro'] }]);
-    } catch(e) { TABS[k]._error = e.message; }
-  }));
+  try { CONTROL = leerCSV(await traer(url(GID.Control))).find(c => c.Fuente === 'Inventario') || null; } catch(e) {}
+  try {
+    if (!GID.Inventario) throw new Error('Falta configurar el gid de la pestaña "Inventario" en GID.Inventario.');
+    const rows = leerCSV(await traer(url(GID.Inventario)));
+    if (!rows.length || !(C.nombre in rows[0])) throw new Error('La pestaña "Inventario" no tiene el formato esperado.');
+    rows.forEach(r => r._reg = (r[CAMPO_ESTADO] || '').trim() ? 'Con registro' : 'Sin registro');
+    DATOS = rows;
+  } catch(e) { ERROR = e.message; }
   dibujar();
 })();
 </script>
