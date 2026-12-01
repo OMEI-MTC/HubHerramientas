@@ -2707,7 +2707,10 @@ function amDatos(interv) {
     const eh = estadoHitos[h.codhito] || {};
     const p = parseCumplimiento(eh.fechaCumplimiento);
     const fecha = p ? p.label : (eh.fechaCumplimiento || 'sin fecha');
-    return `${h.nombre} (${fecha}) ${estadoHito(eh)}`;
+    const estado = estadoHito(eh);
+    // Motivo de reprogramación: solo en los hitos reprogramados que lo tengan registrado
+    const motivo = estado === 'Reprogramado' ? String(eh.motivo || '').trim() : '';
+    return { texto: `${h.nombre} (${fecha}) ${estado}`, motivo };
   });
   return {
     codigo: interv.codigo, fecha: amFechaDDMMAAAA(est.fechaReg), nombre: interv.nombre, cui, modalidad,
@@ -2735,7 +2738,10 @@ function amDocumentoHR(d) {
   ] });
   const txt = (t, o = {}) => parrafos(t, o);
   const hitos = d.hitos.length
-    ? d.hitos.map(h => new Paragraph({ numbering: { reference: 'hitos', level: 0 }, alignment: AlignmentType.LEFT, children: [run(h)] }))
+    ? d.hitos.map(h => new Paragraph({ numbering: { reference: 'hitos', level: 0 }, alignment: AlignmentType.LEFT,
+        children: [run(h.texto),
+          // Motivo de reprogramación: en la línea siguiente del mismo hito, cursiva, gris y más pequeño
+          ...(h.motivo ? [new TextRun({ break: 1 }), run('Motivo: ' + h.motivo, { size: 17, it: true, color: GRIS })] : [])] }))
     : [new Paragraph({ children: [run('Sin hitos registrados')] })];
   const filas = [
     fila('Nombre del proyecto', txt(d.nombre, { align: AlignmentType.LEFT })),
