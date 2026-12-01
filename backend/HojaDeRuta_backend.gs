@@ -30,6 +30,15 @@
  *   D: Estado situacional  E: Avance
  *   F: Validado (Sí/No)    G: Estado de Validación (Pendiente/Observado/Validado)
  *   H: Observación         I: Validado OGAME (Sí/No)
+ *
+ * COLUMNAS de las tres pestañas de hitos (Histórico de Hitos, Prev - Hitos,
+ * Estado Actual - Hitos):
+ *   A: Fecha de registro   B: COD INTERNO   C: Intervención Estratégica
+ *   D: CODHITOS            E: Hito(s) clave(s)
+ *   F: Fecha de Cumplimiento                G: Estado de Cumplimiento
+ *   H: Motivo de reprogramación (desde dic-2026; obligatorio si G = Reprogramado,
+ *      vacío en los demás estados). Si la pestaña no tiene la columna H, el script
+ *      la crea con su encabezado (ver prepararHojaHitos).
  */
 
 // ── CONFIGURACIÓN ──────────────────────────────────────────────────────────
@@ -48,6 +57,56 @@ var HOJA_ACCESOS       = 'Accesos';
 var GID_MAESTRO_INTERV = 352174490;
 
 var TZ = 'America/Lima';
+
+// Hitos: 8 columnas (A:H). H = motivo de reprogramación.
+var NCOL_HITOS = 8;
+var ENC_MOTIVO = 'Motivo de reprogramación';
+var MAX_MOTIVO = 300;
+
+
+// ── HITOS: motivo de reprogramación ───────────────────────────────────────
+// El motivo solo se guarda si el estado es "Reprogramado"; en otro estado queda vacío.
+function motivoHito(h) {
+  if (String(h.estadoCumplimiento || '').trim() !== 'Reprogramado') return '';
+  return String(h.motivo || '').trim().slice(0, MAX_MOTIVO);
+}
+
+// Fila completa de un hito (A:H) para cualquiera de las tres pestañas de hitos.
+function filaHito(corte, codigo, nombre, h) {
+  return [corte, codigo, nombre, h.codhito, h.nombre || '',
+          h.fechaCumplimiento || '', h.estadoCumplimiento || '', motivoHito(h)];
+}
+
+// Devuelve un mensaje de error si algún hito "Reprogramado" llega sin motivo; si no, ''.
+function errorMotivos(hitos) {
+  var faltan = (hitos || []).filter(function(h) {
+    return String(h.estadoCumplimiento || '').trim() === 'Reprogramado' && !motivoHito(h);
+  }).map(function(h) { return h.nombre || h.codhito; });
+  return faltan.length
+    ? 'Falta el motivo de reprogramación en: ' + faltan.join('; ')
+    : '';
+}
+
+// Asegura que la pestaña de hitos tenga la columna H con su encabezado.
+function prepararHojaHitos(hoja) {
+  var max = hoja.getMaxColumns();
+  if (max < NCOL_HITOS) hoja.insertColumnsAfter(max, NCOL_HITOS - max);
+  var celda = hoja.getRange(1, NCOL_HITOS);
+  if (String(celda.getValue()).trim() === '') celda.setValue(ENC_MOTIVO);
+  return hoja;
+}
+
+// Ejecutar UNA vez a mano tras actualizar el script: crea la columna H en las tres
+// pestañas de hitos. (Si no se ejecuta, se crea sola en el primer registro.)
+function prepararColumnaMotivo() {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  [HOJA_HIST_HITOS, HOJA_PREV_HITOS, HOJA_ESTADO_HITOS].forEach(function(n) {
+    var h = ss.getSheetByName(n);
+    if (!h) { Logger.log('✗ No encontrada: ' + n); return; }
+    prepararHojaHitos(h);
+    Logger.log('✓ ' + n + ' → H1 = "' + h.getRange(1, NCOL_HITOS).getValue() + '"');
+  });
+}
 
 
 // ── PUNTO DE ENTRADA ───────────────────────────────────────────────────────
@@ -92,6 +151,8 @@ function crearCronometro(nombreAccion) {
 
 // ── ACCIÓN 1: REGISTRO (Registrador o Validador editando contenido) ────────
 function registrarHojaRuta(datos) {
+  var errMotivo = errorMotivos(datos.hitos);
+  if (errMotivo) return { ok: false, mensaje: errMotivo };
   var marca = crearCronometro('registrar ' + datos.codigo);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -120,13 +181,9 @@ function registrarHojaRuta(datos) {
 
     // ── 2. Histórico de Hitos ──
     if (datos.hitos && datos.hitos.length > 0) {
-      var hojaHistHitos = ss.getSheetByName(HOJA_HIST_HITOS);
+      var hojaHistHitos = prepararHojaHitos(ss.getSheetByName(HOJA_HIST_HITOS));
       var filasHist = datos.hitos.map(function(h) {
-        return [
-          fechaCorte, datos.codigo, datos.nombre,
-          h.codhito, h.nombre || '',
-          h.fechaCumplimiento || '', h.estadoCumplimiento || ''
-        ];
+        return filaHito(fechaCorte, datos.codigo, datos.nombre, h);
       });
       escribirFilas(hojaHistHitos, filasHist);
       marca('histórico hitos escrito');
@@ -157,14 +214,10 @@ function registrarHojaRuta(datos) {
 
     // ── 4. Prev - Hitos ──
     if (datos.hitos && datos.hitos.length > 0) {
-      var hojaPrevHitos = ss.getSheetByName(HOJA_PREV_HITOS);
+      var hojaPrevHitos = prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS));
       datos.hitos.forEach(function(h) {
         var filaH = buscarFilaPorValor(hojaPrevHitos, 4, h.codhito);
-        var vals = [
-          fechaCorte, datos.codigo, datos.nombre,
-          h.codhito, h.nombre || '',
-          h.fechaCumplimiento || '', h.estadoCumplimiento || ''
-        ];
+        var vals = filaHito(fechaCorte, datos.codigo, datos.nombre, h);
         if (filaH > 0) {
           hojaPrevHitos.getRange(filaH, 1, 1, vals.length).setValues([vals]);
         } else {
@@ -228,13 +281,13 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
 
   // ── FASE 1: lectura ──
   var hojaPrev  = ss.getSheetByName(HOJA_PREV_INTERV);
-  var hojaPrevH = ss.getSheetByName(HOJA_PREV_HITOS);
+  var hojaPrevH = prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS));
   var hojaEst   = ss.getSheetByName(HOJA_ESTADO_INTERV);
-  var hojaEstH  = ss.getSheetByName(HOJA_ESTADO_HITOS);
+  var hojaEstH  = prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS));
   var hojaHist  = ss.getSheetByName(HOJA_HIST_INTERV);
 
   var prev  = leerTabla(hojaPrev, 9);
-  var prevH = leerTabla(hojaPrevH, 7);
+  var prevH = leerTabla(hojaPrevH, NCOL_HITOS);
   var est   = leerTabla(hojaEst, 2);
   var estH  = leerTabla(hojaEstH, 4);
   var info  = leerInfoMaestro(ss);          // { per: {...}, resp: {...} }
@@ -248,7 +301,7 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
   prevH.forEach(function(f) {
     var c = String(f[1]).trim();
     if (c) (hitosPorCod[c] = hitosPorCod[c] || []).push({
-      codhito: f[3], nombre: f[4], fechaCumplimiento: f[5], estadoCumplimiento: f[6]
+      codhito: f[3], nombre: f[4], fechaCumplimiento: f[5], estadoCumplimiento: f[6], motivo: f[7]
     });
   });
 
@@ -268,6 +321,11 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
     var fila = filaPrev[codigo];
     if (!fila) {
       resultados.push({ codigo: codigo, ok: false, mensaje: 'No existe registro previo' });
+      return;
+    }
+    var errMotivo = errorMotivos(item.hitos);
+    if (errMotivo) {
+      resultados.push({ codigo: codigo, ok: false, mensaje: errMotivo });
       return;
     }
     var f = prev[fila - 2];
@@ -291,11 +349,10 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
     var hitos = hitosPorCod[codigo] || [];
     if (item.hitos && item.hitos.length > 0) {
       item.hitos.forEach(function(h) {
-        var vals = [corte, codigo, nombre, h.codhito, h.nombre || '',
-                    h.fechaCumplimiento || '', h.estadoCumplimiento || ''];
+        var vals = filaHito(corte, codigo, nombre, h);
         var fh = filaPrevH[String(h.codhito).trim()];
         if (!fh) { fh = sigPrevH++; filaPrevH[String(h.codhito).trim()] = fh; }
-        hojaPrevH.getRange(fh, 1, 1, 7).setValues([vals]);
+        hojaPrevH.getRange(fh, 1, 1, NCOL_HITOS).setValues([vals]);
       });
       hitos = item.hitos;
     }
@@ -317,10 +374,10 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
         var ch = String(h.codhito).trim();
         if (!ch) return;
         if (!filaEstH[ch]) filaEstH[ch] = sigEstH++;
-        hojaEstH.getRange(filaEstH[ch], 1, 1, 7).setValues([[
-          corte, codigo, nombre, ch, h.nombre || '',
-          h.fechaCumplimiento || '', h.estadoCumplimiento || ''
-        ]]);
+        hojaEstH.getRange(filaEstH[ch], 1, 1, NCOL_HITOS)
+                .setValues([filaHito(corte, codigo, nombre, { codhito: ch, nombre: h.nombre,
+                  fechaCumplimiento: h.fechaCumplimiento, estadoCumplimiento: h.estadoCumplimiento,
+                  motivo: h.motivo })]);
       });
       publicado = true;
     }
@@ -352,6 +409,8 @@ function indexarFilas(tabla, columna) {
 //   ni la validación del órgano (cols F/G/H). Deja Validado OGAME = No si no valida.
 // · Validar (Validado OGAME = Sí): además copia Prev → Estado Actual.
 function validarOgame(datos) {
+  var errMotivo = errorMotivos(datos.hitos);
+  if (errMotivo) return { ok: false, mensaje: errMotivo };
   var marca = crearCronometro('ogame ' + datos.codigo);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -401,25 +460,20 @@ function validarOgame(datos) {
     // Hitos editados por OGAME: se guardan en Prev SIEMPRE (valide o no) y quedan en el
     // Histórico de Hitos. Antes solo se guardaban si OGAME validaba en el mismo paso,
     // y una edición sin visto bueno se perdía al recargar.
-    var hojaPrevH = ss.getSheetByName(HOJA_PREV_HITOS);
+    var hojaPrevH = prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS));
     var hitosData = null;
     if (datos.hitos && datos.hitos.length > 0) {
       datos.hitos.forEach(function(h) {
         var filaH = buscarFilaPorValor(hojaPrevH, 4, h.codhito);
-        var vals = [
-          fechaCorteExistente, datos.codigo, nombre,
-          h.codhito, h.nombre || '',
-          h.fechaCumplimiento || '', h.estadoCumplimiento || ''
-        ];
+        var vals = filaHito(fechaCorteExistente, datos.codigo, nombre, h);
         if (filaH > 0) {
           hojaPrevH.getRange(filaH, 1, 1, vals.length).setValues([vals]);
         } else {
           escribirFila(hojaPrevH, vals);
         }
       });
-      escribirFilas(ss.getSheetByName(HOJA_HIST_HITOS), datos.hitos.map(function(h) {
-        return [fechaCorteExistente, datos.codigo, nombre, h.codhito, h.nombre || '',
-                h.fechaCumplimiento || '', h.estadoCumplimiento || ''];
+      escribirFilas(prepararHojaHitos(ss.getSheetByName(HOJA_HIST_HITOS)), datos.hitos.map(function(h) {
+        return filaHito(fechaCorteExistente, datos.codigo, nombre, h);
       }));
       hitosData = datos.hitos;
       marca('hitos guardados');
@@ -462,16 +516,19 @@ function copiarPrevAEstadoActual(ss, codigo, nombre, hitos, fechaReg, estado, av
   }
 
   if (hitos && hitos.length > 0) {
-    var hojaEstHitos = ss.getSheetByName(HOJA_ESTADO_HITOS);
+    var hojaEstHitos = prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS));
     hitos.forEach(function(h) {
-      var codhito = h.codhito  || h[3] || '';
-      var nomHito = h.nombre   || h[4] || '';
-      var fecha   = h.fechaCumplimiento  || h[5] || '';
-      var estH    = h.estadoCumplimiento || h[6] || '';
-      var filaH   = buscarFilaPorValor(hojaEstHitos, 4, codhito);
-      var vals    = [fechaReg, codigo, nombre, codhito, nomHito, fecha, estH];
+      var hito = {
+        codhito:            h.codhito  || h[3] || '',
+        nombre:             h.nombre   || h[4] || '',
+        fechaCumplimiento:  h.fechaCumplimiento  || h[5] || '',
+        estadoCumplimiento: h.estadoCumplimiento || h[6] || '',
+        motivo:             h.motivo   || h[7] || ''
+      };
+      var filaH   = buscarFilaPorValor(hojaEstHitos, 4, hito.codhito);
+      var vals    = filaHito(fechaReg, codigo, nombre, hito);
       if (filaH > 0) {
-        hojaEstHitos.getRange(filaH, 1, 1, 7).setValues([vals]);
+        hojaEstHitos.getRange(filaH, 1, 1, NCOL_HITOS).setValues([vals]);
       } else {
         escribirFila(hojaEstHitos, vals);
       }
@@ -484,7 +541,7 @@ function copiarPrevAEstadoActual(ss, codigo, nombre, hitos, fechaReg, estado, av
 function leerHitosPorCodigo(hoja, codigo) {
   var ultima = hoja.getLastRow();
   if (ultima < 2) return [];
-  var datos = hoja.getRange(2, 1, ultima - 1, 7).getValues();
+  var datos = hoja.getRange(2, 1, ultima - 1, NCOL_HITOS).getValues();
   var resultado = [];
   datos.forEach(function(fila) {
     if (String(fila[1]).trim() === String(codigo).trim()) {
@@ -492,7 +549,8 @@ function leerHitosPorCodigo(hoja, codigo) {
         codhito:            fila[3],
         nombre:             fila[4],
         fechaCumplimiento:  fila[5],
-        estadoCumplimiento: fila[6]
+        estadoCumplimiento: fila[6],
+        motivo:             fila[7]
       });
     }
   });
@@ -679,10 +737,10 @@ function republicarValidadosSinOgame() {
   var info     = leerInfoMaestro(ss);
   var usrOgame = leerUsuariosOgame(ss);
   var hojaEst  = ss.getSheetByName(HOJA_ESTADO_INTERV);
-  var hojaEstH = ss.getSheetByName(HOJA_ESTADO_HITOS);
+  var hojaEstH = prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS));
 
   var prev  = leerTabla(ss.getSheetByName(HOJA_PREV_INTERV), 9);
-  var prevH = leerTabla(ss.getSheetByName(HOJA_PREV_HITOS), 7);
+  var prevH = leerTabla(prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS)), NCOL_HITOS);
   var est   = leerTabla(hojaEst, 2);   // solo A:B, para ubicar cada código
   var estH  = leerTabla(hojaEstH, 4);  // solo A:D, para ubicar cada hito
 
@@ -726,7 +784,7 @@ function republicarValidadosSinOgame() {
     (hitosPorCod[codigo] || []).forEach(function(h) {
       var codhito = String(h[3]).trim();
       if (!codhito) return;
-      var vh = [f[0], codigo, f[2], codhito, h[4], h[5], h[6]];
+      var vh = [f[0], codigo, f[2], codhito, h[4], h[5], h[6], h[6] === 'Reprogramado' ? h[7] : ''];
       if (filaEstH[codhito]) cambiosHitos.push({ fila: filaEstH[codhito], valores: vh });
       else                   nuevosHitos.push(vh);
     });
@@ -739,7 +797,7 @@ function republicarValidadosSinOgame() {
     hojaEst.getRange(c.fila, 1, 1, 5).setValues([c.valores]);
   });
   cambiosHitos.forEach(function(c) {
-    hojaEstH.getRange(c.fila, 1, 1, 7).setValues([c.valores]);
+    hojaEstH.getRange(c.fila, 1, 1, NCOL_HITOS).setValues([c.valores]);
   });
   if (nuevasInterv.length) escribirFilas(hojaEst, nuevasInterv);
   if (nuevosHitos.length)  escribirFilas(hojaEstH, nuevosHitos);

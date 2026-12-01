@@ -789,6 +789,28 @@
   }
   .validar-wrap input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--verde); cursor: pointer; }
   .validar-wrap label { font-size: 13px; font-weight: 600; color: var(--verde); cursor: pointer; }
+
+  /* ── Motivo de reprogramación ─────────────────────────────── */
+  .fila-motivo td { background: #FFF8F1; padding: 8px 12px 10px !important; }
+  .motivo-label { font-size: 11px; font-weight: 700; color: #B5651D; margin-bottom: 4px;
+    display: flex; justify-content: space-between; gap: 8px; }
+  .motivo-label em { font-weight: 500; color: #9CA3AF; font-style: normal; }
+  .hito-motivo { width: 100%; min-height: 54px; padding: 7px 10px; border: 1px solid #E7B98A;
+    border-radius: 6px; font-size: 12px; font-family: inherit; color: var(--texto); resize: vertical; }
+  .hito-motivo:focus { outline: none; border-color: #B5651D; box-shadow: 0 0 0 3px rgba(181,101,29,.12); }
+  .hito-motivo.error { border-color: #DC2626; background: #FEF2F2; }
+  .motivo-error { display: none; margin-top: 4px; font-size: 11px; font-weight: 600; color: #DC2626; }
+  .motivo-error.visible { display: block; }
+  .hitos-tabla select.hito-estado.reprog { border-color: #E7B98A; background: #FFF8F1; color: #B5651D; font-weight: 600; }
+  .chip-motivo { cursor: help; }
+  .chip-motivo:focus { outline: 2px solid #E7B98A; outline-offset: 1px; }
+  .tip-motivo { position: fixed; z-index: 3000; width: 330px; max-width: calc(100vw - 16px);
+    background: #fff; border: 1px solid #F0C9A0; border-left: 4px solid #B5651D; border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18); padding: 11px 14px; font-size: 12px; line-height: 1.45;
+    color: #1F2937; text-align: left; white-space: normal; display: none; pointer-events: none; }
+  .tip-motivo.visible { display: block; }
+  .tip-motivo h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #B5651D; margin: 0 0 6px; }
+  .tip-motivo .tip-meta { margin-top: 8px; font-size: 11px; color: #6B7280; border-top: 1px dashed #E5E7EB; padding-top: 6px; }
 </style>
 </head>
 <body>
@@ -976,10 +998,10 @@
             <th class="col-responsable" style="width:8%; vertical-align:middle">Responsable</th>
             <th style="width:9%; vertical-align:middle">Área de influencia</th>
             <th class="col-ogame" style="width:5%; text-align:center; vertical-align:middle">Habilitar<br>hitos</th>
-            <th style="width:23%; vertical-align:middle">Estado situacional</th>
+            <th style="width:22%; vertical-align:middle">Estado situacional</th>
                         <th style="width:14%; vertical-align:middle">Hitos claves</th>
             <th style="width:7%; text-align:center; vertical-align:middle">Fecha de<br>Cumplimiento</th>
-            <th style="width:8%; text-align:center; vertical-align:middle">Estado de<br>cumplimiento</th>
+            <th style="width:9%; text-align:center; vertical-align:middle">Estado de<br>cumplimiento</th>
           </tr>
         </thead>
         <tbody id="tabla-body">
@@ -1106,9 +1128,9 @@
         <table class="hitos-tabla" id="modal-hitos-tabla">
           <thead>
             <tr>
-              <th style="width:50%">Hito</th>
-              <th style="width:28%">Fecha de cumplimiento</th>
-              <th style="width:22%">Estado de Cumplimiento</th>
+              <th style="width:46%">Hito</th>
+              <th style="width:26%">Fecha de cumplimiento</th>
+              <th style="width:28%">Estado de Cumplimiento</th>
             </tr>
           </thead>
           <tbody id="modal-hitos-body"></tbody>
@@ -1428,7 +1450,8 @@ async function cargarDatos() {
       estadoHitos[cod] = {
         fechaReg:           f['Fecha de registro'],
         fechaCumplimiento:  f['Fecha de Cumplimiento'],
-        estadoCumplimiento: f['Estado de Cumplimiento'] || ''
+        estadoCumplimiento: f['Estado de Cumplimiento'] || '',
+        motivo:             f['Motivo de reprogramación'] || ''
       };
     });
 
@@ -1457,7 +1480,8 @@ async function cargarDatos() {
       prevHitos[cod] = {
         fechaReg:           f['Fecha de registro'],
         fechaCumplimiento:  f['Fecha de Cumplimiento'],
-        estadoCumplimiento: f['Estado de Cumplimiento'] || ''
+        estadoCumplimiento: f['Estado de Cumplimiento'] || '',
+        motivo:             f['Motivo de reprogramación'] || ''
       };
     });
 
@@ -2452,7 +2476,7 @@ function renderTabla() {
       const fechaChip = eh.fechaCumplimiento
         ? `<span class="fecha-chip con-fecha">${esc(fechaTexto)}</span>`
         : `<span class="fecha-chip sin-fecha">Sin fecha</span>`;
-      const estadoChip = chipEstadoCumpl(estadoHito(eh));
+      const estadoChip = chipEstadoCumpl(estadoHito(eh), eh);
 
       const esUltimo = idx === hitosMostrar.length - 1;
       const bordeInferior = esUltimo ? 'border-bottom:2px solid #CBD5E1' : 'border-bottom:1px solid #E5E7EB';
@@ -2507,8 +2531,9 @@ function fmtAvance(v) {
   return texto + '%';
 }
 
-// Devuelve un chip de color según el estado de cumplimiento del hito
-function chipEstadoCumpl(estado) {
+// Devuelve un chip de color según el estado de cumplimiento del hito.
+// Si es "Reprogramado" y tiene motivo, el chip lleva ⓘ y muestra el motivo al pasar el cursor.
+function chipEstadoCumpl(estado, eh) {
   const mapa = {
     'Cumplido':     { ico: '✅', bg: '#E3F5EC', color: '#1D9E75' },
     'En proceso':   { ico: '🔄', bg: '#E8F0FB', color: '#0055A5' },
@@ -2517,8 +2542,55 @@ function chipEstadoCumpl(estado) {
   };
   const e = mapa[estado];
   if (!e) return '<span style="color:var(--gris-texto);font-size:11px">—</span>';
-  return `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600;background:${e.bg};color:${e.color};white-space:nowrap">${e.ico} ${esc(estado)}</span>`;
+  const motivo = estado === 'Reprogramado' && eh ? String(eh.motivo || '').trim() : '';
+  const estilo = `display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600;background:${e.bg};color:${e.color};white-space:nowrap`;
+  if (!motivo) return `<span style="${estilo}">${e.ico} ${esc(estado)}</span>`;
+  return `<span class="chip-motivo" tabindex="0" style="${estilo}" data-motivo="${esc(motivo)}" data-fecha="${esc(eh.fechaReg || '')}" aria-label="Reprogramado. Motivo: ${esc(motivo)}">${e.ico} ${esc(estado)} <span style="opacity:.8">ⓘ</span></span>`;
 }
+
+// Ventana flotante con el motivo de reprogramación (una sola para toda la página).
+// Se muestra al pasar el cursor o al enfocar el chip; en pantallas táctiles, al tocarlo.
+(function iniciarTipMotivo() {
+  const tip = document.createElement('div');
+  tip.className = 'tip-motivo';
+  tip.setAttribute('role', 'tooltip');
+  if (document.body) document.body.appendChild(tip);
+  else document.addEventListener('DOMContentLoaded', () => document.body.appendChild(tip));
+  let actual = null;
+  const mostrar = chip => {
+    actual = chip;
+    tip.innerHTML = `<h4>📅 Motivo de reprogramación</h4>${esc(chip.dataset.motivo)}` +
+      (chip.dataset.fecha ? `<div class="tip-meta">Registrado el ${esc(chip.dataset.fecha)}</div>` : '');
+    tip.classList.add('visible');
+    const r = chip.getBoundingClientRect();
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    let top = r.bottom + 8;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  };
+  const ocultar = () => { actual = null; tip.classList.remove('visible'); };
+  document.addEventListener('mouseover', ev => {
+    const chip = ev.target.closest && ev.target.closest('.chip-motivo');
+    if (chip && chip !== actual) mostrar(chip);
+    else if (!chip && actual) ocultar();
+  });
+  document.addEventListener('focusin', ev => {
+    const chip = ev.target.closest && ev.target.closest('.chip-motivo');
+    if (chip) mostrar(chip);
+  });
+  document.addEventListener('focusout', ev => {
+    if (ev.target.closest && ev.target.closest('.chip-motivo')) ocultar();
+  });
+  document.addEventListener('click', ev => {
+    const chip = ev.target.closest && ev.target.closest('.chip-motivo');
+    if (chip) { chip === actual ? ocultar() : mostrar(chip); }
+    else if (actual) ocultar();
+  });
+  window.addEventListener('scroll', ocultar, true);
+  window.addEventListener('resize', ocultar);
+})();
 
 function esc(s) {
   return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -2811,13 +2883,45 @@ function abrirModal(codigo) {
         </div>
       </td>
       <td>
-        <select class="hito-estado">${opcionesEstado}</select>
+        <select class="hito-estado${estadoSel === 'Reprogramado' ? ' reprog' : ''}" onchange="cambioEstadoHito(this)">${opcionesEstado}</select>
+      </td>
+    </tr>
+    <tr class="fila-motivo" style="display:${estadoSel === 'Reprogramado' ? 'table-row' : 'none'}">
+      <td colspan="3">
+        <div class="motivo-label">Motivo de reprogramación (obligatorio) <em class="motivo-cont">${String(eh.motivo || '').length} / ${MAX_MOTIVO}</em></div>
+        <textarea class="hito-motivo" maxlength="${MAX_MOTIVO}" rows="2" placeholder="Explica por qué se reprogramó el hito (causa, nueva fecha prevista, etc.)" oninput="contarMotivo(this)">${esc(eh.motivo || '')}</textarea>
+        <div class="motivo-error">Indica el motivo de la reprogramación del hito.</div>
       </td>
     </tr>`;
   }).join('');
 
   document.getElementById('modal-overlay').classList.add('activo');
   document.getElementById('m-estado').focus();
+}
+
+// ── Motivo de reprogramación en la ventana de edición ──────────────────────────
+const MAX_MOTIVO = 300;
+
+// Muestra u oculta el recuadro del motivo según el estado elegido.
+function cambioEstadoHito(sel) {
+  const esRep = sel.value === 'Reprogramado';
+  sel.classList.toggle('reprog', esRep);
+  const filaMotivo = sel.closest('tr').nextElementSibling;
+  if (!filaMotivo || !filaMotivo.classList.contains('fila-motivo')) return;
+  filaMotivo.style.display = esRep ? 'table-row' : 'none';
+  if (esRep) filaMotivo.querySelector('.hito-motivo').focus();
+  else marcarErrorMotivo(filaMotivo, false);
+}
+
+function contarMotivo(ta) {
+  const fila = ta.closest('tr');
+  fila.querySelector('.motivo-cont').textContent = ta.value.length + ' / ' + MAX_MOTIVO;
+  if (ta.value.trim()) marcarErrorMotivo(fila, false);
+}
+
+function marcarErrorMotivo(filaMotivo, conError) {
+  filaMotivo.querySelector('.hito-motivo').classList.toggle('error', conError);
+  filaMotivo.querySelector('.motivo-error').classList.toggle('visible', conError);
 }
 
 function cerrarModal() {
@@ -3142,6 +3246,10 @@ async function guardarRegistro() {
     document.querySelectorAll('#modal-hitos-body tr').forEach(tr => {
       const cont = tr.querySelector('[data-codhito]');
       if (!cont) return;
+      const filaMotivo = tr.nextElementSibling;
+      const estadoH = tr.querySelector('.hito-estado').value;
+      const motivo = estadoH === 'Reprogramado' && filaMotivo && filaMotivo.classList.contains('fila-motivo')
+        ? filaMotivo.querySelector('.hito-motivo').value.trim() : '';
       const mes = tr.querySelector('.hito-mes').value;
       const anio = tr.querySelector('.hito-anio').value;
       // compone "oct-26" solo si ambos están seleccionados
@@ -3153,9 +3261,27 @@ async function guardarRegistro() {
         codhito: cont.dataset.codhito,
         nombre: cont.dataset.nombre,
         fechaCumplimiento: fecha,
-        estadoCumplimiento: tr.querySelector('.hito-estado').value
+        estadoCumplimiento: estadoH,
+        motivo: motivo
       });
     });
+  }
+
+  // Motivo obligatorio en los hitos reprogramados
+  let primerError = null;
+  document.querySelectorAll('#modal-hitos-body tr.fila-motivo').forEach(fm => {
+    const sel = fm.previousElementSibling.querySelector('.hito-estado');
+    const falta = !hitosBloqueados && sel.value === 'Reprogramado' && !fm.querySelector('.hito-motivo').value.trim();
+    marcarErrorMotivo(fm, falta);
+    if (falta && !primerError) primerError = fm.querySelector('.hito-motivo');
+  });
+  if (primerError) {
+    primerError.focus();
+    primerError.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    mostrarToast('Indica el motivo de reprogramación de los hitos marcados como «Reprogramado».', 'error');
+    btn.disabled = false;
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Guardar registro';
+    return;
   }
 
   const validado = esValidacion() && document.getElementById('m-validado').checked;
@@ -3214,7 +3340,8 @@ async function guardarRegistro() {
         const hitEst = {
           fechaReg:           nuevoEst.fechaReg,
           fechaCumplimiento:  h.fechaCumplimiento,
-          estadoCumplimiento: h.estadoCumplimiento
+          estadoCumplimiento: h.estadoCumplimiento,
+          motivo:             h.motivo
         };
         prevHitos[h.codhito]  = hitEst;
         vistaHitos[h.codhito] = hitEst;
@@ -3607,7 +3734,8 @@ function exportarExcel() {
   const encabezados = ['Fecha de registro', 'Incluida en', 'Viceministerio',
     'Responsable', 'Área de influencia', 'CUI', 'Línea de Intervención',
     'Intervención Estratégica', 'Relevancia sectorial', 'Estado situacional',
-    'Hito(s) clave(s)', 'Fecha de cumplimiento', 'Estado de cumplimiento'];
+    'Hito(s) clave(s)', 'Fecha de cumplimiento', 'Estado de cumplimiento',
+    'Motivo de reprogramación'];
 
   const NCOLS = encabezados.length;
   const textoFiltros = resumenFiltrosActivos();
@@ -3657,7 +3785,8 @@ function exportarExcel() {
         est.fechaReg || '', (interv.priorizadas||[]).join('; ') || '', interv.vice || '',
         interv.organo, interv.area || '', interv.cui || '',
         interv.detalle || '', interv.nombre, interv.relevancia || '', est.estado || '',
-        h.nombre, p ? p.label : (eh.fechaCumplimiento || ''), estadoHito(eh)
+        h.nombre, p ? p.label : (eh.fechaCumplimiento || ''), estadoHito(eh),
+        estadoHito(eh) === 'Reprogramado' ? (eh.motivo || '') : ''
       ]);
     });
     const filaFin = rows.length - 1;
@@ -3724,7 +3853,7 @@ function exportarExcel() {
   });
 
   // ── Anchos de columna ──
-  ws['!cols'] = [14, 10, 14, 12, 18, 12, 34, 34, 30, 40, 40, 16, 16]
+  ws['!cols'] = [14, 10, 14, 12, 18, 12, 34, 34, 30, 40, 40, 16, 16, 40]
     .map(w => ({ wch: w }));
 
   const wb = XLSX.utils.book_new();

@@ -137,6 +137,16 @@
   .est-proceso { background:var(--blue-lt); color:var(--blue); }
   .est-reprog { background:#FFF3D6; color:#8a6200; }
   .est-noini { background:#f0f1f3; color:#5f6b7a; }
+  /* Motivo de reprogramación (ventana al pasar el cursor) */
+  .chip-motivo { cursor:help; }
+  .chip-motivo:focus { outline:2px solid #EBD39A; outline-offset:1px; }
+  .tip-motivo { position:fixed; z-index:3000; width:320px; max-width:calc(100vw - 16px); background:#fff;
+    border:1px solid #EBD39A; border-left:4px solid #8a6200; border-radius:8px; box-shadow:0 10px 28px rgba(0,0,0,.18);
+    padding:11px 13px; font-size:12px; line-height:1.45; color:#1F2937; text-align:left; white-space:normal;
+    display:none; pointer-events:none; }
+  .tip-motivo.visible { display:block; }
+  .tip-motivo h4 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:#8a6200; margin:0 0 5px; }
+  .tip-motivo .tip-meta { margin-top:7px; font-size:11px; color:#6B7280; border-top:1px dashed #E5E7EB; padding-top:5px; }
 
   /* Modales */
   .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:500; align-items:center; justify-content:center; padding:20px; }
@@ -381,7 +391,8 @@ const COLS_HITOS = {
   codHito:    'CODHITOS',
   hito:       'Hito(s) clave(s)',
   fecha:      'Fecha de Cumplimiento',
-  estado:     'Estado de Cumplimiento'
+  estado:     'Estado de Cumplimiento',
+  motivo:     'Motivo de reprogramación'
 };
 let HITOS = {};   // { 'DGPRTM-1': [ {hito, fecha, estado}, ... ] }
 
@@ -488,7 +499,7 @@ function parseHitos(txt){
     const clave = get(c,'codHito') || (interno+'|'+hito);
     const reg = ordenFecha(get(c,'registro'));
     if(porHito[clave] && porHito[clave].reg > reg) continue;
-    porHito[clave]={ reg, regTxt:get(c,'registro'), interno, codHito:get(c,'codHito'), hito, fecha:get(c,'fecha'), estado:get(c,'estado') };
+    porHito[clave]={ reg, regTxt:get(c,'registro'), interno, codHito:get(c,'codHito'), hito, fecha:get(c,'fecha'), estado:get(c,'estado'), motivo:get(c,'motivo') };
   }
   HITOS={};
   Object.values(porHito).forEach(h=>{ const k=normClave(h.interno); (HITOS[k]=HITOS[k]||[]).push(h); });
@@ -523,11 +534,48 @@ function tieneCredito(r){
 }
 function tieneHitos(r){ return !!(r.codInterno && HITOS[normClave(r.codInterno)]); }
 
-function chipEstado(e){
+// Chip del estado del hito. Si es "Reprogramado" y tiene motivo, lleva ⓘ y muestra
+// el motivo al pasar el cursor (o al tocarlo en pantallas táctiles).
+function chipEstado(e, h){
   const k=normClave(e);
   const cls = k.startsWith('cumplido') ? 'est-cumplido' : k.includes('proceso') ? 'est-proceso' : k.startsWith('reprogramado') ? 'est-reprog' : 'est-noini';
-  return e ? '<span class="est '+cls+'">'+escapeHtml(e)+'</span>' : '—';
+  if(!e) return '—';
+  const motivo = k.startsWith('reprogramado') && h ? String(h.motivo||'').trim() : '';
+  if(!motivo) return '<span class="est '+cls+'">'+escapeHtml(e)+'</span>';
+  return '<span class="est '+cls+' chip-motivo" tabindex="0" data-motivo="'+escapeHtml(motivo)+'" data-fecha="'+escapeHtml(h.regTxt||'')+'" aria-label="Reprogramado. Motivo: '+escapeHtml(motivo)+'">'+escapeHtml(e)+' <span style="opacity:.8">ⓘ</span></span>';
 }
+
+// Ventana flotante con el motivo de reprogramación (una sola para toda la página).
+(function iniciarTipMotivo(){
+  const tip=document.createElement('div');
+  tip.className='tip-motivo'; tip.setAttribute('role','tooltip');
+  if(document.body) document.body.appendChild(tip);
+  else document.addEventListener('DOMContentLoaded',()=>document.body.appendChild(tip));
+  let actual=null;
+  const mostrar=chip=>{
+    actual=chip;
+    tip.innerHTML='<h4>📅 Motivo de reprogramación</h4>'+escapeHtml(chip.dataset.motivo)+
+      (chip.dataset.fecha ? '<div class="tip-meta">Registrado el '+escapeHtml(chip.dataset.fecha)+'</div>' : '');
+    tip.classList.add('visible');
+    const r=chip.getBoundingClientRect(), w=tip.offsetWidth, hh=tip.offsetHeight;
+    const left=Math.min(Math.max(8, r.right-w), window.innerWidth-w-8);
+    let top=r.bottom+8; if(top+hh>window.innerHeight-8) top=Math.max(8, r.top-hh-8);
+    tip.style.left=left+'px'; tip.style.top=top+'px';
+  };
+  const ocultar=()=>{ actual=null; tip.classList.remove('visible'); };
+  document.addEventListener('mouseover',ev=>{
+    const chip=ev.target.closest && ev.target.closest('.chip-motivo');
+    if(chip && chip!==actual) mostrar(chip); else if(!chip && actual) ocultar();
+  });
+  document.addEventListener('focusin',ev=>{ const c=ev.target.closest && ev.target.closest('.chip-motivo'); if(c) mostrar(c); });
+  document.addEventListener('focusout',ev=>{ if(ev.target.closest && ev.target.closest('.chip-motivo')) ocultar(); });
+  document.addEventListener('click',ev=>{
+    const chip=ev.target.closest && ev.target.closest('.chip-motivo');
+    if(chip){ chip===actual ? ocultar() : mostrar(chip); } else if(actual) ocultar();
+  });
+  window.addEventListener('scroll',ocultar,true);
+  window.addEventListener('resize',ocultar);
+})();
 
 function abrirHitos(i){
   const r=DATA[i]; if(!r) return;
@@ -537,7 +585,7 @@ function abrirHitos(i){
   const ult = lista.reduce((m,h)=> h.reg>m.reg ? h : m, {reg:-1,regTxt:''});
   document.getElementById('hitosCorte').textContent = 'Corte: ' + (ult.regTxt || '—');
   document.getElementById('hitosBody').innerHTML = lista.map(h=>
-    '<tr><td>'+escapeHtml(h.hito)+'</td><td>'+escapeHtml(h.fecha||'—')+'</td><td>'+chipEstado(h.estado)+'</td></tr>'
+    '<tr><td>'+escapeHtml(h.hito)+'</td><td>'+escapeHtml(h.fecha||'—')+'</td><td>'+chipEstado(h.estado, h)+'</td></tr>'
   ).join('');
   abrirModal('ovHitos');
 }
