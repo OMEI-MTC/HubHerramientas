@@ -217,7 +217,8 @@ const CAMPO_ESTADO = 'Estado situacional', CAMPO_FECHA = 'Fecha de actualizació
 const UNIDAD_NOMBRE = { PVN:'Provías Nacional', DGPPT:'DGPPT · concesiones', PVD:'Provías Descentralizado' };
 const COLOR_COND = { 'Bueno':'#2E9E5B', 'Regular':'#E3B341', 'Malo':'#E07B39', 'Crítico':'#C8102E', 'Sin dato':'#B8C0CC' };
 const CHIP = { 'Bueno':['#E6F4EC','#1B6B3A'], 'Regular':['#FBF3D9','#6B5300'], 'Malo':['#FDEEE2','#8A3D00'], 'Crítico':['#FDE8EA','#A50E26'], 'Sin dato':['#EEF1F5','#374151'],
-  'En estudio':['#F0EDF8','#4B3A8C'], 'En ejecución':['#E8F0FA','#0055A5'], 'Sin intervención':['#F5F7FA','#6B7A90'] };
+  'En estudio':['#F0EDF8','#4B3A8C'], 'En ejecución':['#E8F0FA','#0055A5'] };
+const EN_INTERVENCION = ['En estudio', 'En ejecución'];
 const chip = v => { const c = CHIP[v] || ['#EEF1F5','#374151']; return `<span class="chip" style="background:${c[0]};color:${c[1]}">${esc(v || '—')}</span>`; };
 const GRAVEDAD = { 'Crítico':0, 'Malo':1, 'Regular':2, 'Sin dato':3, 'Bueno':4 };
 const ordenTabla = (a, b) => (GRAVEDAD[a[C.cond]] ?? 2.5) - (GRAVEDAD[b[C.cond]] ?? 2.5) || (num(b[C.lon]) || 0) - (num(a[C.lon]) || 0);
@@ -229,7 +230,7 @@ const FILTROS = [
   { id:'u', lab:'Unidad reportante', campo:C.unidad, conocidas:['PVN','DGPPT','PVD'] },
   { id:'c', lab:'Condición', campo:C.cond, conocidas:['Bueno','Regular','Malo','Crítico','Sin dato'] },
   { id:'t', lab:'Tipo de puente', campo:C.tipo, conocidas:['Definitivo','Temporal','Modular','Obras de drenaje','Artesanal','Sin dato'] },
-  { id:'s', lab:'Situación', campo:C.sit, conocidas:['Sin intervención','En estudio','En ejecución'] },
+  { id:'s', lab:'Situación', campo:C.sit, conocidas:['En estudio','En ejecución','Sin dato'] },
   { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro'] }
 ];
 // Listas desplegables con casillas
@@ -282,24 +283,24 @@ function dibujar(){
   }).join('<span style="width:14px"></span>');
   const activos = FILTROS.concat(LISTAS).filter(f => S[f.id].size).map(f => `<span class="x">${f.lab}: ${esc([...S[f.id]].join(' + '))}</span>`);
   // gráfico por departamento, apilado por condición
-  const por = {};
-  R.forEach(r => { const z = r[C.dep] || 'Sin departamento'; por[z] = por[z] || { t:0 }; por[z].t++; por[z][r[C.cond]] = (por[z][r[C.cond]] || 0) + 1; });
+  const G = DATOS.filter(r => pasa(r, 'dep')), por = {};
+  G.forEach(r => { const z = r[C.dep] || 'Sin departamento'; por[z] = por[z] || { t:0 }; por[z].t++; por[z][r[C.cond]] = (por[z][r[C.cond]] || 0) + 1; });
   const lista = Object.keys(por).sort((a, b) => sinZona(a) - sinZona(b) || por[b].t - por[a].t);
   const max = Math.max(1, ...lista.map(z => por[z].t));
   const conds = Object.keys(COLOR_COND);
   const barras = lista.map(z => {
     const tip = z + ': ' + conds.filter(k => por[z][k]).map(k => fmt(por[z][k]) + ' ' + k.toLowerCase()).join(' · ');
-    const clase = S.dep.size ? (S.dep.has(z) ? 'sel' : '') : '';
+    const clase = S.dep.size ? (S.dep.has(z) ? 'sel' : 'dim') : '';
     return `<button type="button" class="barra ${clase}" data-zona="${esc(z)}" aria-pressed="${S.dep.has(z)}" title="${esc(tip)}"><span class="nom">${esc(z)}</span><span class="pista">${
       conds.map(k => `<span style="width:${(por[z][k] || 0) / max * 100}%;background:${COLOR_COND[k]}"></span>`).join('')}</span><b>${fmt(por[z].t)}</b></button>`;
   }).join('');
   // resumen por unidad
   const unidades = [...new Set(R.map(r => r[C.unidad]))].sort((a, b) => (['PVN','DGPPT','PVD'].indexOf(a) + 9) % 9 - (['PVN','DGPPT','PVD'].indexOf(b) + 9) % 9);
   const mini = unidades.map(u => { const x = R.filter(r => r[C.unidad] === u), f = k => contar(x, r => r[C.cond] === k);
-    return `<tr><td>${esc(u)}</td><td>${fmt(x.length)}</td><td>${fmt(f('Bueno'))}</td><td>${fmt(f('Regular'))}</td><td>${fmt(f('Malo') + f('Crítico'))}</td><td>${fmt(contar(x, r => r[C.sit] !== 'Sin intervención'))}</td><td>${fmt(contar(x, r => r._reg === 'Con registro'))}</td></tr>`; }).join('');
+    return `<tr><td>${esc(u)}</td><td>${fmt(x.length)}</td><td>${fmt(f('Bueno'))}</td><td>${fmt(f('Regular'))}</td><td>${fmt(f('Malo') + f('Crítico'))}</td><td>${fmt(contar(x, r => EN_INTERVENCION.includes(r[C.sit])))}</td><td>${fmt(contar(x, r => r._reg === 'Con registro'))}</td></tr>`; }).join('');
   // calidad de datos (de los puentes filtrados)
   const obs = k => contar(R, r => (r[C.obs] || '').includes(k));
-  const calidad = [['Sin departamento','sin departamento'],['Sin tipo','sin tipo'],['Sin condición','sin condición ni intervención'],['Sin longitud','sin longitud'],['Posible duplicado','marcados como posible duplicado']]
+  const calidad = [['Sin departamento','sin departamento'],['Sin tipo','sin tipo'],['Sin condición','sin condición ni situación'],['Sin longitud','sin longitud'],['Posible duplicado','marcados como posible duplicado']]
     .map(([k, t]) => [obs(k), t]).filter(([n]) => n).map(([n, t]) => fmt(n) + ' ' + t);
   // tabla
   const ord = R.slice().sort(ordenTabla), mostrar = verTodo ? ord : ord.slice(0, 10);
@@ -318,7 +319,7 @@ function dibujar(){
         <div class="activos">${activos.length ? '<b>Filtros activos:</b> ' + activos.join('') : '<span class="nota">Sin filtros: se muestra todo el inventario.</span>'}</div>
       </div>
       <div class="grid2">
-        <div class="caja"><div class="caja-head"><h2>Puentes por departamento <span>· ${fmt(R.length)} puentes</span></h2>
+        <div class="caja"><div class="caja-head"><h2>Puentes por departamento <span>· ${S.dep.size ? fmt(R.length) + ' de ' + fmt(G.length) + ' puentes en ' + (S.dep.size === 1 ? 'el departamento elegido' : 'los ' + S.dep.size + ' departamentos elegidos') : fmt(G.length) + ' puentes'}</span></h2>
           <div class="leyenda">${conds.map(k => `<span><i style="background:${COLOR_COND[k]}"></i>${k}</span>`).join('')}</div></div>
           <div class="barras-1">${barras || '<span class="nota">Sin puentes para los filtros elegidos.</span>'}</div>
           <span class="ayuda">Haz clic en un departamento para agregarlo o quitarlo del filtro.</span></div>
@@ -442,7 +443,7 @@ function aplicarLocal(clave, estado, res){
 function abrirRegistro(clave){
   const r = buscarFila(clave); if (!r) return;
   const datos = [r[C.dep], r[C.unidad] + (r[C.resp] && r[C.resp] !== r[C.unidad] ? ' · ' + r[C.resp] : ''), r[C.tipo], num(r[C.lon]) != null ? r[C.lon] + ' m' : '',
-    'Condición: ' + r[C.cond], r[C.sit] !== 'Sin intervención' ? r[C.sit] : ''].filter(Boolean).join(' · ');
+    'Condición: ' + r[C.cond], EN_INTERVENCION.includes(r[C.sit]) ? r[C.sit] : ''].filter(Boolean).join(' · ');
   abrirModal(`
     <h3>${esc(r[C.nombre] || 'Puente')}</h3>
     <span class="nota">${esc(datos)}</span>

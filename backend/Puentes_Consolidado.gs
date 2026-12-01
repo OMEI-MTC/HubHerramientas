@@ -20,7 +20,7 @@
  *     Vacío o "-" → "Sin departamento". Varios separados por coma → "Huancavelica / Ayacucho".
  *   · Condición: Bueno, Regular, Malo, Crítico; vacío o "-" → "Sin dato".
  *   · Tipo: Definitivo, Temporal, Obras de drenaje, Artesanal, Modular; vacío o "-" → "Sin dato".
- *   · Situación: ESTUDIO → En estudio; EJECUCION → En ejecución; vacío o "-" → "Sin intervención".
+ *   · Situación: ESTUDIO → En estudio; EJECUCION → En ejecución; vacío o "-" → "Sin dato".
  *   · Longitud: número con punto decimal ("241,00" → "241"); "-" → vacío.
  *   · Observaciones de la carga (columna por puente): sin departamento, sin tipo, sin condición,
  *     sin longitud, posible duplicado. Los valores no reconocidos se conservan y se avisan en Control.
@@ -324,7 +324,6 @@ var TIPO_ = { 'DEFINITIVO': 'Definitivo', 'TEMPORAL': 'Temporal', 'OBRAS DE DREN
   'OBRA DE DRENAJE': 'Obras de drenaje', 'ARTESANAL': 'Artesanal', 'MODULAR': 'Modular' };
 var SITUACION_ = { 'ESTUDIO': 'En estudio', 'EN ESTUDIO': 'En estudio', 'ESTUDIOS': 'En estudio',
   'EJECUCION': 'En ejecución', 'EN EJECUCION': 'En ejecución' };
-var SIN_INTERVENCION = 'Sin intervención';
 
 function deLista_(raw, mapa, siVacio, desconocidos) {
   if (vacio_(raw)) return siVacio;
@@ -444,10 +443,10 @@ function leerInventario(valores) {
     else if (dep.indexOf(' / ') >= 0) { cuenta.varios++; obs.push('Varios departamentos'); }
     var tipo = deLista_(celda_(f, enc, 'tipo'), TIPO_, 'Sin dato', dTipo);
     var cond = deLista_(celda_(f, enc, 'cond'), CONDICION_, 'Sin dato', dCond);
-    var sit = deLista_(celda_(f, enc, 'sit'), SITUACION_, SIN_INTERVENCION, dSit);
+    var sit = deLista_(celda_(f, enc, 'sit'), SITUACION_, 'Sin dato', dSit);
     var lon = longitud_(celda_(f, enc, 'long'));
     if (tipo === 'Sin dato') { cuenta.sinTipo++; obs.push('Sin tipo'); }
-    if (cond === 'Sin dato' && sit === SIN_INTERVENCION) { cuenta.sinCond++; obs.push('Sin condición'); }
+    if (cond === 'Sin dato' && sit === 'Sin dato') { cuenta.sinCond++; obs.push('Sin condición'); }
     if (!lon) { cuenta.sinLong++; obs.push('Sin longitud'); }
     var resp = limpio_(celda_(f, enc, 'resp'));
     filas.push([celda_(f, enc, 'num'), uni, vacio_(resp) ? uni : resp, dep || 'Sin departamento', nombre, lon, tipo, cond, sit, obs]);
@@ -474,7 +473,7 @@ function leerInventario(valores) {
   if (cuenta.sinDepto) avisos.push(cuenta.sinDepto + ' sin departamento');
   if (cuenta.varios) avisos.push(cuenta.varios + ' en varios departamentos');
   if (cuenta.sinTipo) avisos.push(cuenta.sinTipo + ' sin tipo');
-  if (cuenta.sinCond) avisos.push(cuenta.sinCond + ' sin condición (y sin intervención)');
+  if (cuenta.sinCond) avisos.push(cuenta.sinCond + ' sin condición ni situación');
   if (cuenta.sinLong) avisos.push(cuenta.sinLong + ' sin longitud');
   if (gDup) avisos.push(gDup + ' grupos de posibles duplicados (' + nDup + ' registros)');
   if (dUni.length) avisos.push('Unidades no reconocidas: ' + contarValores_(dUni));
