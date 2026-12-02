@@ -163,6 +163,7 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
 .mc-kpi-val { font-size:20px; font-weight:800; color:var(--text); line-height:1.1; }
 .mc-kpi-lbl { font-size:11px; color:var(--text-3); margin-top:3px; line-height:1.3; }
 /* Recuadro con varios indicadores (columna «Celda» de la hoja KPIS) */
+.mc-kpi-centro { align-items:center; }   /* en tarjetas con agrupados, los recuadros simples se centran en su alto */
 .mc-kpi-multi { flex-direction:column; gap:6px; padding:8px 14px; }
 .mc-kpi-sub { display:flex; align-items:center; gap:8px; }
 .mc-kpi-multi .mc-kpi-icon { width:22px; height:22px; }
@@ -842,7 +843,7 @@ function renderCards() {
             <div><div class="mc-kpi-val">${fmtVal(k.valor,k.unidad)}</div><div class="mc-kpi-lbl">${k.variable}</div></div>`;
       const kpiHtml = kpis.length ? `<div class="mc-kpis">
         ${kpiCeldas.slice(0,5).map(c => c.length === 1
-          ? `<div class="mc-kpi">${kpiItem(c[0])}</div>`
+          ? `<div class="mc-kpi${kpiCeldas.some(x=>x.length>1) ? ' mc-kpi-centro' : ''}">${kpiItem(c[0])}</div>`
           : `<div class="mc-kpi mc-kpi-multi">${c.map(k=>`<div class="mc-kpi-sub">${kpiItem(k)}</div>`).join('')}</div>`
         ).join('')}
       </div>` : '';
