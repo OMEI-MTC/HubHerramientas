@@ -162,6 +162,12 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
 .mc-kpi-icon { width:28px; height:28px; object-fit:contain; flex-shrink:0; }
 .mc-kpi-val { font-size:20px; font-weight:800; color:var(--text); line-height:1.1; }
 .mc-kpi-lbl { font-size:11px; color:var(--text-3); margin-top:3px; line-height:1.3; }
+/* Recuadro con varios indicadores (columna «Celda» de la hoja KPIS) */
+.mc-kpi-multi { flex-direction:column; gap:6px; padding:8px 14px; }
+.mc-kpi-sub { display:flex; align-items:center; gap:8px; }
+.mc-kpi-multi .mc-kpi-icon { width:22px; height:22px; }
+.mc-kpi-multi .mc-kpi-val { font-size:16px; }
+.mc-kpi-multi .mc-kpi-lbl { margin-top:1px; font-size:10.5px; }
 
 /* Zona Herramientas — columna derecha */
 .mc-links-zone {
@@ -676,7 +682,8 @@ function parseHerramientas(raw) {
 }
 
 function parseKpis(raw) {
-  // Columns: Sección | Periodicidad | Corte | Variable | Valor | Unidad | Icono
+  // Columns: Sección | Periodicidad | Corte | Variable | Valor | Unidad | Icono | Celda
+  // Celda (opcional): filas consecutivas de una sección con el mismo valor se muestran juntas en un solo recuadro
   // Sección, Periodicidad y Corte pueden tener celdas combinadas → recordamos el último valor válido
   DATA.kpis = [];
   DATA.meta = {};
@@ -687,7 +694,7 @@ function parseKpis(raw) {
   for (const line of lines) {
     if (!line.trim()) continue;
     const cols = line.split('\t').map(c=>(c||'').trim().replace(/^"|"$/g,''));
-    const [seccion, periodicidad, corte, variable, valor, unidad, icono] = cols;
+    const [seccion, periodicidad, corte, variable, valor, unidad, icono, celda] = cols;
     // Skip header
     if (seccion === 'Sección') continue;
     // Update last known values if non-empty
@@ -698,7 +705,7 @@ function parseKpis(raw) {
     // Store meta per section — first occurrence wins
     if (!DATA.meta[lastSeccion]) DATA.meta[lastSeccion] = { periodicidad:lastPeriodicidad, corte:lastCorte };
     // Only push KPI if variable exists
-    if (variable) DATA.kpis.push({ seccion:lastSeccion, variable, valor:valor||'', unidad:unidad||'', icono:icono||'' });
+    if (variable) DATA.kpis.push({ seccion:lastSeccion, variable, valor:valor||'', unidad:unidad||'', icono:icono||'', celda:celda||'' });
   }
   debug(`Parsed kpis: ${DATA.kpis.length} filas, meta: ${Object.keys(DATA.meta).length} secciones`);
 }
@@ -824,12 +831,20 @@ function renderCards() {
         ${showFreq  ? `<span class="pill-freq">${meta.periodicidad}</span>` : ''}
       </div>`;
 
-      const kpiHtml = kpis.length ? `<div class="mc-kpis">
-        ${kpis.slice(0,5).map(k=>`
-          <div class="mc-kpi">
+      // Agrupa en un mismo recuadro las filas consecutivas con el mismo valor en «Celda»
+      const kpiCeldas = [];
+      kpis.forEach(k => {
+        const ult = kpiCeldas[kpiCeldas.length-1];
+        if (k.celda && ult && ult[0].celda === k.celda) ult.push(k); else kpiCeldas.push([k]);
+      });
+      const kpiItem = k => `
             <img class="mc-kpi-icon" src="${rutaIcono(k.icono || kpiIcon(k.variable))}" alt="" onerror="this.style.display='none'">
-            <div><div class="mc-kpi-val">${fmtVal(k.valor,k.unidad)}</div><div class="mc-kpi-lbl">${k.variable}</div></div>
-          </div>`).join('')}
+            <div><div class="mc-kpi-val">${fmtVal(k.valor,k.unidad)}</div><div class="mc-kpi-lbl">${k.variable}</div></div>`;
+      const kpiHtml = kpis.length ? `<div class="mc-kpis">
+        ${kpiCeldas.slice(0,5).map(c => c.length === 1
+          ? `<div class="mc-kpi">${kpiItem(c[0])}</div>`
+          : `<div class="mc-kpi mc-kpi-multi">${c.map(k=>`<div class="mc-kpi-sub">${kpiItem(k)}</div>`).join('')}</div>`
+        ).join('')}
       </div>` : '';
 
       const linksHtml = links.map(l => {
