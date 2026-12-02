@@ -848,7 +848,7 @@
         <div style="display:flex;gap:10px;flex-shrink:0" id="botones-modo">
           <button class="btn-ogame" id="btn-edicion-semanal" onclick="abrirLoginEdicion('Semanal')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            Edición Semanal
+            Edición Quincenal
           </button>
           <button class="btn-ogame" id="btn-edicion-mensual" onclick="abrirLoginEdicion('Mensual')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
@@ -891,7 +891,7 @@
               <button type="button" data-v="pri" role="radio" aria-checked="false" onclick="setFiltroCartera('pri')">Priorizada</button>
               <button type="button" data-v="nopri" class="no" role="radio" aria-checked="false" onclick="setFiltroCartera('nopri')">No priorizada</button>
             </div>
-            <div class="seg-cartera-nota">Priorizada = periodicidad semanal</div>
+            <div class="seg-cartera-nota">Priorizada = periodicidad quincenal</div>
           </div>
           <div class="filtro-group">
             <label>Incluida en</label>
@@ -1210,6 +1210,11 @@ let modoApp = sessionStorage.getItem('hdr_modo') || 'general';
 let oficinaEdicion = sessionStorage.getItem('hdr_oficina') || '';
 let usuarioActivo  = sessionStorage.getItem('hdr_usuario') || '';
 let periodicidadActiva = sessionStorage.getItem('hdr_periodicidad') || ''; // 'Semanal' | 'Mensual' | ''
+// La Cartera Priorizada se actualiza QUINCENALMENTE (desde dic-2026), pero en el Maestro del Sheet sigue
+// marcada como Periodicidad = SEMANAL (se mantiene hasta migrar al universo único). Internamente se usa
+// 'Semanal' para comparar con el Maestro; en pantalla se muestra «Quincenal».
+const ETIQUETA_PERIODICIDAD = { Semanal: 'Quincenal', Mensual: 'Mensual' };
+function etiquetaPeriodicidad(p) { return ETIQUETA_PERIODICIDAD[p] || p || ''; }
 let tipoUsuarioActivo  = sessionStorage.getItem('hdr_tipo') || '';         // 'Registrador' | 'Validador' | 'OGAME'
 const PASSWORD_OGAME = 'ogame.2026';
 let accesos = {}; // legado, no se usa directamente
@@ -1502,7 +1507,7 @@ let modoLoginActual = null; // 'edicion' | 'priorizacion' mientras el modal est�
 function abrirLoginEdicion(periodicidad) {
   modoLoginActual = 'edicion';
   periodicidadActiva = periodicidad || '';
-  document.getElementById('login-titulo').textContent = 'Edición ' + (periodicidad || '');
+  document.getElementById('login-titulo').textContent = 'Edición ' + etiquetaPeriodicidad(periodicidad);
   document.getElementById('login-subtitulo').textContent = 'Busca tu oficina e ingresa la contraseña';
   document.getElementById('login-oficina-group').style.display = 'block';
   document.getElementById('login-oficina-input').value = '';
@@ -1722,7 +1727,7 @@ function entrarModo(modo, oficina, usuario) {
   cerrarLogin();
   aplicarModo();
   aplicarFiltros();
-  const per = periodicidadActiva ? ` · ${periodicidadActiva}` : '';
+  const per = periodicidadActiva ? ` · ${etiquetaPeriodicidad(periodicidadActiva)}` : '';
   const toastMsg = modo === 'edicion'    ? `Edición${per}: ${usuarioActivo}` :
                    modo === 'validacion' ? `Validación${per}: ${oficina}` :
                    modo === 'ogame'      ? `Modo OGAME: ${usuarioActivo}` :
@@ -1787,13 +1792,13 @@ function aplicarModo() {
     card.classList.toggle('modo-validacion',   modoApp === 'validacion');
     card.classList.toggle('modo-edicion',      modoApp === 'edicion');
     card.classList.toggle('modo-ogame',        modoApp === 'ogame');
-    const per = periodicidadActiva ? ` · ${periodicidadActiva}` : '';
+    const per = periodicidadActiva ? ` · ${etiquetaPeriodicidad(periodicidadActiva)}` : '';
     bannerTexto.innerHTML = modoApp === 'edicion'
       ? `<strong>Edición${per} — ${esc(usuarioActivo)}</strong> · editando solo las intervenciones de tu oficina`
       : modoApp === 'validacion'
       ? `<strong>Validación${per} — ${esc(oficinaEdicion)}</strong> · revisando y validando registros de tus órganos subordinados`
       : modoApp === 'ogame'
-      ? `<strong>Modo OGAME — ${esc(usuarioActivo)}</strong> · revisando y validando intervenciones semanales asignadas`
+      ? `<strong>Modo OGAME — ${esc(usuarioActivo)}</strong> · revisando y validando intervenciones de la Cartera Priorizada (quincenales) asignadas`
       : `<strong>Modo gestión de hitos activo</strong> · habilita o bloquea la edición de hitos por intervención`;
     // En modo edición: fijar organoSeleccion a la oficina del usuario
     if (modoApp === 'edicion') {
@@ -2214,7 +2219,7 @@ function aplicarFiltros() {
     // Filtro de periodicidad (en edición, validación y OGAME)
     if ((esEdicion() || esValidacion()) && periodicidadActiva &&
         (i.periodicidad || '').trim().toUpperCase() !== periodicidadActiva.toUpperCase()) return false;
-    // OGAME solo ve Semanal
+    // OGAME solo ve la Cartera Priorizada (SEMANAL en el Maestro = quincenal)
     if (esOgame() && (i.periodicidad || '').trim().toUpperCase() !== 'SEMANAL') return false;
     if (vGrupo  && i.grupo !== vGrupo)  return false;
     if (vVice   && i.vice  !== vVice)   return false;
@@ -2247,7 +2252,7 @@ function aplicarFiltros() {
     if (vBuscar && !i.nombre.toLowerCase().includes(vBuscar)) return false;
     if (vArea && !(i.area || '').toLowerCase().includes(vArea)) return false;
     if (vCui && !(i.cui || '').toLowerCase().includes(vCui)) return false;
-    // Filtro de cartera: Priorizada = periodicidad SEMANAL en Maestro_interv; No priorizada = el resto
+    // Filtro de cartera: Priorizada = periodicidad SEMANAL en Maestro_interv (se muestra como quincenal); No priorizada = el resto
     // (solo en vista pública y priorización; en los demás modos ya se filtra por periodicidad)
     if (!esEdicion() && !esValidacion() && !esOgame() && filtroCartera) {
       const esSemanal = (i.periodicidad || '').trim().toUpperCase() === 'SEMANAL';
@@ -2271,7 +2276,7 @@ function aplicarFiltros() {
   renderTabla();
 }
 
-// Filtro de cartera: '' = Todas, 'pri' = Cartera Priorizada (semanal), 'nopri' = fuera de la cartera
+// Filtro de cartera: '' = Todas, 'pri' = Cartera Priorizada (quincenal), 'nopri' = fuera de la cartera
 let filtroCartera = '';
 function marcarFiltroCartera(v) {
   filtroCartera = v;
@@ -2651,7 +2656,7 @@ function leerCarpetaActual(txt) {
   return out;
 }
 
-// Cartera Priorizada = periodicidad SEMANAL en el Maestro (misma regla del filtro de cartera)
+// Cartera Priorizada = periodicidad SEMANAL en el Maestro (se muestra como quincenal; misma regla del filtro de cartera)
 function esCarteraPriorizada(i) {
   return (i.periodicidad || '').trim().toUpperCase() === 'SEMANAL';
 }
@@ -3628,7 +3633,7 @@ function resumenFiltrosActivos() {
   if (val('f-vice'))   partes.push('Órgano: ' + val('f-vice'));
   if (organoSeleccion.size > 0) partes.push('Unidad: ' + [...organoSeleccion].join(', '));
   if (!esEdicion() && !esValidacion() && !esOgame() && filtroCartera)
-    partes.push(filtroCartera === 'pri' ? 'Cartera Priorizada (semanal)' : 'Fuera de la Cartera Priorizada');
+    partes.push(filtroCartera === 'pri' ? 'Cartera Priorizada (quincenal)' : 'Fuera de la Cartera Priorizada');
   if (priorizadasSeleccion.size > 0) {
     const tags = [...priorizadasSeleccion].map(p => p === '__noaplica__' ? 'No aplica' : p).join(', ');
     partes.push('Incluida en: ' + tags);
