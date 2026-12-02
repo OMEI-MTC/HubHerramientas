@@ -3749,13 +3749,17 @@ function exportarExcel() {
   const NCOLS = encabezados.length;
   const textoFiltros = resumenFiltrosActivos();
 
-  // Filas de cabecera del documento: título, filtros, blanco. Los datos empiezan
-  // después, así que todos los índices de fila se desplazan por OFFSET.
-  const OFFSET = 3;           // filas 0,1,2 = título / filtros / blanco
-  const FILA_ENCABEZADO = 3;  // fila 3 = encabezados de columna
+  // Cifras de control: las mismas que muestra el panel («N registros — M hitos»)
+  const totalRegistros = new Set(filtradas.map(i => i.id || i.codigo)).size;
+  const totalHitos = filtradas.reduce((s, i) => s + hitosVisibles(i).length, 0);
+
+  // Filas de cabecera del documento: título, filtros, cifras, blanco. Los datos
+  // empiezan después del encabezado de columnas.
+  const FILA_ENCABEZADO = 4;  // filas 0-3 = título / filtros / cifras / blanco; fila 4 = encabezados
   const rows = [
     ['HOJA DE RUTA MTC'],
     ['Filtros aplicados: ' + textoFiltros],
+    [`Registros: ${totalRegistros}  ·  Hitos: ${totalHitos}`],
     [],
     encabezados
   ];
@@ -3775,8 +3779,10 @@ function exportarExcel() {
 
   filtradas.forEach(interv => {
     const est = vistaInterv[interv.codigo] || {};
-    const hitos = hitosVisibles(interv);
-    if (hitos.length === 0) return;
+    // Una intervención sin hitos visibles igual se exporta en una fila (con las columnas
+    // de hito vacías), para que el Excel tenga los mismos registros que el panel.
+    const hitosInterv = hitosVisibles(interv);
+    const hitos = hitosInterv.length ? hitosInterv : [null];
 
     const idInterv = interv.id || interv.codigo;
     // ¿cambió el ID respecto a la intervención anterior? cierra el bloque previo
@@ -3788,12 +3794,16 @@ function exportarExcel() {
 
     const filaInicio = rows.length; // primera fila de este Código
     hitos.forEach(h => {
+      const comunes = [
+        est.fechaReg || '', (interv.priorizadas||[]).join('; ') || '', interv.vice || '',
+        interv.organo, interv.area || '', interv.cui || '',
+        interv.detalle || '', interv.nombre, interv.relevancia || '', est.estado || ''
+      ];
+      if (!h) { rows.push([...comunes, '', '', '', '']); return; }
       const eh = vistaHitos[h.codhito] || {};
       const p = parseCumplimiento(eh.fechaCumplimiento);
       rows.push([
-        est.fechaReg || '', (interv.priorizadas||[]).join('; ') || '', interv.vice || '',
-        interv.organo, interv.area || '', interv.cui || '',
-        interv.detalle || '', interv.nombre, interv.relevancia || '', est.estado || '',
+        ...comunes,
         h.nombre, p ? p.label : (eh.fechaCumplimiento || ''), estadoHito(eh),
         estadoHito(eh) === 'Reprogramado' ? (eh.motivo || '') : ''
       ]);
@@ -3815,8 +3825,13 @@ function exportarExcel() {
   if (ws[refFiltros]) ws[refFiltros].s = {
     font: { italic: true, sz: 10, color: { rgb: '6B7280' } }
   };
+  // ── Cifras de control (fila 2) ──
+  const refCifras = XLSX.utils.encode_cell({ r: 2, c: 0 });
+  if (ws[refCifras]) ws[refCifras].s = {
+    font: { bold: true, sz: 11, color: { rgb: '003F7D' } }
+  };
 
-  // ── Encabezados (fila 3): gris solo para "Fecha de registro", azul el resto ──
+  // ── Encabezados (fila 4): gris solo para "Fecha de registro", azul el resto ──
   for (let c = 0; c < NCOLS; c++) {
     const ref = XLSX.utils.encode_cell({ r: FILA_ENCABEZADO, c });
     if (!ws[ref]) continue;
@@ -3859,6 +3874,22 @@ function exportarExcel() {
     colsPorId.forEach(c => {
       ws['!merges'].push({ s: { r: b.inicio, c }, e: { r: b.fin, c } });
     });
+  });
+
+  // ── Celdas ocultas por la combinación: se vacían ──
+  // Excel solo muestra el valor de la primera celda de un rango combinado, pero el
+  // recuento de la barra de estado y CONTARA consideran también las celdas ocultas si
+  // tienen valor (aunque sea texto vacío). Al vaciarlas, el recuento de «Intervención Estratégica» coincide con
+  // los registros del panel (una celda con valor por intervención).
+  ws['!merges'].forEach(m => {
+    for (let r = m.s.r; r <= m.e.r; r++) {
+      for (let c = m.s.c; c <= m.e.c; c++) {
+        if (r === m.s.r && c === m.s.c) continue;
+        const ref = XLSX.utils.encode_cell({ r, c });
+        // celda sin valor (tipo 'z'), conservando el estilo; un texto vacío ('') sí contaría
+        if (ws[ref]) ws[ref] = { t: 'z', s: ws[ref].s };
+      }
+    }
   });
 
   // ── Anchos de columna ──
