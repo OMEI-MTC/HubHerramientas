@@ -117,6 +117,7 @@
   .c-nombre { font-weight:700; color:var(--blue-dk); line-height:1.35; }
   .c-meta { font-size:11.5px; color:var(--text-3); margin-top:3px; }
   .c-meta b { color:var(--text-2); font-weight:600; }
+  .c-cred { font-size:12.5px; font-weight:700; color:var(--text); margin-top:4px; }
   .c-resp { font-weight:600; white-space:nowrap; }
   .c-area { font-size:12.5px; color:var(--text-2); }
   .c-sit { font-size:12.5px; line-height:1.45; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:6; -webkit-box-orient:vertical; overflow:hidden; }
@@ -848,11 +849,12 @@ function render(filas){
   tbody.innerHTML = filas.map(r=>{
     const i=DATA.indexOf(r);
     const cod=textoCodigo(r);
-    const meta=[cod, r.tipoInfra, textoMonto(r), textoBenef(r)?'Beneficiarios: '+textoBenef(r):'', isNaN(r.montoCred)?'':'Crédito suplementario del CUI: '+fmtSoles(r.montoCred)].filter(Boolean).map(escapeHtml).join(' · ');
+    const meta=[cod, r.tipoInfra, textoMonto(r), textoBenef(r)?'Beneficiarios: '+textoBenef(r):''].filter(Boolean).map(escapeHtml).join(' · ');
+    const cred=isNaN(r.montoCred)?'':'<div class="c-cred">'+escapeHtml('Crédito suplementario Ley 32744: '+fmtSoles(r.montoCred))+'</div>';
     const largo=r.situacional.length>320 || (r.situacional.match(/\n/g)||[]).length>5;
     return '<tr>'+
       '<td class="c-corte">'+escapeHtml(r.corte||'—')+'</td>'+
-      '<td><div class="c-nombre">'+escapeHtml(r.nombre||'—')+'</div>'+(meta?'<div class="c-meta">'+meta+'</div>':'')+'</td>'+
+      '<td><div class="c-nombre">'+escapeHtml(r.nombre||'—')+'</div>'+(meta?'<div class="c-meta">'+meta+'</div>':'')+cred+'</td>'+
       '<td class="c-resp">'+escapeHtml(r.entidad||'—')+'</td>'+
       '<td class="c-area">'+escapeHtml(r.areaTxt||'—')+'</td>'+
       '<td>'+(r.modalidad?'<span class="pill pill-mod">'+escapeHtml(r.modalidad)+'</span>':'—')+'</td>'+
@@ -1057,7 +1059,7 @@ async function exportarWord(){
 
   const filasTabla=filas.map(r=>{
     const c1=[P(T(r.nombre||'—',{bold:true,color:AZUL}),{after:60})];
-    [r.entidad, textoCodigo(r), r.tipoInfra, textoMonto(r), textoBenef(r)?'Beneficiarios: '+textoBenef(r):'', isNaN(r.montoCred)?'':'Crédito suplementario del CUI: '+fmtSoles(r.montoCred)].filter(Boolean).forEach(t=>c1.push(P(T(t),{after:20})));
+    [r.entidad, textoCodigo(r), r.tipoInfra, textoMonto(r), textoBenef(r)?'Beneficiarios: '+textoBenef(r):'', isNaN(r.montoCred)?'':'Crédito suplementario Ley 32744: '+fmtSoles(r.montoCred)].filter(Boolean).forEach(t=>c1.push(P(T(t),{after:20})));
     if(r.finan) c1.push(P([T('Financiamiento 2026: '),T(r.finan,{bold:true})],{after:20}));
     const c3=[P(T(r.modalidad||'—',{bold:true}),{after:40})]; if(r.fase) c3.push(P([T('Fase: '),T(r.fase)]));
     const c4=(r.situacional||'Sin registro').split('\n').filter(l=>l.trim()).map(l=>P(T(l.trim(),{italics:!r.situacional}),{align:AlignmentType.JUSTIFIED,after:60}));
