@@ -429,6 +429,7 @@ async function cargar(){
     // Hoja de Ruta: SI si la intervención tiene hitos registrados, NO si no tiene.
     // Si la hoja de hitos no cargó, se deja vacío (—) para no mostrar un NO falso.
     DATA.forEach(r=>{ r.prio = txtHitos ? (tieneHitos(r)?'SI':'NO') : ''; });
+    ordenarData();
     construirMultiSelects();
     document.getElementById('loadingMsg').style.display='none';
     document.getElementById('tablaWrap').style.display='block';
@@ -637,6 +638,38 @@ function parseData(txt){
       situacional: limpiarTexto(get(c,'situacional'))
     });
   }
+}
+
+// ====== ORDEN DE LA TABLA ======
+// Catálogo Modalidades-Fase (Anexo N° 04 de la directiva; pestaña «Fases según Modalidad» del consolidador).
+// Las modalidades y sus fases van en el orden de la matriz, no en orden alfabético.
+const MATRIZ_MODALIDAD_FASE = [
+  ['OBRA PÚBLICA', ['PERFIL','FACTIBILIDAD','ADJUDICACIÓN DE EXPEDIENTE TÉCNICO','CON CONTRATO DE ET','ELABORACIÓN DEL ET','ET APROBADO','ADJUDICACIÓN DE OBRA','CON CONTRATO DE OBRA','EJECUCIÓN CONTRACTUAL DE OBRA','EJECUCIÓN SUSPENDIDA','GESTIÓN PREDIAL','ENTREGA DE OBRA','FUNCIONAMIENTO','LIQUIDACIÓN']],
+  ['APP', ['CÓDIGO IDEA','FORMULACIÓN (PREINVERSIÓN)','ESTRUCTURACIÓN','PLANEAMIENTO Y PROGRAMACIÓN','PROCESO DE SELECCIÓN (CONCURSO DE LICITACIÓN)','EJECUCIÓN CONTRACTUAL','ELABORACIÓN DEL ET','GESTIÓN PREDIAL','EJECUCIÓN SUSPENDIDA','OPERACIÓN','CONCLUIDO']],
+  ['APP PA', ['FORMULACIÓN (PREINVERSIÓN)','ESTRUCTURACIÓN','PLANEAMIENTO Y PROGRAMACIÓN','EJECUCIÓN CONTRACTUAL','EJECUCIÓN SUSPENDIDA','OPERACIÓN','CONCLUIDO']],
+  ['ACUERDO GOBIERNO A GOBIERNO (GTOG)', ['FORMULACIÓN (PREINVERSIÓN)','EVALUACIÓN DE LA MODALIDAD G2G','SELECCIÓN DE GOB Y SUSCRIPCIÓN DEL ACUERDO','DISEÑO DE LA CONTRATACIÓN','PROCURA INTERNACIONAL','EJECUCIÓN DEL CONTRATO','ET','ET Y CONSTRUCCIÓN','CONSTRUCCIÓN','FINALIZACIÓN']],
+  ['OBRAS POR IMPUESTOS', ['PREINVERSIÓN','PRIORIZACIÓN','INFORME PREVIO DE LA CGR','APROBACIÓN DE LAS BASES','SELECCIÓN','FIRMA DE CONVENIO','CONCLUIDO']],
+  ['ADM. DIRECTA - POR CONTRATA', ['ACTOS PREVIOS','FASE DE CONSENTIMIENTO','PROGRAMADO','EJECUCIÓN CONTRACTUAL DE OBRA','FUNCIONAMIENTO','DESACTIVADO']],
+  ['CANON/TASA POR COBERTURA', ['IMPLEMENTACIÓN','CONCLUIDO']],
+  ['INVERSIÓN PRIVADA', ['IMPLEMENTACIÓN','CONCLUIDO']],
+  ['POR DEFINIR', ['NO INICIADO','IDEA','FORMULACIÓN (PREINVERSIÓN)']]
+];
+const ORDEN_MOD = new Map(MATRIZ_MODALIDAD_FASE.map(([m],i)=>[normClave(m),i]));
+const ORDEN_FASE = new Map(MATRIZ_MODALIDAD_FASE.map(([m,f])=>[normClave(m), new Map(f.map((x,i)=>[normClave(x),i]))]));
+// Orden: Responsable (A-Z) → Modalidad (orden de la matriz) → Fase (orden de la matriz dentro de su modalidad).
+// Lo que no está en la matriz (o viene vacío) va al final de su grupo, en orden alfabético. Desempate: COD INTERNO.
+const posMatriz=(mapa,v)=>{ const p=mapa&&mapa.get(normClave(v)); return p===undefined ? (v&&v!=='(Sin dato)'?900:999) : p; };
+const txtOrden=(a,b)=>String(a||'').localeCompare(String(b||''),'es',{numeric:true});
+// Compara dos modalidades / dos fases (de una misma modalidad) según la matriz
+function cmpModalidad(a,b){ return posMatriz(ORDEN_MOD,a)-posMatriz(ORDEN_MOD,b) || txtOrden(a,b); }
+function cmpFase(mod,a,b){ const m=ORDEN_FASE.get(normClave(mod)); return posMatriz(m,a)-posMatriz(m,b) || txtOrden(a,b); }
+function ordenarData(){
+  DATA.sort((a,b)=>
+    txtOrden(a.entidad,b.entidad) ||
+    cmpModalidad(a.modalidad,b.modalidad) ||
+    posMatriz(ORDEN_FASE.get(normClave(a.modalidad)),a.fase)-posMatriz(ORDEN_FASE.get(normClave(b.modalidad)),b.fase) || txtOrden(a.fase,b.fase) ||
+    txtOrden(a.codInterno,b.codInterno)
+  );
 }
 
 // "LIMA , CALLAO" / "Arequipa,Ica" → ['LIMA','CALLAO'] / ['AREQUIPA','ICA']
@@ -930,9 +963,10 @@ function bloqueModalidadFase(filas){
   Object.values(g).forEach(v=>{ v.m=totalMonto(v.filas); Object.values(v.fases).forEach(f=>{ f.m=totalMonto(f.filas); }); });
   const celdas=v=>'<td class="num">'+v.n+'</td><td class="num">'+v.si+'</td><td class="num">'+fmtMillones(v.m)+'</td>';
   let cuerpo=''; let gi=0;
-  Object.entries(g).sort((a,b)=>b[1].n-a[1].n).forEach(([mod,v])=>{
+  // Modalidades y fases en el orden de la matriz Modalidades-Fase (no por cantidad)
+  Object.entries(g).sort((a,b)=>cmpModalidad(a[0],b[0])).forEach(([mod,v])=>{
     cuerpo+='<tr class="mf-grupo" data-g="'+gi+'" onclick="toggleMF('+gi+')"><td><span class="mf-flecha">▸</span> '+escapeHtml(mod)+'</td>'+celdas(v)+'</tr>';
-    Object.entries(v.fases).sort((a,b)=>b[1].n-a[1].n).forEach(([fase,f])=>{
+    Object.entries(v.fases).sort((a,b)=>cmpFase(mod,a[0],b[0])).forEach(([fase,f])=>{
       cuerpo+='<tr class="mf-fase oculto" data-g="'+gi+'"><td>'+escapeHtml(fase)+'</td>'+celdas(f)+'</tr>';
     });
     gi++;
