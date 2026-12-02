@@ -695,7 +695,20 @@ function totalMonto(filas){
   });
   return t;
 }
-const textoMonto = r => isNaN(r.monto) ? '' : 'Monto: '+fmtSoles(r.monto)+(r.compartido?' (CUI compartido)':'');
+// CUI de una fila: los de «Detalle del monto por CUI»; si no hay detalle y el tipo es CUI, los números del código
+function cuisFila(r){
+  if(r.detalleCUI && r.detalleCUI.length) return [...new Set(r.detalleCUI.map(([c])=>c))];
+  if(/cui/i.test(r.tipoCodigo||'')) return [...new Set(String(r.codigo||'').match(/\d{5,}/g)||[])];
+  return [];
+}
+// CUI compartido DENTRO de la lista que se muestra o descarga (según los filtros aplicados), no en todo el universo.
+// Devuelve un Set con las filas que comparten al menos un CUI con otra fila de la misma lista.
+function compartidasEn(filas){
+  const usos={};
+  filas.forEach(r=>cuisFila(r).forEach(c=>{ usos[c]=(usos[c]||0)+1; }));
+  return new Set(filas.filter(r=>cuisFila(r).some(c=>usos[c]>1)));
+}
+const textoMonto = (r,comp) => isNaN(r.monto) ? '' : 'Monto: '+fmtSoles(r.monto)+(comp&&comp.has(r)?' (CUI compartido)':'');
 function fmtMillones(v){ if(isNaN(v)||!v) return 'S/ 0'; return 'S/ ' + (v/1e6).toLocaleString('es-PE',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' M'; }
 function textoCodigo(r){
   if(!r.codigo) return '';
@@ -846,10 +859,11 @@ function render(filas){
   const tbody=document.getElementById('tbody');
   if(!filas.length){ tbody.innerHTML='<tr><td colspan="9" class="vacio">No hay intervenciones con estos filtros. Prueba quitando alguno con "Limpiar filtros".</td></tr>'; return; }
 
+  const comp=compartidasEn(filas);
   tbody.innerHTML = filas.map(r=>{
     const i=DATA.indexOf(r);
     const cod=textoCodigo(r);
-    const meta=[cod, r.tipoInfra, textoMonto(r), textoBenef(r)?'Beneficiarios: '+textoBenef(r):''].filter(Boolean).map(escapeHtml).join(' · ');
+    const meta=[cod, r.tipoInfra, textoMonto(r,comp), textoBenef(r)?'Beneficiarios: '+textoBenef(r):''].filter(Boolean).map(escapeHtml).join(' · ');
     const cred=isNaN(r.montoCred)?'':'<div class="c-cred">'+escapeHtml('Crédito suplementario Ley 32744: '+fmtSoles(r.montoCred))+'</div>';
     const largo=r.situacional.length>320 || (r.situacional.match(/\n/g)||[]).length>5;
     return '<tr>'+
@@ -973,7 +987,7 @@ function exportarXLSX(){
   // Total del monto (cada CUI compartido una sola vez) y nota
   const nFil=rows.length;
   rows.push(['Total (cada CUI se cuenta una sola vez)'].concat(Array(11).fill(''),[totalMonto(filas)],Array(nc-13).fill('')));
-  rows.push(['Nota: El total cuenta una sola vez las intervenciones que comparten un mismo CUI (filas resaltadas). Monto de la intervención: para las intervenciones con CUI se usa el monto registrado en el MEF; para las que no tienen CUI o lo tienen pendiente, el monto reportado por la unidad.'].concat(Array(nc-1).fill('')));
+  rows.push(['Nota: El total cuenta una sola vez las intervenciones de esta lista que comparten un mismo CUI (filas resaltadas). Monto de la intervención: para las intervenciones con CUI se usa el monto registrado en el MEF; para las que no tienen CUI o lo tienen pendiente, el monto reportado por la unidad.'].concat(Array(nc-1).fill('')));
   const ws=XLSX.utils.aoa_to_sheet(rows);
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:nc-1}},{s:{r:1,c:0},e:{r:1,c:nc-1}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:nc-1}}];
   ws['!cols']=[12,12,11,14,50,20,10,12,12,16,12,12,16,13,20,24,12,12,70].map(w=>({wch:w}));
@@ -984,8 +998,9 @@ function exportarXLSX(){
   const estNum={ font:{sz:10}, alignment:{vertical:'top'}, numFmt:'#,##0' };
   for(let c=0;c<nc;c++){ const ref=XLSX.utils.encode_cell({r:2,c}); if(ws[ref]) ws[ref].s=estHead; }
   const ambar={fgColor:{rgb:'FFF1CC'}};
+  const compartidas=compartidasEn(filas);
   for(let r=3;r<nFil;r++){
-    const comp=!!filas[r-3].compartido;
+    const comp=compartidas.has(filas[r-3]);
     for(let c=0;c<nc;c++){
       const ref=XLSX.utils.encode_cell({r,c}); if(!ws[ref]) continue;
       const base=(c===12||c===13)?estNum:estCel;
@@ -1057,9 +1072,10 @@ async function exportarWord(){
   const encabezado=new TableRow({ tableHeader:true, children:['Intervención','Área de influencia','Modalidad de ejecución','Estado situacional']
     .map((t,i)=>celda([P(T(t,{bold:true,color:'FFFFFF'}),{after:0})],i,{fill:AZUL,va:VerticalAlign.CENTER})) });
 
+  const comp=compartidasEn(filas);
   const filasTabla=filas.map(r=>{
     const c1=[P(T(r.nombre||'—',{bold:true,color:AZUL}),{after:60})];
-    [r.entidad, textoCodigo(r), r.tipoInfra, textoMonto(r), textoBenef(r)?'Beneficiarios: '+textoBenef(r):'', isNaN(r.montoCred)?'':'Crédito suplementario Ley 32744: '+fmtSoles(r.montoCred)].filter(Boolean).forEach(t=>c1.push(P(T(t),{after:20})));
+    [r.entidad, textoCodigo(r), r.tipoInfra, textoMonto(r,comp), textoBenef(r)?'Beneficiarios: '+textoBenef(r):'', isNaN(r.montoCred)?'':'Crédito suplementario Ley 32744: '+fmtSoles(r.montoCred)].filter(Boolean).forEach(t=>c1.push(P(T(t),{after:20})));
     if(r.finan) c1.push(P([T('Financiamiento 2026: '),T(r.finan,{bold:true})],{after:20}));
     const c3=[P(T(r.modalidad||'—',{bold:true}),{after:40})]; if(r.fase) c3.push(P([T('Fase: '),T(r.fase)]));
     const c4=(r.situacional||'Sin registro').split('\n').filter(l=>l.trim()).map(l=>P(T(l.trim(),{italics:!r.situacional}),{align:AlignmentType.JUSTIFIED,after:60}));

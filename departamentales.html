@@ -864,8 +864,22 @@ function lsTotalMonto(sel, idx) {
   });
   return t;
 }
-const lsCompartido = (f, idx) => idx(LS_COL_COMP) >= 0 && String(f[idx(LS_COL_COMP)] ?? '').trim() !== '';
-const LS_NOTA_TOTAL = 'El total cuenta una sola vez las intervenciones que comparten un mismo CUI (filas resaltadas). Monto de la intervención: para las intervenciones con CUI se usa el monto registrado en el MEF; para las que no tienen CUI o lo tienen pendiente, el monto reportado por la unidad.';
+// CUI de una fila: los de «Detalle del monto por CUI»; si no hay detalle y el tipo de código es CUI, los números del código
+function lsCuisFila(f, idx) {
+  const kd = idx(LS_COL_DET);
+  const det = kd >= 0 ? lsDetalleCUI(f[kd]) : [];
+  if (det.length) return [...new Set(det.map(([c]) => c))];
+  const kt = idx('Tipo de Código'), kc = idx('Código');
+  if (kt >= 0 && kc >= 0 && /cui/i.test(String(f[kt] ?? ''))) return [...new Set(String(f[kc] ?? '').match(/\d{5,}/g) || [])];
+  return [];
+}
+// Filas que comparten un CUI con otra fila DEL MISMO listado (el del departamento), no con todo el universo
+function lsCompartidas(sel, idx) {
+  const usos = {};
+  sel.forEach(f => lsCuisFila(f, idx).forEach(c => { usos[c] = (usos[c] || 0) + 1; }));
+  return new Set(sel.filter(f => lsCuisFila(f, idx).some(c => usos[c] > 1)));
+}
+const LS_NOTA_TOTAL = 'El total cuenta una sola vez las intervenciones de esta lista que comparten un mismo CUI (filas resaltadas). Monto de la intervención: para las intervenciones con CUI se usa el monto registrado en el MEF; para las que no tienen CUI o lo tienen pendiente, el monto reportado por la unidad.';
 
 // CSV con comillas y saltos de línea dentro de las celdas (por ejemplo, en Estado Situacional)
 function lsParseCSV(text) {
@@ -928,6 +942,7 @@ lsBtn.addEventListener('click', async () => {
   try {
     const { sel, corteTxt, idx } = await lsSeleccion(dep);
     if (!sel.length) { amMsg('No hay intervenciones registradas para ' + dep + '.', true); return; }
+    const compartidas = lsCompartidas(sel, idx);
 
     const wb = new ExcelJS.Workbook(); wb.creator = 'OMEI – OGAME – MTC';
     const ws = wb.addWorksheet('Intervenciones', { views: [{ state: 'frozen', ySplit: 4, showGridLines: false }] });
@@ -950,7 +965,7 @@ lsBtn.addEventListener('click', async () => {
     });
     const borde = { style: 'thin', color: { argb: 'FFD5DDEA' } };
     sel.forEach((f, i) => {
-      const fila = ws.getRow(5 + i), compartida = lsCompartido(f, idx);
+      const fila = ws.getRow(5 + i), compartida = compartidas.has(f);
       LS_COLUMNAS.forEach(([nombre], j) => {
         const k = idx(nombre); let v = k >= 0 ? String(f[k] ?? '').trim() : '';
         const cell = fila.getCell(j + 1);
@@ -1010,6 +1025,7 @@ pdfBtn.addEventListener('click', async () => {
   try {
     const { sel, corteTxt, idx } = await lsSeleccion(dep);
     if (!sel.length) { amMsg('No hay intervenciones registradas para ' + dep + '.', true); return; }
+    const compartidas = lsCompartidas(sel, idx);
     const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     if (typeof doc.autoTable !== 'function') { amMsg('La librería de tablas PDF aún no carga; intenta en unos segundos.', true); return; }
     const anchoPag = doc.internal.pageSize.getWidth(), mx = 8;
@@ -1061,7 +1077,7 @@ pdfBtn.addEventListener('click', async () => {
       showHead: 'everyPage',
       rowPageBreak: 'auto',
       // Filas con CUI compartido: fondo ámbar
-      didParseCell: d => { if (d.section === 'body' && lsCompartido(sel[d.row.index], idx)) d.cell.styles.fillColor = [255, 241, 204]; }
+      didParseCell: d => { if (d.section === 'body' && compartidas.has(sel[d.row.index])) d.cell.styles.fillColor = [255, 241, 204]; }
     });
     // Total (cada CUI una sola vez) y nota, debajo de la tabla
     {
