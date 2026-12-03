@@ -57,6 +57,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f7faff}tr.sel td{backgroun
 .c-Borrador{background:#FFF6D9;color:#8a6100;border:1px solid #F0DC9A}
 .c-Enviado{background:#E8F1FC;color:#0055A5;border:1px solid #C3D8F2}
 .c-Devuelto{background:#FDEDE9;color:#B3261E;border:1px solid #F4C9BE}
+.c-En-validación{background:#EEF0FB;color:#3F4A9C;border:1px dashed #C5CBEF}
 .c-Validado{background:#E5F6EF;color:#0F6E56;border:1px solid #B9E3D1}
 .c-Nueva{background:#F1E9FF;color:#5B2DA8}
 .c-Traspaso{background:#FFE8CC;color:#9A4A00;border:1px solid #F5B26B}
@@ -138,7 +139,7 @@ a.num.cero{color:var(--t3);border-bottom-color:transparent;font-weight:500}
 // ── CONFIGURACIÓN ─────────────────────────────────────────────────────────────
 // URL de la aplicación web del Apps Script «IntervencionesMTC_backend.gs» (termina en /exec).
 // Si se deja vacía, la página funciona en MODO DEMO con datos de ejemplo guardados en el navegador.
-const BACKEND_URL = '';
+const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbzxoPkvVkGP6ItIontoREmywu2geievKUEFFeM-PaIiuGIs_0633hH9kw-4jv83sLXIMA/exec';
 const MODO_DEMO = !BACKEND_URL || new URLSearchParams(location.search).has('demo');
 
 // ── ESTADO ───────────────────────────────────────────────────────────────────
@@ -370,7 +371,7 @@ function dibujarIntervencion(st, op) {
   h += '<span class="blk g">1 · IDENTIFICACIÓN</span><div class="fg">';
   const u = cat.unidades[st['Unidad reportante']] || {};
   h += campo('Unidad reportante' + (op.unidad ? ' <span class="muted">(cámbiala solo si la intervención pasa a otra unidad)</span>' : ''), op.unidad ? fSel('Unidad reportante', Object.keys(cat.unidades).sort(), st['Unidad reportante'], 'Elige…') : fRo(st['Unidad reportante']));
-  h += campo('Viceministerio <span class="muted">(automático)</span>', fRo(u.vice));
+  h += campo('Órgano · Grupo <span class="muted">(automático, según la unidad)</span>', fRo([u.organo, u.grupo].filter(Boolean).join(' · ')));
   if (op.unidad && op.unidadOrig && st['Unidad reportante'] && st['Unidad reportante'] !== op.unidadOrig) h += '<div class="full">' + avisoTraspaso(op.unidadOrig, st['Unidad reportante'], 'Al aprobarse, la intervención y su reporte del corte pasan a esa unidad, con el mismo COD INTERNO.') + '</div>';
   h += campo('Tipo *', fSeg('Tipo', Object.keys(cat.tipos), st['Tipo'], dis('Tipo')), 'full');
   h += campo('Nombre de la intervención *', fInp('Nombre de la intervención', st['Nombre de la intervención'], 'Nombre completo', dis('Nombre de la intervención')), 'full',
@@ -458,22 +459,35 @@ async function salir() { try { await api('salir'); } catch (e) {} sessionStorage
 function render() {
   const u = S.usuario;
   $('#tb-user').style.display = ''; $('#tb-salir').style.display = '';
-  $('#tb-user').textContent = (u.unidad ? u.unidad + ' · ' : '') + u.usuario + ' (' + u.rol.toLowerCase() + ')';
+  $('#tb-user').textContent = (u.unidad ? u.unidad + ' · ' : '') + u.usuario + ' (' + (u.rolHub || u.rol).toLowerCase() + ')';
   const c = S.corte;
   $('#tb-sub').textContent = c ? 'Corte al ' + c['Corte'] + ' · plazo ' + c['Plazo'] : 'Sin corte abierto' + (S.ultimoPublicado ? ' · último publicado: ' + S.ultimoPublicado['Corte'] : '');
   if (u.rol === 'Punto focal') { $('#tb-titulo').textContent = 'Reporte de intervenciones · ' + u.unidad; return vistaPuntoFocal(); }
-  const tabs = u.rol === 'Especialista' ? [['revision', 'Revisión del corte'], ['solicitudes', 'Solicitudes']]
-    : u.rol === 'Dirección' ? [['seguimiento', 'Seguimiento del corte'], ['revision', 'Revisión'], ['solicitudes', 'Solicitudes'], ['asignaciones', 'Asignaciones'], ['universo', 'Universo']]
-    : [['corte', 'Gestión del corte'], ['revision', 'Revisión'], ['solicitudes', 'Solicitudes'], ['asignaciones', 'Asignaciones'], ['universo', 'Universo']];
+  // Pestañas según las funciones del perfil (Permisos del Sheet de accesos)
+  const F = f => (u.funciones || []).includes(f);
+  const tabs = [];
+  if (F('Publicar') || F('Administrar')) tabs.push(['corte', 'Gestión del corte']);
+  else if (u.rol !== 'Especialista') tabs.push(['seguimiento', 'Seguimiento del corte']);
+  if (u.rol !== 'Consulta') tabs.push(['revision', F('Validar N1') && u.rol === 'Especialista' ? 'Revisión del corte' : 'Revisión']);
+  if (F('Validar N1') || F('Asignar') || F('Abrir corte') || F('Administrar')) tabs.push(['solicitudes', 'Solicitudes']);
+  if (F('Asignar')) tabs.push(['asignaciones', 'Asignaciones']);
+  if (u.rol !== 'Especialista') tabs.push(['universo', 'Universo']);
+  window.TABS = tabs.map(t => t[0]);
   if (!VISTA.tab || !tabs.some(t => t[0] === VISTA.tab)) VISTA.tab = tabs[0][0];
-  $('#tb-titulo').textContent = (u.rol === 'Especialista' ? 'Revisión del corte' : u.rol === 'Dirección' ? 'Seguimiento del corte' : 'Gestión del corte') + ' · Intervenciones MTC';
+  $('#tb-titulo').textContent = (u.rol === 'Especialista' ? 'Revisión del corte' : u.rol === 'Administrador' ? 'Gestión del corte' : 'Seguimiento del corte') + ' · Intervenciones MTC';
   const nPend = (S.solicitudes || []).filter(s => s['Estado'] === 'Pendiente').length;
   $('#app').innerHTML = '<div class="tabs">' + tabs.map(([k, l]) => `<button class="${VISTA.tab === k ? 'on' : ''}" onclick="VISTA.tab='${k}';VISTA.sel=null;VISTA.solUnidad='';render()">${l}${k === 'solicitudes' && nPend ? ' (' + nPend + ')' : ''}</button>`).join('') + '</div><div id="vista"></div>';
   ({ revision: vistaRevision, solicitudes: vistaSolicitudes, corte: vistaCorte, seguimiento: vistaSeguimiento, asignaciones: vistaAsignaciones, universo: vistaUniverso })[VISTA.tab]();
 }
-function estadoDe(cod) { const r = S.rep[cod]; return r ? r['Estado'] : 'Pendiente'; }
-const ICONO = { Pendiente: '○', Borrador: '✎', Enviado: '➤', Devuelto: '↩', Validado: '✓' };
-function chip(e, texto) { const est = ICONO[e] && texto === undefined; return `<span class="chip c-${esc(e)}${est ? ' est' : ''}">${est ? ICONO[e] + ' ' : ''}${esc(texto ?? e)}</span>`; }
+function estadoDe(cod) {
+  const r = S.rep[cod]; if (!r) return 'Pendiente';
+  // Para quien valida: lo enviado que espera otro nivel se muestra «En validación» (no le toca a él todavía)
+  if (r['Estado'] === 'Enviado' && r['Puedo validar'] === 'NO' && S.usuario.rol !== 'Punto focal') return 'En validación';
+  return r['Estado'];
+}
+const nivelDe = cod => { const r = S.rep[cod]; return r && r['Estado'] === 'Enviado' && (S.niveles || []).length > 1 ? r['Nivel pendiente'] : ''; };
+const ICONO = { Pendiente: '○', Borrador: '✎', Enviado: '➤', 'En validación': '⋯', Devuelto: '↩', Validado: '✓' };
+function chip(e, texto) { const est = ICONO[e] && texto === undefined; return `<span class="chip c-${esc(String(e).replace(/ /g, '-'))}${est ? ' est' : ''}">${est ? ICONO[e] + ' ' : ''}${esc(texto ?? e)}</span>`; }
 const LEYENDA = '<div class="leyenda">Estados: ' + ['Pendiente', 'Borrador', 'Enviado', 'Devuelto', 'Validado'].map(e => chip(e)).join('') + '</div>';
 function textoCodigo(r) { return r['Tipo de Código'] === 'CUI' || r['Tipo de Código'] === 'IDEA' ? r['Tipo de Código'] + ' ' + r['Código'] : (r['Tipo de Código'] || ''); }
 
@@ -767,28 +781,51 @@ function cargarMatriz() {
 // ═════════════════════════════════════════════════════════════════════════════
 // REVISIÓN (especialista, administrador)
 // ═════════════════════════════════════════════════════════════════════════════
+// Filtros por Órgano y Grupo: son datos de la unidad (catálogo de unidades, tomados del Maestro de la Hoja de Ruta)
+function pasaUnidad(sigla) {
+  const u = S.catalogos.unidades[sigla] || {};
+  return (!VISTA.fOrg || u.organo === VISTA.fOrg) && (!VISTA.fGrupo || u.grupo === VISTA.fGrupo);
+}
+function barraUnidad(fn) {
+  const us = Object.values(S.catalogos.unidades); const vals = k => [...new Set(us.map(u => u[k]).filter(Boolean))].sort();
+  const sel = (k, et, v, txt) => `<select class="inp filtro" onchange="VISTA.${k}=this.value;${fn}()"><option value="">${et}: todos</option>${vals(v).map(o => `<option value="${esc(o)}" ${VISTA[k] === o ? 'selected' : ''}>${esc(txt ? txt(o) : o)}</option>`).join('')}</select>`;
+  return sel('fOrg', 'Órgano', 'organo', o => o === '-' ? 'Sin órgano (adscritos)' : o) + sel('fGrupo', 'Grupo', 'grupo');
+}
+// Alertas del corte: solo las recibe el administrador (el backend no las envía a nadie más)
+function panelAlertas() {
+  const a = S.alertas; if (!a) return '';
+  const raros = a.saltados.filter(x => !x.previsto), prev = a.saltados.filter(x => x.previsto);
+  const item = (n, txt, cls, lista) => `<details style="margin:4px 0"><summary class="${n ? cls : 'muted'}" style="cursor:pointer"><b>${n}</b> ${txt}</summary>${n ? '<div class="meta" style="margin:4px 0 6px 18px">' + lista + '</div>' : ''}</details>`;
+  return `<div class="panel" style="position:static;margin-bottom:12px;border-color:${a.sinValidador.length ? '#B3261E' : 'var(--border)'}"><div class="tit">Alertas del corte <span class="meta">(solo administrador)</span></div>
+    ${item(a.sinValidador.length, 'pendientes sin ningún validador — bloquean la publicación; puedes validarlas tú o corregir la matriz de Permisos', 'err', a.sinValidador.map(x => esc(x.cod + ' (' + x.unidad + ', ' + x.nivel + ')')).join(' · '))}
+    ${item(raros.length, 'saltaron un nivel por falta de validador (posible error en la matriz o en las asignaciones)', 'warn', raros.map(x => esc(x.cod + ' (' + x.unidad + ': ' + x.niveles + ')')).join(' · '))}
+    ${item(prev.length, 'saltaron un nivel de forma prevista (unidades sin órgano)', 'muted', prev.map(x => esc(x.cod + ' (' + x.unidad + ')')).join(' · '))}
+    ${item(a.sinRegistrador.length, 'unidades sin ningún usuario activo que pueda registrar', 'warn', a.sinRegistrador.map(esc).join(' · '))}
+    ${item(a.sinEnviar.length, 'unidades con intervenciones sin enviar o devueltas', 'muted', a.sinEnviar.map(x => esc(x.unidad + ': ' + x.n)).join(' · '))}</div>`;
+}
 function resumenUnidades() {
   const out = {};
-  Object.keys(S.catalogos.unidades).forEach(s => { out[s] = { n: 0, Pendiente: 0, Borrador: 0, Enviado: 0, Devuelto: 0, Validado: 0, sol: 0 }; });
+  Object.keys(S.catalogos.unidades).forEach(s => { out[s] = { n: 0, Pendiente: 0, Borrador: 0, Enviado: 0, 'En validación': 0, Devuelto: 0, Validado: 0, sol: 0 }; });
   S.universo.filter(enModulo).forEach(r => { const o = out[r['Unidad reportante']]; if (!o) return; o.n++; o[estadoDe(r['COD INTERNO'])]++; });
   (S.solicitudes || []).filter(s => s['Estado'] === 'Pendiente').forEach(s => { if (out[s['Unidad reportante']]) out[s['Unidad reportante']].sol++; });
   const asign = {}; (S.asignaciones || []).filter(a => a['Ámbito'] === 'Carpeta Departamental').forEach(a => { asign[a['Clave']] = a['Especialista']; });
-  return Object.entries(out).filter(([s, o]) => o.n || o.sol).map(([s, o]) => Object.assign(o, { s, esp: asign[s] || '' }));
+  return Object.entries(out).filter(([s, o]) => (o.n || o.sol) && pasaUnidad(s)).map(([s, o]) => Object.assign(o, { s, esp: asign[s] || '' }));
 }
 // Tabla resumen por unidad: cada número abre la lista de esa unidad con ese filtro
 function tablaResumen(res) {
   const n = (v, u, f) => `<a class="num ${v ? '' : 'cero'}" onclick="event.stopPropagation();irA('${esc(u)}','${f}')" title="Ver en la lista">${v}</a>`;
   return '<div class="tbl"><table><thead><tr><th>Unidad reportante</th><th>Especialista</th><th>Intervenciones</th><th>Avance de la unidad</th><th>Sin registrar</th><th>Solicitudes</th><th>Por revisar</th><th>Devueltas</th><th>Validadas</th><th></th></tr></thead><tbody>' +
     res.map(o => {
-      const pct = o.n ? Math.round((o.Enviado + o.Validado) / o.n * 100) : 0;
+      const pct = o.n ? Math.round((o.Enviado + o['En validación'] + o.Validado) / o.n * 100) : 0;
       return `<tr class="click ${VISTA.unidad === o.s ? 'sel' : ''}" onclick="irA('${esc(o.s)}','Enviado')"><td><b>${esc(o.s)}</b></td><td>${o.esp ? esc(o.esp) : '<span class="warn">Sin asignar</span>'}</td><td>${n(o.n, o.s, 'Todos')}</td>
         <td style="white-space:nowrap"><span class="mini"><i style="width:${pct}%"></i></span>${pct} %</td><td>${n(o.Pendiente + o.Borrador, o.s, 'Sin registrar')}</td>
         <td>${o.sol ? `<a class="num" onclick="event.stopPropagation();VISTA.tab='solicitudes';VISTA.solUnidad='${esc(o.s)}';render()">${o.sol}</a>` : '<span class="muted">0</span>'}</td>
         <td>${n(o.Enviado, o.s, 'Enviado')}</td><td>${n(o.Devuelto, o.s, 'Devuelto')}</td><td>${n(o.Validado, o.s, 'Validado')}</td>
-        <td>${o.n && o.Validado === o.n ? chip('Validado', 'Completa') : '<button class="btn s p">Revisar</button>'}</td></tr>`;
+        <td>${o.n && o.Validado === o.n ? chip('Validado', 'Completa') : (window.TABS || []).includes('revision') ? '<button class="btn s p">Revisar</button>' : ''}</td></tr>`;
     }).join('') + '</tbody></table></div>';
 }
 function irA(unidad, filtro) {
+  if (!(window.TABS || []).includes('revision')) return;   // perfiles de consulta: solo ven el resumen
   VISTA.unidad = unidad; VISTA.filtroEstado = filtro; VISTA.sel = null; VISTA.marcados = new Set();
   if (VISTA.tab !== 'revision') { VISTA.tab = 'revision'; render(); } else vistaRevision();
   const t = document.querySelector('#vista h2'); t && t.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -796,19 +833,23 @@ function irA(unidad, filtro) {
 function vistaRevision() {
   const v = $('#vista');
   if (!S.corte) { v.innerHTML = '<div class="nota">No hay un corte abierto. ' + (S.ultimoPublicado ? 'Último publicado: ' + esc(S.ultimoPublicado['Corte']) + '.' : '') + '</div>'; return; }
-  let h = tablaResumen(resumenUnidades());
+  const resU = resumenUnidades();
+  if (!resU.length && !(S.usuario.funciones || []).includes('Administrar') && !VISTA.fOrg && !VISTA.fGrupo) {
+    v.innerHTML = '<div class="nota">No tienes intervenciones a tu cargo en este corte. Si crees que es un error, comunícate con el administrador de la plataforma.</div>'; return;
+  }
+  let h = `<div class="toolbar">${barraUnidad('vistaRevision')}</div>` + tablaResumen(resU);
   if (VISTA.unidad) {
     const filas = S.universo.filter(r => enModulo(r) && r['Unidad reportante'] === VISTA.unidad);
     const fe = VISTA.filtroEstado || 'Enviado';
     const vis = filas.filter(r => fe === 'Todos' || estadoDe(r['COD INTERNO']) === fe || (fe === 'Sin registrar' && ['Pendiente', 'Borrador'].includes(estadoDe(r['COD INTERNO']))));
-    h += `<h2>${esc(VISTA.unidad)}</h2><div class="toolbar"><select class="inp filtro" id="rv-f">${['Enviado', 'Devuelto', 'Validado', 'Sin registrar', 'Todos'].map(e => `<option ${fe === e ? 'selected' : ''} value="${e}">${e === 'Enviado' ? 'Por revisar (enviadas)' : e}</option>`).join('')}</select><span class="sp"></span>
+    h += `<h2>${esc(VISTA.unidad)}</h2><div class="toolbar"><select class="inp filtro" id="rv-f">${[...((S.niveles || []).length > 1 ? ['Enviado', 'En validación'] : ['Enviado']), 'Devuelto', 'Validado', 'Sin registrar', 'Todos'].map(e => `<option ${fe === e ? 'selected' : ''} value="${e}">${e === 'Enviado' ? 'Por revisar (enviadas)' : e}</option>`).join('')}</select><span class="sp"></span>
       <button class="btn g" id="rv-lote" ${fe === 'Enviado' ? '' : 'disabled'}>Validar seleccionadas sin cambios (<span id="rv-n">${VISTA.marcados.size}</span>)</button></div>
       <div class="dos"><div class="tbl"><table><thead><tr><th>${fe === 'Enviado' ? '<input type="checkbox" class="chk" id="rv-todos">' : ''}</th><th>COD INTERNO</th><th>Intervención</th><th>Fase</th><th>Cambios</th><th>Estado</th></tr></thead><tbody>` +
       (vis.map(r => {
         const cod = r['COD INTERNO']; const rep = S.rep[cod]; const e = estadoDe(cod); const ult = S.ult[cod] || {};
         const cambios = rep ? CAMPOS_REP.filter(k => String(rep[k] || '') !== String(ult[k] || '')).length + (rep['Cambios de identificación'] ? 1 : 0) : 0;
         return `<tr class="click e-${e} ${VISTA.sel === cod ? 'sel' : ''}" data-cod="${esc(cod)}"><td>${e === 'Enviado' ? `<input type="checkbox" class="chk" data-m="${esc(cod)}" ${VISTA.marcados.has(cod) ? 'checked' : ''}>` : ''}</td><td>${esc(cod)}</td><td>${esc(r['Nombre de la intervención'])}<div class="meta">${esc(textoCodigo(r))}</div></td>
-          <td>${esc(rep ? rep['Fase'] : '')}</td><td>${rep ? (cambios ? '<span class="warn">' + cambios + ' campo' + (cambios > 1 ? 's' : '') + '</span>' : '<span class="muted">sin cambios</span>') + (rep['Cambios de identificación'] ? ' <span class="chip c-Devuelto">código</span>' : '') : ''}</td><td>${chip(e)}</td></tr>`;
+          <td>${esc(rep ? rep['Fase'] : '')}</td><td>${rep ? (cambios ? '<span class="warn">' + cambios + ' campo' + (cambios > 1 ? 's' : '') + '</span>' : '<span class="muted">sin cambios</span>') + (rep['Cambios de identificación'] ? ' <span class="chip c-Devuelto">código</span>' : '') : ''}</td><td>${chip(e)}${nivelDe(cod) ? ' <span class="meta">' + esc(nivelDe(cod)) + '</span>' : ''}${rep && rep['Sin validador'] === 'SI' ? ' <span class="err" title="Nadie puede validar este nivel">sin validador</span>' : ''}</td></tr>`;
       }).join('') || '<tr><td colspan="6" class="vacio">Nada en este estado</td></tr>') + '</tbody></table></div><div id="rv-panel"><div class="panel"><div class="vacio">Elige una intervención para revisarla.</div></div></div></div>';
   }
   v.innerHTML = h;
@@ -843,7 +884,7 @@ function rvAbrir(cod) {
     h += `<h2>Cambios frente al último corte publicado</h2><table><thead><tr><th>Campo</th><th>Último validado</th><th>Reportó la unidad</th>${edit ? '<th>Corregido por OMEI</th>' : ''}</tr></thead><tbody>`;
     (t.datos ? CAMPOS_REP : ['Estado situacional']).forEach(k => { h += fila(k, String(ult[k] || ''), String(orig[k] || ''), edit ? String(st[k] || '') : undefined); });
     h += '</tbody></table>';
-    if (solPend) h += `<div class="nota" style="margin-top:8px;background:#FFF6D9">Esta intervención tiene una <b>solicitud de corrección</b> pendiente (código, crédito u otro dato). Se revisa aparte, en <a href="#" onclick="VISTA.tab='solicitudes';render();setTimeout(()=>abrirSolicitud('${esc(solPend['ID'])}'),50);return false">Solicitudes</a>.</div>`;
+    if (solPend) h += `<div class="nota" style="margin-top:8px;background:#FFF6D9">Esta intervención tiene una <b>solicitud de corrección</b> pendiente (código, crédito u otro dato). Se revisa aparte, en <a href="#" onclick="VISTA.tab='solicitudes';render();setTimeout(()=>abrirSolicitud('${esc(solPend['ID solicitud'])}'),50);return false">Solicitudes</a>.</div>`;
     // Controles automáticos
     const errs = erroresReporte(st, r['Tipo'], st['Tipo de Código']);
     const cuis = tc === 'CUI' ? partir(st['Código']) : [];
@@ -912,19 +953,19 @@ function siguienteRevision(cod) {
 // ── SOLICITUDES (especialista, administrador) ────────────────────────────────
 function vistaSolicitudes() {
   const v = $('#vista');
-  const deU = s => !VISTA.solUnidad || s['Unidad reportante'] === VISTA.solUnidad;
+  const deU = s => (!VISTA.solUnidad || s['Unidad reportante'] === VISTA.solUnidad) && pasaUnidad(s['Unidad reportante']);
   const pend = (S.solicitudes || []).filter(s => s['Estado'] === 'Pendiente' && deU(s));
   const res = (S.solicitudes || []).filter(s => s['Estado'] !== 'Pendiente' && deU(s)).slice(-30).reverse();
   const fila = s => { const d = JSON.parse(s['Datos'] || '{}'); const nom = s['COD INTERNO'] ? (S.porCod[s['COD INTERNO']] || {})['Nombre de la intervención'] : (d.identidad || {})['Nombre de la intervención'];
     const tr = esTraspaso(s) ? d['Unidad reportante'] : '';
-    return `<tr class="click${tr ? ' traspaso' : ''}" onclick="abrirSolicitud('${esc(s['ID'])}')"><td>${chipSol(s)}</td><td>${esc(s['Unidad reportante'])}${tr ? ' <b style="color:#9A4A00">→ ' + esc(tr) + '</b>' : ''}</td><td>${esc(s['COD INTERNO'] || s['COD asignado'] || '—')}</td><td>${esc(nom || '')}</td><td>${esc(s['Motivo'])}</td><td>${esc(s['Fecha de solicitud'])}</td><td>${chip(s['Estado'] === 'Pendiente' ? 'Enviado' : s['Estado'], s['Estado'])}</td></tr>`; };
+    return `<tr class="click${tr ? ' traspaso' : ''}" onclick="abrirSolicitud('${esc(s['ID solicitud'])}')"><td>${chipSol(s)}</td><td>${esc(s['Unidad reportante'])}${tr ? ' <b style="color:#9A4A00">→ ' + esc(tr) + '</b>' : ''}</td><td>${esc(s['COD INTERNO'] || s['COD asignado'] || '—')}</td><td>${esc(nom || '')}</td><td>${esc(s['Motivo'])}</td><td>${esc(s['Fecha de solicitud'])}</td><td>${chip(s['Estado'] === 'Pendiente' ? 'Enviado' : s['Estado'], s['Estado'])}</td></tr>`; };
   const nTr = pend.filter(esTraspaso).length;
-  v.innerHTML = (nTr ? `<div class="aviso-traspaso" style="margin-top:0"><div style="font-size:22px">⇄</div><div><b>${nTr} solicitud${nTr > 1 ? 'es' : ''} de cambio de unidad reportante pendiente${nTr > 1 ? 's' : ''}.</b> Revisa con ambas unidades antes de aprobar: la intervención y su reporte del corte pasan a la nueva unidad.</div></div>` : '') + (VISTA.solUnidad ? `<div class="toolbar"><span class="chip c-Nueva">Unidad: ${esc(VISTA.solUnidad)}</span><button class="btn s" onclick="VISTA.solUnidad='';vistaSolicitudes()">✕ Ver todas</button></div>` : '') + '<h2>Pendientes (' + pend.length + ')</h2><div class="tbl"><table><thead><tr><th>Tipo</th><th>Unidad</th><th>COD INTERNO</th><th>Intervención</th><th>Motivo</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>' +
+  v.innerHTML = `<div class="toolbar">${barraUnidad('vistaSolicitudes')}</div>` + (nTr ? `<div class="aviso-traspaso" style="margin-top:0"><div style="font-size:22px">⇄</div><div><b>${nTr} solicitud${nTr > 1 ? 'es' : ''} de cambio de unidad reportante pendiente${nTr > 1 ? 's' : ''}.</b> Revisa con ambas unidades antes de aprobar: la intervención y su reporte del corte pasan a la nueva unidad.</div></div>` : '') + (VISTA.solUnidad ? `<div class="toolbar"><span class="chip c-Nueva">Unidad: ${esc(VISTA.solUnidad)}</span><button class="btn s" onclick="VISTA.solUnidad='';vistaSolicitudes()">✕ Ver todas</button></div>` : '') + '<h2>Pendientes (' + pend.length + ')</h2><div class="tbl"><table><thead><tr><th>Tipo</th><th>Unidad</th><th>COD INTERNO</th><th>Intervención</th><th>Motivo</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>' +
     (pend.map(fila).join('') || '<tr><td colspan="7" class="vacio">Sin solicitudes pendientes</td></tr>') + '</tbody></table></div>' +
     (res.length ? '<h2>Resueltas recientes</h2><div class="tbl"><table><thead><tr><th>Tipo</th><th>Unidad</th><th>COD INTERNO</th><th>Intervención</th><th>Motivo</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>' + res.map(fila).join('') + '</tbody></table></div>' : '');
 }
 function abrirSolicitud(id) {
-  const s = (S.solicitudes || []).find(x => x['ID'] === id); if (!s) return;
+  const s = (S.solicitudes || []).find(x => x['ID solicitud'] === id); if (!s) return;
   const d = JSON.parse(s['Datos'] || '{}'); const pendiente = s['Estado'] === 'Pendiente';
   const pie = pendiente ? `<button class="btn r" id="sol-rech">Rechazar</button>${s['Tipo'] !== 'Baja' ? '<button class="btn" id="sol-ed">✎ Editar</button>' : ''}<button class="btn g" id="sol-ok">${s['Tipo'] === 'Alta' ? 'Aprobar e incorporar al universo' : 'Aprobar'}</button>` : '<button class="btn" onclick="cerrarModal()">Cerrar</button>';
   modal((esTraspaso(s) ? '⇄ Cambio de unidad reportante' : esc(s['Tipo'])) + ' · ' + esc(s['Unidad reportante']) + (s['COD INTERNO'] ? ' · ' + esc(s['COD INTERNO']) : ''), '', pie);
@@ -993,9 +1034,10 @@ function vistaCorte() {
       <div id="nc-err"></div><div class="acciones"><button class="btn p" id="nc-ok">Abrir corte</button></div></div>`;
   } else {
     const res = resumenUnidades(); const tot = res.reduce((a, o) => ({ n: a.n + o.n, v: a.v + o.Validado, e: a.e + o.Enviado }), { n: 0, v: 0, e: 0 });
-    const sinEnviar = res.filter(o => o.n && o.Enviado + o.Validado === 0).length;
+    const sinEnviar = res.filter(o => o.n && o.Enviado + o['En validación'] + o.Validado === 0).length;
     const pct = tot.n ? Math.round(tot.v / tot.n * 100) : 0;
     const cuisV = cuisVigentes();
+    h += panelAlertas();
     h += `<div class="toolbar"><b style="font-size:16px;color:var(--blue-dk)">Corte al ${esc(c['Corte'])}</b>${chip('Enviado', 'Abierto')}<span class="muted">abierto el ${esc(c['Fecha de apertura'])} por ${esc(c['Abierto por'])} · plazo ${esc(c['Plazo'])}</span></div>
       <div class="kpis"><div class="kpi"><div class="v">${tot.n}</div><div class="l">Universo vigente del módulo</div></div>
       <div class="kpi"><div class="v">${tot.v}</div><div class="l">Validadas (${pct} %)</div><div class="bar"><i style="width:${pct}%"></i></div></div>
@@ -1037,26 +1079,26 @@ function vistaSeguimiento() {
   const v = $('#vista'); const c = S.corte;
   if (!c) { vistaCorte(); return; }
   const res = resumenUnidades();
-  const t = res.reduce((a, o) => { ['n', 'Pendiente', 'Borrador', 'Enviado', 'Devuelto', 'Validado', 'sol'].forEach(k => { a[k] = (a[k] || 0) + o[k]; }); return a; }, {});
-  const reg = t.Enviado + t.Validado; const pReg = t.n ? Math.round(reg / t.n * 100) : 0; const pVal = t.n ? Math.round(t.Validado / t.n * 100) : 0;
-  const sinEnviar = res.filter(o => o.n && o.Enviado + o.Validado + o.Devuelto === 0);
+  const t = res.reduce((a, o) => { ['n', 'Pendiente', 'Borrador', 'Enviado', 'En validación', 'Devuelto', 'Validado', 'sol'].forEach(k => { a[k] = (a[k] || 0) + o[k]; }); return a; }, {});
+  const reg = t.Enviado + t['En validación'] + t.Validado; const pReg = t.n ? Math.round(reg / t.n * 100) : 0; const pVal = t.n ? Math.round(t.Validado / t.n * 100) : 0;
+  const sinEnviar = res.filter(o => o.n && o.Enviado + o['En validación'] + o.Validado + o.Devuelto === 0);
   const dias = diasA(c['Plazo']);
   const plazo = dias === null ? '' : dias > 0 ? `faltan <b>${dias}</b> día${dias > 1 ? 's' : ''} para el plazo` : dias === 0 ? '<b class="warn">el plazo vence hoy</b>' : `<b class="err">plazo vencido hace ${-dias} día${dias < -1 ? 's' : ''}</b>`;
-  let h = `<div class="toolbar"><b style="font-size:16px;color:var(--blue-dk)">Corte al ${esc(c['Corte'])}</b>${chip('Enviado', 'Abierto')}<span class="muted">plazo ${esc(c['Plazo'])} · ${plazo}</span></div>
+  let h = panelAlertas() + `<div class="toolbar"><b style="font-size:16px;color:var(--blue-dk)">Corte al ${esc(c['Corte'])}</b>${chip('Enviado', 'Abierto')}<span class="muted">plazo ${esc(c['Plazo'])} · ${plazo}</span></div>
     <div class="kpis"><div class="kpi"><div class="v">${t.n}</div><div class="l">Intervenciones del corte</div></div>
     <div class="kpi"><div class="v">${reg}</div><div class="l">Registradas por las unidades (${pReg} %)</div><div class="bar"><i style="width:${pReg}%;background:var(--blue)"></i></div></div>
     <div class="kpi"><div class="v">${t.Validado}</div><div class="l">Validadas por OMEI (${pVal} %)</div><div class="bar"><i style="width:${pVal}%"></i></div></div>
     <div class="kpi"><div class="v">${t.Enviado}</div><div class="l">Por revisar</div></div>
     <div class="kpi"><div class="v" style="color:#D93B1F">${t.Devuelto}</div><div class="l">Devueltas a la unidad</div></div>
     <div class="kpi"><div class="v" style="color:#5B2DA8">${t.sol}</div><div class="l">Solicitudes pendientes</div></div></div>
-    <div class="dos" style="grid-template-columns:1.6fr 1fr;margin-bottom:10px"><div><h2 style="margin-top:0">Avance por unidad reportante</h2>${tablaResumen(res)}</div>
+    <div class="dos" style="grid-template-columns:1.6fr 1fr;margin-bottom:10px"><div><h2 style="margin-top:0">Avance por unidad reportante</h2><div class="toolbar">${barraUnidad('vistaSeguimiento')}</div>${tablaResumen(res)}</div>
     <div><div class="panel" style="position:static"><div class="tit">Unidades sin enviar (${sinEnviar.length})</div>
       ${sinEnviar.length ? '<p class="sub" style="margin:4px 0 8px">Para el reiterativo:</p><table>' + sinEnviar.map(o => `<tr><td><b>${esc(o.s)}</b></td><td>${o.n} intervenciones</td><td>${o.esp ? esc(o.esp) : '<span class="warn">sin especialista</span>'}</td></tr>`).join('') + '</table>' : '<div class="ok" style="margin-top:6px">✓ Todas las unidades enviaron su reporte</div>'}</div>
     <div class="panel" style="position:static;margin-top:12px"><div class="tit">Publicación</div>
       <div style="margin:6px 0">${c['Financiera cargada'] === 'SI' ? '<span class="ok">✓ Información financiera cargada</span>' : '<span class="warn">Información financiera pendiente</span>'}</div>
-      <div id="seg-pub" class="muted">Verificando…</div><div class="meta" style="margin-top:6px">La publica el administrador de la plataforma.</div></div></div></div>`;
+      <div id="seg-pub" class="muted">${S.usuario.rol === 'Consulta' ? '' : 'Verificando…'}</div><div class="meta" style="margin-top:6px">La publica el administrador de la plataforma.</div></div></div></div>`;
   v.innerHTML = h + historialCortes();
-  api('publicarCorte', { soloVerificar: true }).then(r => { const el = $('#seg-pub'); if (el) el.innerHTML = r.listo ? '<span class="ok">✓ Lista para publicar</span>' : r.faltan.map(x => '<div class="err">• ' + esc(x) + '</div>').join(''); });
+  if (S.usuario.rol !== 'Consulta') api('publicarCorte', { soloVerificar: true }).then(r => { const el = $('#seg-pub'); if (el && r.ok !== false) el.innerHTML = r.listo ? '<span class="ok">✓ Lista para publicar</span>' : r.faltan.map(x => '<div class="err">• ' + esc(x) + '</div>').join(''); });
 }
 function historialCortes() {
   const hist = (S.cortes || []).slice().sort((a, b) => ordenF(b['Corte']) - ordenF(a['Corte']));
@@ -1130,6 +1172,7 @@ function vistaAsignaciones() {
   const opts = (sel) => '<option value="">Sin asignar</option>' + esp.map(e => `<option value="${esc(e.usuario)}" ${sel === e.usuario ? 'selected' : ''}>${esc(e.nombre)} (${esc(e.usuario)})</option>`).join('');
   let h = `<div class="dos" style="grid-template-columns:1.6fr 1fr"><div><div class="tabs"><button class="${VISTA.subtab === 'carpeta' ? 'on' : ''}" onclick="VISTA.subtab='carpeta';vistaAsignaciones()">Carpeta Departamental · por unidad reportante</button><button class="${VISTA.subtab === 'hr' ? 'on' : ''}" onclick="VISTA.subtab='hr';vistaAsignaciones()">Hoja de Ruta y Cartera Priorizada · por intervención</button></div>`;
   if (VISTA.subtab === 'carpeta') {
+    h += `<div class="toolbar">${barraUnidad('vistaAsignaciones')}</div>`;
     h += '<div class="tbl"><table><thead><tr><th>Unidad reportante</th><th>Intervenciones vigentes</th><th>Especialista responsable</th><th>Desde</th></tr></thead><tbody>' +
       res.map(o => { const a = asig['Carpeta Departamental|' + o.s]; return `<tr><td><b>${esc(o.s)}</b></td><td>${o.n}</td><td><select class="inp" data-asig="Carpeta Departamental|${esc(o.s)}">${opts(a ? a['Especialista'] : '')}</select></td><td class="muted">${esc(a ? a['Desde'] : '—')}</td></tr>`; }).join('') + '</tbody></table></div>';
   } else {
@@ -1162,10 +1205,10 @@ function vistaAsignaciones() {
 // ── UNIVERSO (administrador: consulta y edición con sustento) ────────────────
 function vistaUniverso() {
   const v = $('#vista'); const q = clave(VISTA.busca);
-  const lista = S.universo.filter(r => !q || clave(r['COD INTERNO'] + ' ' + r['Nombre de la intervención'] + ' ' + r['Código'] + ' ' + r['Unidad reportante']).includes(q));
+  const lista = S.universo.filter(r => pasaUnidad(r['Unidad reportante']) && (!q || clave(r['COD INTERNO'] + ' ' + r['Nombre de la intervención'] + ' ' + r['Código'] + ' ' + r['Unidad reportante']).includes(q)));
   const porTipo = {}; S.universo.filter(r => r['Vigente'] === 'SI').forEach(r => { porTipo[r['Tipo']] = (porTipo[r['Tipo']] || 0) + 1; });
   v.innerHTML = `<div class="kpis">${Object.entries(porTipo).map(([t, n]) => `<div class="kpi"><div class="v">${n}</div><div class="l">${esc(t)} vigentes</div></div>`).join('')}<div class="kpi"><div class="v">${S.universo.filter(r => r['Vigente'] !== 'SI').length}</div><div class="l">No vigentes</div></div></div>
-    <div class="toolbar"><input class="inp filtro" style="min-width:320px" id="un-q" placeholder="🔍 Buscar por código, nombre, CUI o unidad" value="${esc(VISTA.busca)}"><span class="muted">${lista.length} resultados</span></div>
+    <div class="toolbar"><input class="inp filtro" style="min-width:320px" id="un-q" placeholder="🔍 Buscar por código, nombre, CUI o unidad" value="${esc(VISTA.busca)}">${barraUnidad('vistaUniverso')}<span class="muted">${lista.length} resultados</span></div>
     <div class="tbl" style="max-height:66vh"><table><thead><tr><th>COD INTERNO</th><th>Tipo</th><th>Unidad</th><th>Intervención</th><th>Código</th><th>Vigente</th><th>Hoja de Ruta</th><th>Cartera</th><th>Crédito</th></tr></thead><tbody>` +
     lista.slice(0, 400).map(r => `<tr class="click" onclick="editarUniverso('${esc(r['COD INTERNO'])}')"><td>${esc(r['COD INTERNO'])}</td><td>${esc(r['Tipo'])}</td><td>${esc(r['Unidad reportante'])}</td><td>${esc(r['Nombre de la intervención'])}</td><td>${esc(textoCodigo(r))}</td><td>${r['Vigente'] === 'SI' ? 'SI' : '<span class="err">NO</span>'}</td><td>${esc(r['Hoja de Ruta'])}</td><td>${esc(r['Cartera Priorizada'])}</td><td>${esc(r['Crédito suplementario'])}</td></tr>`).join('') + '</tbody></table></div>';
   $('#un-q').oninput = e => { VISTA.busca = e.target.value; clearTimeout(window._unq); window._unq = setTimeout(() => { vistaUniverso(); const i = $('#un-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };

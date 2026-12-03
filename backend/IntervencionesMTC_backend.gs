@@ -42,43 +42,138 @@ var CONFIG_INT = {
 };
 
 var H = {
-  UNIVERSO: 'Universo', REPORTES: 'Reportes', ULTIMO: 'Último reporte', HIST: 'Histórico de reportes',
+  UNIVERSO: 'Universo', REPORTES: 'Reporte abierto', ULTIMO: 'Último reporte', HIST: 'Histórico de reportes',
   SOLICITUDES: 'Solicitudes', CORTES: 'Cortes', FINANCIERA: 'Financiera', ASIGNACIONES: 'Asignaciones',
-  ACCESOS: 'Accesos', BITACORA: 'Bitácora', ACTUAL: 'Actual', CUIS: 'CUI vigentes', KPIS: 'KPIs',
+  BITACORA: 'Bitácora', ACTUAL: 'Actual', CUIS: 'CUI vigentes', KPIS: 'KPIs',
   CAT_UNIDADES: 'Cat_Unidades', CAT_TIPOS: 'Cat_Tipos', CAT_MF: 'Cat_ModalidadFase', CAT_LISTAS: 'Cat_Listas',
   CARGA_UNIVERSO: 'Carga_Universo', CARGA_ACTUAL: 'Carga_Actual', CARGA_MAESTRO: 'Carga_Maestro',
   CARGA_FINANCIERA: 'Carga_Financiera', CARGA_CREDITO: 'Carga_Credito'
 };
 
-var COLS_REPORTE = ['ID', 'Corte', 'COD INTERNO', 'ID solicitud', 'Unidad reportante', 'Monto reportado S/',
+var COLS_REPORTE = ['ID reporte', 'Corte', 'COD INTERNO', 'ID solicitud', 'Unidad reportante', 'Monto reportado S/',
   'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Estado situacional',
   'Cambios de identificación', 'Motivo de los cambios', 'Estado', 'Observación', 'Registrado por',
-  'Fecha de registro', 'Revisado por', 'Fecha de revisión', 'Correcciones OMEI', 'Sustento OMEI'];
+  'Fecha de registro', 'Revisado por', 'Fecha de revisión', 'Correcciones OMEI', 'Sustento OMEI',
+  'Nivel pendiente', 'Validaciones'];   // niveles de validación: salen de la matriz de Permisos
 
 var ENC = {};
-ENC[H.UNIVERSO] = ['COD INTERNO', 'Tipo', 'Vigente', 'Viceministerio', 'Unidad reportante', 'Nombre de la intervención',
+ENC[H.UNIVERSO] = ['COD INTERNO', 'Tipo', 'Vigente', 'Unidad reportante',   // Órgano y Grupo salen de la unidad (Cat_Unidades)
+   'Nombre de la intervención',
   'Área de influencia', 'Tipo de Código', 'Código', 'Tipo de Infraestructura', 'Tipo de Órgano ejecutor',
   'Crédito suplementario', 'Monto del crédito S/', 'Hoja de Ruta', 'Cartera Priorizada', 'Relevancia sectorial',
   'Incluida en', 'Fecha de alta', 'Registrado por', 'Última modificación', 'Modificado por'];
 ENC[H.REPORTES] = COLS_REPORTE;
 ENC[H.ULTIMO] = COLS_REPORTE;
 ENC[H.HIST] = COLS_REPORTE;
-ENC[H.SOLICITUDES] = ['ID', 'Tipo', 'Corte', 'COD INTERNO', 'Unidad reportante', 'Datos', 'Motivo', 'Estado',
+ENC[H.SOLICITUDES] = ['ID solicitud', 'Tipo', 'Corte', 'COD INTERNO', 'Unidad reportante', 'Datos', 'Motivo', 'Estado',
   'Solicitado por', 'Fecha de solicitud', 'Resuelto por', 'Fecha de resolución', 'COD asignado', 'Sustento OMEI'];
 ENC[H.CORTES] = ['Corte', 'Plazo', 'Estado', 'Abierto por', 'Fecha de apertura', 'Financiera cargada', 'Fecha financiera',
   'Publicado por', 'Fecha de publicación', 'Intervenciones', 'Monto total S/'];
 ENC[H.FINANCIERA] = ['CUI', 'Costo de Inversión', 'PIA', 'PIM', 'Devengado Anual', 'Fuente del costo', 'Fecha de consulta'];
 ENC[H.ASIGNACIONES] = ['Ámbito', 'Clave', 'Especialista', 'Desde', 'Hasta', 'Asignado por'];
-ENC[H.ACCESOS] = ['Usuario', 'Contraseña', 'Rol', 'Unidad reportante', 'Nombre', 'Activo'];
 ENC[H.BITACORA] = ['Fecha', 'Usuario', 'Acción', 'Detalle'];
 ENC[H.CUIS] = ['COD INTERNO', 'CUI'];
 ENC[H.KPIS] = ['Indicador', 'Valor', 'Unidad', 'Corte', 'Calculado el'];
-ENC[H.CAT_UNIDADES] = ['Sigla', 'Nombre', 'Viceministerio'];
+ENC[H.CAT_UNIDADES] = ['Sigla', 'Nombre', 'Grupo', 'Órgano'];   // Grupo y Órgano: datos de la unidad (Maestro_interv)
 ENC[H.CAT_TIPOS] = ['Tipo', 'Tipos de código', 'Datos de intervención', 'Módulo Intervenciones MTC'];
 ENC[H.CAT_MF] = ['Modalidad', 'N°', 'Fase', 'Etapa'];
 ENC[H.CAT_LISTAS] = ['Lista', 'Valor'];
 
-var ROLES = { PF: 'Punto focal', ESP: 'Especialista', ADMIN: 'Administrador', DIR: 'Dirección' };
+// ── ACCESOS DEL HUB ────────────────────────────────────────────────────────
+// Los usuarios y permisos viven en el Sheet «Accesos del Hub OGAME» (pestañas Usuarios y Permisos),
+// común a todos los módulos. Su ID va en las propiedades del script (ACCESOS_ID); sin ella se buscan
+// esas pestañas en este mismo Sheet (modo demo).
+// Permisos: una fila por «Unidad / Órgano» + «Rol»; la columna del módulo lista sus funciones.
+var MODULO = 'Intervenciones MTC';
+var FUNCIONES = ['Ver', 'Registrar', 'Solicitar', 'Validar N1', 'Validar N2', 'Asignar', 'Abrir corte', 'Publicar', 'Administrar'];
+// Perfil de pantalla que se deriva de las funciones (qué vistas muestra la página)
+var ROLES = { PF: 'Punto focal', ESP: 'Especialista', ADMIN: 'Administrador', DIR: 'Dirección', CONS: 'Consulta' };
+function libroAccesos() {
+  var id = '';
+  try { id = PropertiesService.getScriptProperties().getProperty('ACCESOS_ID') || ''; } catch (e) { id = ''; }
+  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+}
+function leerTablaDe(ss, nombre) {
+  var h = ss.getSheetByName(nombre); if (!h) return [];
+  var v = h.getDataRange().getValues(); if (!v.length) return [];
+  var enc = v[0].map(txt), out = [];
+  for (var i = 1; i < v.length; i++) {
+    if (!v[i].some(function (c) { return txt(c) !== ''; })) continue;
+    var o = {}; for (var j = 0; j < enc.length; j++) if (enc[j]) o[enc[j]] = txt(v[i][j]);
+    out.push(o);
+  }
+  return out;
+}
+function listaComas(v) { return txt(v).split(/\s*,\s*/).map(txt).filter(Boolean); }
+function unidadDe(r) { return r['Unidad / Órgano'] || r['Unidad'] || r['Unidad reportante'] || ''; }
+// Lee Usuarios y Permisos y arma el perfil de cada usuario activo para este módulo
+function leerAccesos() {
+  var ss = libroAccesos();
+  var permisos = leerTablaDe(ss, 'Permisos');
+  return leerTablaDe(ss, 'Usuarios').map(function (a) {
+    var p = permisos.filter(function (x) { return clave(unidadDe(x)) === clave(unidadDe(a)) && clave(x['Rol']) === clave(a['Rol']); })[0] || {};
+    var fun = listaComas(p[MODULO]).filter(function (f) { return FUNCIONES.indexOf(f) >= 0 || /^Validar N\d+$/.test(f); });
+    return {
+      usuario: a['Usuario'], clave: a['Contraseña'], activo: clave(a['Activo']) !== 'NO', nombre: a['Nombre'] || a['Usuario'],
+      unidad: unidadDe(a), rolHub: a['Rol'], funciones: fun, alcance: listaComas(p['Ve datos de']),
+      veSinAsignar: esSi(p['Ve intervenciones sin asignación'])
+    };
+  });
+}
+function perfilDe(fun) {
+  if (fun.indexOf('Administrar') >= 0) return ROLES.ADMIN;
+  if (fun.indexOf('Abrir corte') >= 0 || fun.indexOf('Publicar') >= 0) return ROLES.DIR;
+  if (fun.indexOf('Validar N1') >= 0) return ROLES.ESP;
+  if (fun.indexOf('Registrar') >= 0 || fun.indexOf('Solicitar') >= 0) return ROLES.PF;
+  return ROLES.CONS;
+}
+function puede(u, f) { return (u.funciones || []).indexOf(f) >= 0; }
+function esValidador(u) { return (u.funciones || []).some(function (f) { return /^Validar N\d+$/.test(f); }); }
+
+// ── NIVELES DE VALIDACIÓN (salen de la matriz, no del código) ──────────────
+// Los niveles del módulo son los «Validar Nk» que aparezcan en su columna de Permisos, en orden.
+// Cada nivel lo valida cualquier usuario activo con esa función que vea la unidad de la intervención.
+// Si para una intervención un nivel no tiene validador, se salta; el último nivel nunca se salta.
+// El administrador (Administrar) puede validar o devolver en cualquier nivel.
+function nivelesValidacion() {
+  var set = {};
+  leerTablaDe(libroAccesos(), 'Permisos').forEach(function (p) {
+    listaComas(p[MODULO]).forEach(function (f) { var m = f.match(/^Validar N(\d+)$/); if (m) set[Number(m[1])] = true; });
+  });
+  var n = Object.keys(set).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return 'N' + k; });
+  return n.length ? n : ['N1'];
+}
+function coberturaValidacion(niveles, cat, asign) {
+  var cob = {}; niveles.forEach(function (n) { cob[n] = {}; });
+  leerAccesos().forEach(function (a) {
+    if (!a.activo || !txt(a.clave)) return;
+    niveles.forEach(function (n) {
+      if (a.funciones.indexOf('Validar ' + n) < 0) return;
+      unidadesVisibles({ usuario: a.usuario, unidad: a.unidad, alcance: a.alcance, veSinAsignar: a.veSinAsignar }, cat, asign)
+        .forEach(function (s) { cob[n][s] = true; });
+    });
+  });
+  return cob;
+}
+// Dónde está un reporte enviado: nivel pendiente, niveles saltados y si nadie puede validar el pendiente
+function situacionValidacion(rep, unidad, niveles, cob) {
+  var hechos = jsonSeguro(rep['Validaciones'], []).filter(function (h) { return !h.saltado; }).map(function (h) { return h.nivel; });
+  var desde = 0; niveles.forEach(function (n, i) { if (hechos.indexOf(n) >= 0) desde = i + 1; });
+  var saltados = [];
+  for (var i = desde; i < niveles.length; i++) {
+    var n = niveles[i];
+    if (i === niveles.length - 1) return { pendiente: n, saltados: saltados, sinValidador: !cob[n][unidad] };
+    if (!cob[n][unidad]) { saltados.push(n); continue; }
+    return { pendiente: n, saltados: saltados, sinValidador: false };
+  }
+  return { pendiente: null, saltados: saltados, sinValidador: false };
+}
+// Especialistas a los que se puede asignar: alcance «Asignadas» y alguna función más que ver en el módulo
+function asignables() {
+  return leerAccesos().filter(function (a) {
+    return a.activo && a.alcance.indexOf('Asignadas') >= 0 && a.funciones.some(function (f) { return f !== 'Ver'; });
+  });
+}
 var AMBITO_CARPETA = 'Carpeta Departamental', AMBITO_HR = 'Hoja de Ruta';
 var TIPOS_CODIGO = ['CUI', 'IDEA', 'PENDIENTE', 'No aplica'];
 // Ningún dato de identificación (código, CUI, crédito suplementario…) se cambia desde el reporte del corte:
@@ -159,6 +254,14 @@ function clave(v) { return txt(v).normalize('NFD').replace(/[̀-ͯ]/g, '').repla
 function esSi(v) { return clave(v) === 'SI'; }
 function ahora() { return Utilities.formatDate(new Date(), CONFIG_INT.ZONA, 'dd/MM/yyyy HH:mm'); }
 function hoyTxt() { return Utilities.formatDate(new Date(), CONFIG_INT.ZONA, 'dd/MM/yyyy'); }
+// ID reporte legible y único: intervención + fecha del corte (un reporte por intervención y corte)
+function idReporte(cod, corte) { return cod + ' · ' + corte; }
+// ID solicitud correlativo por año: SOL-2026-0001, SOL-2026-0002…
+function idSolicitud() {
+  var anio = hoyTxt().slice(-4), max = 0, re = new RegExp('^SOL-' + anio + '-(\\d+)$');
+  leer(H.SOLICITUDES).forEach(function (x) { var m = txt(x['ID solicitud']).match(re); if (m && Number(m[1]) > max) max = Number(m[1]); });
+  return 'SOL-' + anio + '-' + ('000' + (max + 1)).slice(-4);
+}
 function uuid() { return Utilities.getUuid().slice(0, 8).toUpperCase(); }
 
 // "1,250,000.50" | "1 250 000" | 1250000 → número; '' → NaN
@@ -244,7 +347,7 @@ function anotar(usuario, accion, detalle) {
 function leerCatalogos() {
   var cat = { unidades: {}, tipos: {}, modalidades: {}, ordenModalidades: [], listas: {} };
   leer(H.CAT_UNIDADES).forEach(function (r) {
-    if (r['Sigla']) cat.unidades[r['Sigla']] = { sigla: r['Sigla'], nombre: r['Nombre'] || r['Sigla'], vice: r['Viceministerio'] };
+    if (r['Sigla']) cat.unidades[r['Sigla']] = { sigla: r['Sigla'], nombre: r['Nombre'] || r['Sigla'], grupo: r['Grupo'] || '', organo: r['Órgano'] || '' };
   });
   leer(H.CAT_TIPOS).forEach(function (r) {
     if (!r['Tipo']) return;
@@ -393,15 +496,15 @@ function login(usuario, claveTxt) {
   var kInt = 'int_' + clave(usuario);
   var intentos = Number(cache.get(kInt) || 0);
   if (intentos >= CONFIG_INT.INTENTOS_LOGIN) return { ok: false, mensaje: 'Demasiados intentos. Espera 10 minutos.' };
-  var acc = leer(H.ACCESOS).filter(function (a) { return clave(a['Usuario']) === clave(usuario) && !(clave(a['Activo']) === 'NO'); })[0];
-  if (!acc || txt(acc['Contraseña']) !== txt(claveTxt)) {
+  var acc = leerAccesos().filter(function (a) { return clave(a.usuario) === clave(usuario) && a.activo; })[0];
+  if (!acc || !txt(acc.clave) || txt(acc.clave) !== txt(claveTxt)) {   // sin contraseña registrada no se ingresa
     cache.put(kInt, String(intentos + 1), 600);
     return { ok: false, mensaje: 'Usuario o contraseña incorrectos' };
   }
   cache.remove(kInt);
-  var u = { usuario: acc['Usuario'], rol: acc['Rol'], unidad: acc['Unidad reportante'], nombre: acc['Nombre'] || acc['Usuario'] };
-  if ([ROLES.PF, ROLES.ESP, ROLES.ADMIN, ROLES.DIR].indexOf(u.rol) < 0) return { ok: false, mensaje: 'Rol no válido en Accesos: ' + u.rol };
-  if (u.rol === ROLES.PF && !u.unidad) return { ok: false, mensaje: 'El usuario no tiene unidad reportante en Accesos' };
+  if (!acc.funciones.length) return { ok: false, mensaje: 'Tu perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene acceso a ' + MODULO + '. Comunícate con el administrador de la plataforma.' };
+  var u = { usuario: acc.usuario, nombre: acc.nombre, unidad: acc.unidad, rolHub: acc.rolHub, rol: perfilDe(acc.funciones),
+    funciones: acc.funciones, alcance: acc.alcance, veSinAsignar: acc.veSinAsignar };
   var token = Utilities.getUuid();
   cache.put('tok_' + token, JSON.stringify(u), CONFIG_INT.HORAS_SESION * 3600);
   return { ok: true, token: token, usuario: u };
@@ -414,20 +517,57 @@ function sesion(token) {
   return JSON.parse(s);
 }
 function accSalir(u, d) { CacheService.getScriptCache().remove('tok_' + d.token); return { ok: true }; }
-function esGestor(u) { return u.rol === ROLES.ADMIN || u.rol === ROLES.DIR; }
-function puedeRevisar(u) { return u.rol === ROLES.ESP || esGestor(u); }
+function esGestor(u) { return ['Abrir corte', 'Publicar', 'Administrar', 'Asignar'].some(function (f) { return puede(u, f); }); }
+function puedeRevisar(u) { return esValidador(u) || esGestor(u); }
 
-// Unidades que ve el usuario (Carpeta Departamental): el punto focal la suya; el especialista
-// las asignadas a él y las que no tienen especialista; administrador y Dirección, todas.
+// Unidades que ve el usuario según «Ve datos de»:
+//  Todas · Propia (la unidad o el órgano coincide con su Unidad / Órgano) · siglas de unidades ·
+//  Asignadas: solo lo que tiene asignado (Carpeta Departamental por unidad); sin asignaciones no ve nada.
+//  Con «Ve intervenciones sin asignación» = SI, ve además todo lo que no tiene especialista asignado.
 function unidadesVisibles(u, cat, asign) {
   var todas = Object.keys(cat.unidades);
-  if (u.rol === ROLES.PF) return [u.unidad];
-  if (esGestor(u)) return todas;
-  var vig = asign.filter(function (a) { return a['Ámbito'] === AMBITO_CARPETA && !a['Hasta']; });
-  return todas.filter(function (s) {
-    var a = vig.filter(function (x) { return x['Clave'] === s; });
-    return !a.length || a.some(function (x) { return clave(x['Especialista']) === clave(u.usuario); });
+  var alc = u.alcance || [];
+  if (alc.indexOf('Todas') >= 0) return todas;
+  var propia = function (s) { return clave(s) === clave(u.unidad) || clave((cat.unidades[s] || {}).organo) === clave(u.unidad); };
+  var vis = {};
+  todas.forEach(function (s) { if ((alc.indexOf('Propia') >= 0 && propia(s)) || alc.indexOf(s) >= 0) vis[s] = true; });
+  if (alc.indexOf('Asignadas') >= 0) {
+    var vig = asign.filter(function (a) { return a['Ámbito'] === AMBITO_CARPETA && !a['Hasta']; });
+    vig.forEach(function (a) { if (clave(a['Especialista']) === clave(u.usuario)) vis[a['Clave']] = true; });
+    if (u.veSinAsignar) todas.forEach(function (s) { if (!vig.some(function (a) { return a['Clave'] === s; })) vis[s] = true; });
+  }
+  return todas.filter(function (s) { return vis[s]; });
+}
+// Alertas del corte (solo para el administrador, que es quien tiene acceso a los Sheets)
+function alertasCorte(corte, cat, universo, reportes, niveles, cob) {
+  var rep = {}; reportes.forEach(function (r) { rep[r['COD INTERNO']] = r; });
+  var alcance = universo.filter(function (r) { return enModulo(cat, r); });
+  var sinValidador = [], saltados = [], sinEnviar = {};
+  alcance.forEach(function (r) {
+    var x = rep[r['COD INTERNO']]; var un = r['Unidad reportante'];
+    if (!x || ['Pendiente', 'Borrador', 'Devuelto'].indexOf(x['Estado']) >= 0) { sinEnviar[un] = (sinEnviar[un] || 0) + 1; return; }
+    var org = txt((cat.unidades[un] || {}).organo);
+    var previsto = !org || org === '-';
+    var sal = jsonSeguro(x['Validaciones'], []).filter(function (h) { return h.saltado; }).map(function (h) { return h.nivel; });
+    if (x['Estado'] === 'Enviado') {
+      var sit = situacionValidacion(x, un, niveles, cob);
+      sal = sal.concat(sit.saltados);
+      if (sit.sinValidador) sinValidador.push({ cod: r['COD INTERNO'], unidad: un, nivel: sit.pendiente });
+    }
+    if (sal.length) saltados.push({ cod: r['COD INTERNO'], unidad: un, niveles: sal.join(', '), previsto: previsto });
   });
+  // Unidades con intervenciones en el corte y sin ningún usuario activo (con contraseña) que pueda registrar
+  var registran = {};
+  leerAccesos().forEach(function (a) {
+    if (!a.activo || !txt(a.clave) || a.funciones.indexOf('Registrar') < 0) return;
+    unidadesVisibles({ usuario: a.usuario, unidad: a.unidad, alcance: a.alcance, veSinAsignar: a.veSinAsignar }, cat, []).forEach(function (s) { registran[s] = true; });
+  });
+  var unidades = {}; alcance.forEach(function (r) { unidades[r['Unidad reportante']] = true; });
+  return {
+    sinValidador: sinValidador, saltados: saltados,
+    sinRegistrador: Object.keys(unidades).filter(function (s) { return !registran[s]; }).sort(),
+    sinEnviar: Object.keys(sinEnviar).sort().map(function (s) { return { unidad: s, n: sinEnviar[s] }; })
+  };
 }
 function corteAbierto() {
   return leer(H.CORTES).filter(function (c) { return c['Estado'] === 'Abierto'; })[0] || null;
@@ -452,7 +592,7 @@ function accDatos(u) {
     ultimos: leer(H.ULTIMO).filter(function (r) { return vis[r['Unidad reportante']]; }),
     // El punto focal también ve los cambios de unidad que le van a llegar (solo lectura; los resuelve OMEI)
     solicitudes: leer(H.SOLICITUDES).filter(function (s) {
-      return vis[s['Unidad reportante']] || (u.rol === ROLES.PF && s['Tipo'] === 'Corrección' && vis[jsonSeguro(s['Datos'], {})['Unidad reportante']]);
+      return vis[s['Unidad reportante']] || (puede(u, 'Registrar') && s['Tipo'] === 'Corrección' && vis[jsonSeguro(s['Datos'], {})['Unidad reportante']]);
     }).map(function (s) {
       if (vis[s['Unidad reportante']]) return s;
       var o = {}; for (var k in s) o[k] = s[k];
@@ -464,10 +604,21 @@ function accDatos(u) {
       return [r['COD INTERNO'], r['Unidad reportante'], r['Nombre de la intervención'], r['Tipo de Código'] === 'CUI' ? r['Código'] : ''];
     })
   };
+  if (u.rol !== ROLES.PF) res.asignaciones = asign.filter(function (a) { return !a['Hasta']; });   // quién tiene cada unidad (lectura)
+  // Validación por niveles: dónde está cada reporte enviado y si este usuario puede validarlo
+  if (abierto && (puedeRevisar(u) || puede(u, 'Administrar'))) {
+    var niveles = nivelesValidacion(); var cob = coberturaValidacion(niveles, cat, asign); var esAdm = puede(u, 'Administrar');
+    res.niveles = niveles;
+    res.reportes.forEach(function (r) {
+      if (r['Estado'] !== 'Enviado') return;
+      var sit = situacionValidacion(r, r['Unidad reportante'], niveles, cob);
+      r['Nivel pendiente'] = sit.pendiente || ''; r['Sin validador'] = sit.sinValidador ? 'SI' : '';
+      r['Puedo validar'] = (esAdm || puede(u, 'Validar ' + sit.pendiente)) ? 'SI' : 'NO';
+    });
+    if (esAdm) res.alertas = alertasCorte(abierto, cat, universo, res.reportes, niveles, cob);   // solo el administrador
+  }
   if (puedeRevisar(u)) {
-    res.asignaciones = asign.filter(function (a) { return !a['Hasta']; });
-    res.especialistas = leer(H.ACCESOS).filter(function (a) { return a['Rol'] === ROLES.ESP && clave(a['Activo']) !== 'NO'; })
-      .map(function (a) { return { usuario: a['Usuario'], nombre: a['Nombre'] || a['Usuario'] }; });
+    res.especialistas = asignables().map(function (a) { return { usuario: a.usuario, nombre: a.nombre, unidad: a.unidad }; });
   }
   if (esGestor(u)) {
     var fin = leer(H.FINANCIERA);
@@ -493,8 +644,8 @@ function accGuardarReportes(u, d) {
   (d.items || []).forEach(function (it) {
     var fila = porCod[it.cod];
     if (!fila) { errores.push(it.cod + ': no existe en el universo'); return; }
-    if (u.rol === ROLES.PF && fila['Unidad reportante'] !== u.unidad) { errores.push(it.cod + ': no es de tu unidad'); return; }
-    if (u.rol !== ROLES.PF) { errores.push('Solo el punto focal registra el reporte; OMEI corrige al validar'); return; }
+    if (!puede(u, 'Registrar')) { errores.push('Tu perfil no registra reportes; OMEI corrige al validar'); return; }
+    if (fila['Unidad reportante'] !== u.unidad) { errores.push(it.cod + ': no es de tu unidad'); return; }
     if (!enModulo(cat, fila)) { errores.push(it.cod + ': no forma parte del módulo'); return; }
     var previo = idx[it.cod] !== undefined ? reportes[idx[it.cod]] : null;
     if (previo && previo['Estado'] === 'Validado') { errores.push(it.cod + ': ya fue validado'); return; }
@@ -512,11 +663,12 @@ function accGuardarReportes(u, d) {
     if (it.enviar) err = err.concat(validarReporte(rep, fila['Tipo'], propuesta['Tipo de Código'], cat));
     if (err.length) { errores.push(it.cod + ': ' + err.join('; ')); return; }
     var cambiosNorm = {}; Object.keys(cambios).forEach(function (k) { cambiosNorm[k] = propuesta[k]; });
-    var o = previo || { 'ID': uuid(), 'Corte': corte['Corte'], 'COD INTERNO': it.cod, 'Unidad reportante': fila['Unidad reportante'] };
+    var o = previo || { 'ID reporte': idReporte(it.cod, corte['Corte']), 'Corte': corte['Corte'], 'COD INTERNO': it.cod, 'Unidad reportante': fila['Unidad reportante'] };
     CAMPOS_REPORTE.forEach(function (k) { o[k] = rep[k]; });
     o['Cambios de identificación'] = Object.keys(cambiosNorm).length ? JSON.stringify(cambiosNorm) : '';
     o['Motivo de los cambios'] = Object.keys(cambiosNorm).length ? txt(it.motivo) : '';
     o['Estado'] = it.enviar ? 'Enviado' : 'Borrador';
+    o['Validaciones'] = ''; o['Nivel pendiente'] = '';   // un reenvío empieza la validación desde el primer nivel
     o['Registrado por'] = u.usuario; o['Fecha de registro'] = ahora();
     if (previo) reportes[idx[it.cod]] = o; else { idx[it.cod] = reportes.length; reportes.push(o); }
     guardados++;
@@ -530,7 +682,7 @@ function accGuardarReportes(u, d) {
 // ── ACCIÓN: ALTA DE INTERVENCIÓN (punto focal) ─────────────────────────────
 // d.identidad = {CAMPOS_IDENTIDAD}, d.reporte = {CAMPOS_REPORTE}
 function accRegistrarAlta(u, d) {
-  if (u.rol !== ROLES.PF) return { ok: false, mensaje: 'La unidad reportante registra las altas; OMEI las valida' };
+  if (!puede(u, 'Solicitar')) return { ok: false, mensaje: 'Tu perfil no registra altas; las registra la unidad y OMEI las valida' };
   var cat = leerCatalogos(); var corte = corteAbierto();
   var ident = normalizarIdentidad(aplicarCambios(d.identidad || {}, { 'Unidad reportante': u.unidad }), cat);
   ident['Unidad reportante'] = u.unidad;
@@ -538,18 +690,18 @@ function accRegistrarAlta(u, d) {
   var err = validarIdentidad(ident, cat).concat(validarReporte(rep, ident['Tipo'], ident['Tipo de Código'], cat));
   if (err.length) return { ok: false, mensaje: err.join('; '), errores: err };
   var datos = { identidad: ident, reporte: rep };
-  var s = { 'ID': 'S-' + uuid(), 'Tipo': 'Alta', 'Corte': corte ? corte['Corte'] : '', 'COD INTERNO': '',
+  var s = { 'ID solicitud': idSolicitud(), 'Tipo': 'Alta', 'Corte': corte ? corte['Corte'] : '', 'COD INTERNO': '',
     'Unidad reportante': u.unidad, 'Datos': JSON.stringify(datos), 'Motivo': txt(d.motivo), 'Estado': 'Pendiente',
     'Solicitado por': u.usuario, 'Fecha de solicitud': ahora() };
   agregar(H.SOLICITUDES, [s]);
-  anotar(u.usuario, 'Alta solicitada', s['ID'] + ' · ' + ident['Nombre de la intervención']);
-  return { ok: true, id: s['ID'], mensaje: 'Alta registrada y enviada a OMEI' };
+  anotar(u.usuario, 'Alta solicitada', s['ID solicitud'] + ' · ' + ident['Nombre de la intervención']);
+  return { ok: true, id: s['ID solicitud'], mensaje: 'Alta registrada y enviada a OMEI' };
 }
 
 
 // ── ACCIÓN: SOLICITAR BAJA O CORRECCIÓN (punto focal) ──────────────────────
 function accSolicitar(u, d) {
-  if (u.rol !== ROLES.PF) return { ok: false, mensaje: 'Solo el punto focal registra solicitudes' };
+  if (!puede(u, 'Solicitar')) return { ok: false, mensaje: 'Tu perfil no registra solicitudes' };
   if (['Baja', 'Corrección'].indexOf(d.tipo) < 0) return { ok: false, mensaje: 'Tipo de solicitud no válido' };
   var fila = leer(H.UNIVERSO).filter(function (r) { return r['COD INTERNO'] === d.cod; })[0];
   if (!fila || fila['Unidad reportante'] !== u.unidad) return { ok: false, mensaje: 'La intervención no es de tu unidad' };
@@ -570,12 +722,12 @@ function accSolicitar(u, d) {
   var pend = leer(H.SOLICITUDES).some(function (s) { return s['COD INTERNO'] === d.cod && s['Estado'] === 'Pendiente' && s['Tipo'] === d.tipo; });
   if (pend) return { ok: false, mensaje: 'Ya hay una solicitud de ' + d.tipo.toLowerCase() + ' pendiente para ' + d.cod };
   var corte = corteAbierto();
-  var s = { 'ID': 'S-' + uuid(), 'Tipo': d.tipo, 'Corte': corte ? corte['Corte'] : '', 'COD INTERNO': d.cod,
+  var s = { 'ID solicitud': idSolicitud(), 'Tipo': d.tipo, 'Corte': corte ? corte['Corte'] : '', 'COD INTERNO': d.cod,
     'Unidad reportante': u.unidad, 'Datos': JSON.stringify(datos), 'Motivo': txt(d.motivo), 'Estado': 'Pendiente',
     'Solicitado por': u.usuario, 'Fecha de solicitud': ahora() };
   agregar(H.SOLICITUDES, [s]);
-  anotar(u.usuario, d.tipo + ' solicitada', s['ID'] + ' · ' + d.cod);
-  return { ok: true, id: s['ID'], mensaje: 'Solicitud enviada a OMEI' };
+  anotar(u.usuario, d.tipo + ' solicitada', s['ID solicitud'] + ' · ' + d.cod);
+  return { ok: true, id: s['ID solicitud'], mensaje: 'Solicitud enviada a OMEI' };
 }
 
 
@@ -583,9 +735,11 @@ function accSolicitar(u, d) {
 // d.items = [{cod, accion:'validar'|'devolver', campos:{...} (finales), cambios:{...} (finales), sustento, observacion}]
 // Si el especialista modifica algo frente a lo que envió la unidad, se guarda como corrección y el sustento es obligatorio.
 function accRevisarReportes(u, d) {
-  if (!puedeRevisar(u)) return { ok: false, mensaje: 'Sin permiso para revisar' };
+  var esAdmin = puede(u, 'Administrar');
+  if (!esAdmin && !esValidador(u)) return { ok: false, mensaje: 'Tu perfil no valida reportes' };
   var corte = corteAbierto(); if (!corte) return { ok: false, mensaje: 'No hay un corte abierto' };
   var cat = leerCatalogos(); var asign = leer(H.ASIGNACIONES);
+  var niveles = nivelesValidacion(); var cob = coberturaValidacion(niveles, cat, asign);
   var vis = {}; unidadesVisibles(u, cat, asign).forEach(function (s) { vis[s] = true; });
   var universo = leer(H.UNIVERSO); var porCod = {}; universo.forEach(function (r, i) { porCod[r['COD INTERNO']] = i; });
   var reportes = leer(H.REPORTES); var idx = {};
@@ -599,9 +753,15 @@ function accRevisarReportes(u, d) {
     if (ir === undefined) { errores.push(it.cod + ': la unidad aún no registra su reporte'); return; }
     var rep = reportes[ir];
     if (rep['Estado'] === 'Validado') { errores.push(it.cod + ': ya validado'); return; }
+    var sit = situacionValidacion(rep, fila['Unidad reportante'], niveles, cob);
+    if (rep['Estado'] === 'Enviado' && !esAdmin && !puede(u, 'Validar ' + sit.pendiente)) {
+      errores.push(it.cod + ': está pendiente de validación en ' + sit.pendiente); return;
+    }
     if (it.accion === 'devolver') {
       if (txt(it.observacion).length < 5) { errores.push(it.cod + ': escribe la observación para la unidad'); return; }
-      rep['Estado'] = 'Devuelto'; rep['Observación'] = txt(it.observacion);
+      // Vuelve a la unidad y empieza de cero
+      rep['Estado'] = 'Devuelto'; rep['Observación'] = txt(it.observacion) + (sit.pendiente ? ' (' + sit.pendiente + ')' : '');
+      rep['Validaciones'] = ''; rep['Nivel pendiente'] = '';
       rep['Revisado por'] = u.usuario; rep['Fecha de revisión'] = ahora(); hechos++; return;
     }
     if (it.accion !== 'validar') { errores.push(it.cod + ': acción no válida'); return; }
@@ -621,16 +781,22 @@ function accRevisarReportes(u, d) {
     if (err.length) { errores.push(it.cod + ': ' + err.join('; ')); return; }
     // Correcciones OMEI = diferencias entre lo enviado por la unidad y lo validado
     var corr = [];
-    CAMPOS_REPORTE.forEach(function (k) { if (txt(repUnidad[k]) !== txt(camposFin[k])) corr.push({ campo: k, unidad: repUnidad[k], omei: camposFin[k] }); });
+    CAMPOS_REPORTE.forEach(function (k) { if (txt(repUnidad[k]) !== txt(camposFin[k])) corr.push({ campo: k, unidad: repUnidad[k], omei: camposFin[k], nivel: sit.pendiente }); });
     CAMPOS_CAMBIO_DIRECTO.forEach(function (k) {
       var vu = k in cambiosUnidad ? txt(cambiosUnidad[k]) : txt(fila[k]); var vf = txt(ident[k]);
       if (vu !== vf) corr.push({ campo: k, unidad: vu, omei: vf });
     });
     if (corr.length && txt(it.sustento).length < 5) { errores.push(it.cod + ': indica el sustento de la corrección'); return; }
     CAMPOS_REPORTE.forEach(function (k) { rep[k] = camposFin[k]; });
-    rep['Correcciones OMEI'] = corr.length ? JSON.stringify(corr) : '';
-    rep['Sustento OMEI'] = corr.length ? txt(it.sustento) : '';
-    rep['Estado'] = 'Validado'; rep['Observación'] = '';
+    var corrPrev = jsonSeguro(rep['Correcciones OMEI'], []);
+    if (corr.length) { rep['Correcciones OMEI'] = JSON.stringify(corrPrev.concat(corr)); rep['Sustento OMEI'] = [rep['Sustento OMEI'], txt(it.sustento)].filter(Boolean).join(' | '); }
+    // Rastro: niveles saltados y el nivel validado (con marca si lo validó el administrador sin tener la función)
+    var val = jsonSeguro(rep['Validaciones'], []);
+    sit.saltados.forEach(function (n) { val.push({ nivel: n, saltado: true, fecha: ahora() }); });
+    val.push({ nivel: sit.pendiente, por: u.usuario, fecha: ahora(), admin: !puede(u, 'Validar ' + sit.pendiente) });
+    rep['Validaciones'] = JSON.stringify(val);
+    var sig = situacionValidacion(rep, fila['Unidad reportante'], niveles, cob);
+    rep['Estado'] = sig.pendiente ? 'Enviado' : 'Validado'; rep['Nivel pendiente'] = sig.pendiente || ''; rep['Observación'] = '';
     rep['Revisado por'] = u.usuario; rep['Fecha de revisión'] = ahora();
     // Aplica al universo los cambios de identificación validados
     var aplicados = {};
@@ -653,18 +819,19 @@ function accRevisarReportes(u, d) {
 // ── ACCIÓN: RESOLVER SOLICITUD (especialista) ──────────────────────────────
 // d = {id, decision:'aprobar'|'rechazar', identidad?, reporte?, cambios?, codAsignado?, sustento}
 function accResolverSolicitud(u, d) {
-  if (!puedeRevisar(u)) return { ok: false, mensaje: 'Sin permiso' };
+  var nivs = nivelesValidacion();
+  if (!puede(u, 'Administrar') && !puede(u, 'Validar ' + nivs[nivs.length - 1])) return { ok: false, mensaje: 'Las solicitudes las resuelve el último nivel de validación (' + nivs[nivs.length - 1] + ')' };
   var cat = leerCatalogos(); var asign = leer(H.ASIGNACIONES);
   var vis = {}; unidadesVisibles(u, cat, asign).forEach(function (s) { vis[s] = true; });
   var sols = leer(H.SOLICITUDES); var s = null, is = -1;
-  sols.forEach(function (x, i) { if (x['ID'] === d.id) { s = x; is = i; } });
+  sols.forEach(function (x, i) { if (x['ID solicitud'] === d.id) { s = x; is = i; } });
   if (!s) return { ok: false, mensaje: 'Solicitud no encontrada' };
   if (s['Estado'] !== 'Pendiente') return { ok: false, mensaje: 'La solicitud ya fue resuelta' };
   if (!vis[s['Unidad reportante']]) return { ok: false, mensaje: 'La unidad no está a tu cargo' };
   if (d.decision === 'rechazar') {
     if (txt(d.sustento).length < 5) return { ok: false, mensaje: 'Indica el motivo del rechazo' };
     s['Estado'] = 'Rechazada'; s['Resuelto por'] = u.usuario; s['Fecha de resolución'] = ahora(); s['Sustento OMEI'] = txt(d.sustento);
-    escribir(H.SOLICITUDES, sols); anotar(u.usuario, 'Solicitud rechazada', s['ID']);
+    escribir(H.SOLICITUDES, sols); anotar(u.usuario, 'Solicitud rechazada', s['ID solicitud']);
     return { ok: true, mensaje: 'Solicitud rechazada' };
   }
   if (d.decision !== 'aprobar') return { ok: false, mensaje: 'Acción no válida' };
@@ -683,14 +850,14 @@ function accResolverSolicitud(u, d) {
     if (err.length) return { ok: false, mensaje: err.join('; ') };
     var corr = diferencias(identU, ident, CAMPOS_IDENTIDAD).concat(diferencias(repU, rep, CAMPOS_REPORTE));
     if (corr.length && txt(d.sustento).length < 5) return { ok: false, mensaje: 'Indica el sustento de la corrección' };
-    var nueva = { 'COD INTERNO': cod, 'Vigente': 'SI', 'Viceministerio': (cat.unidades[ident['Unidad reportante']] || {}).vice || '',
+    var nueva = { 'COD INTERNO': cod, 'Vigente': 'SI',
       'Fecha de alta': ahora(), 'Registrado por': s['Solicitado por'] + ' / ' + u.usuario };
     CAMPOS_IDENTIDAD.forEach(function (k) { nueva[k] = ident[k]; });
     nueva['Unidad reportante'] = ident['Unidad reportante'];
     universo.push(nueva); escribir(H.UNIVERSO, universo);
     if (corte) {
       var reps = leer(H.REPORTES);
-      var o = { 'ID': uuid(), 'Corte': corte['Corte'], 'COD INTERNO': cod, 'ID solicitud': s['ID'], 'Unidad reportante': nueva['Unidad reportante'],
+      var o = { 'ID reporte': idReporte(cod, corte['Corte']), 'Corte': corte['Corte'], 'COD INTERNO': cod, 'ID solicitud': s['ID solicitud'], 'Unidad reportante': nueva['Unidad reportante'],
         'Estado': 'Validado', 'Registrado por': s['Solicitado por'], 'Fecha de registro': s['Fecha de solicitud'],
         'Revisado por': u.usuario, 'Fecha de revisión': ahora(),
         'Correcciones OMEI': corr.length ? JSON.stringify(corr) : '', 'Sustento OMEI': corr.length ? txt(d.sustento) : '' };
@@ -725,14 +892,13 @@ function accResolverSolicitud(u, d) {
   }
   s['Estado'] = 'Aprobada'; s['Resuelto por'] = u.usuario; s['Fecha de resolución'] = ahora();
   escribir(H.SOLICITUDES, sols);
-  anotar(u.usuario, 'Solicitud aprobada', s['ID'] + ' · ' + s['Tipo'] + ' · ' + s['COD INTERNO']);
+  anotar(u.usuario, 'Solicitud aprobada', s['ID solicitud'] + ' · ' + s['Tipo'] + ' · ' + s['COD INTERNO']);
   return { ok: true, cod: s['COD INTERNO'], mensaje: s['Tipo'] === 'Alta' ? 'Alta aprobada: ' + s['COD INTERNO'] : 'Solicitud aprobada' };
 }
 // Traspaso de una intervención a otra unidad reportante: conserva el COD INTERNO y su historial;
 // el reporte del corte en curso y el último reporte publicado pasan a la nueva unidad.
 function traspasarUnidad(fila, nueva, cat, corte) {
   fila['Unidad reportante'] = nueva;
-  fila['Viceministerio'] = (cat.unidades[nueva] || {}).vice || fila['Viceministerio'];
   if (corte) {
     var rs = leer(H.REPORTES); var cambio = false;
     rs.forEach(function (r) { if (r['Corte'] === corte['Corte'] && r['COD INTERNO'] === fila['COD INTERNO']) { r['Unidad reportante'] = nueva; cambio = true; } });
@@ -762,7 +928,7 @@ function sugerirCodigo(sigla, universo, anio) {
 
 // ── ACCIÓN: ABRIR CORTE (Dirección o administrador) ────────────────────────
 function accAbrirCorte(u, d) {
-  if (!esGestor(u)) return { ok: false, mensaje: 'Sin permiso' };
+  if (!puede(u, 'Abrir corte')) return { ok: false, mensaje: 'Tu perfil no abre cortes' };
   if (corteAbierto()) return { ok: false, mensaje: 'Ya hay un corte abierto' };
   var corte = txt(d.corte), plazo = txt(d.plazo);
   if (!ordenFecha(corte) || !ordenFecha(plazo)) return { ok: false, mensaje: 'Fechas en formato dd/mm/aaaa' };
@@ -781,7 +947,7 @@ function accAbrirCorte(u, d) {
 // ── ACCIÓN: CARGAR FINANCIERA (administrador) ──────────────────────────────
 // d.filas = [{CUI, costo, pia, pim, dev, fuente}], d.fechaConsulta
 function accCargarFinanciera(u, d) {
-  if (u.rol !== ROLES.ADMIN) return { ok: false, mensaje: 'Solo el administrador de la plataforma carga la financiera' };
+  if (!puede(u, 'Administrar')) return { ok: false, mensaje: 'Solo el administrador de la plataforma carga la financiera' };
   var corte = corteAbierto(); if (!corte) return { ok: false, mensaje: 'Abre el corte antes de cargar la financiera' };
   var vistos = {}, filas = [], errores = [];
   (d.filas || []).forEach(function (f, i) {
@@ -810,7 +976,19 @@ function estadoPublicacion(corte, cat, universo, reportes, sols) {
   var sinValidar = alcance.filter(function (r) { var x = enCorte[r['COD INTERNO']]; return !x || x['Estado'] !== 'Validado'; });
   var pendientes = sols.filter(function (s) { return s['Estado'] === 'Pendiente'; });
   var faltan = [];
-  if (sinValidar.length) faltan.push(sinValidar.length + ' intervenciones sin reporte validado');
+  if (sinValidar.length) {
+    var niveles = nivelesValidacion(); var cob = coberturaValidacion(niveles, cat, leer(H.ASIGNACIONES));
+    var sinEnviar = 0, porNivel = {}, sinVal = 0;
+    sinValidar.forEach(function (r) {
+      var x = enCorte[r['COD INTERNO']];
+      if (!x || x['Estado'] !== 'Enviado') { sinEnviar++; return; }
+      var sit = situacionValidacion(x, r['Unidad reportante'], niveles, cob);
+      if (sit.sinValidador) sinVal++; else porNivel[sit.pendiente] = (porNivel[sit.pendiente] || 0) + 1;
+    });
+    if (sinEnviar) faltan.push(sinEnviar + ' intervenciones que la unidad aún no envía (o están devueltas)');
+    Object.keys(porNivel).sort().forEach(function (n) { faltan.push(porNivel[n] + ' pendientes de validación en ' + n); });
+    if (sinVal) faltan.push(sinVal + ' pendientes sin ningún validador (las puede validar el administrador)');
+  }
   if (pendientes.length) faltan.push(pendientes.length + ' solicitudes pendientes');
   if (!esSi(corte['Financiera cargada'])) faltan.push('Falta cargar la información financiera del corte');
   return { listo: !faltan.length, faltan: faltan, alcance: alcance, enCorte: enCorte };
@@ -818,6 +996,7 @@ function estadoPublicacion(corte, cat, universo, reportes, sols) {
 
 // Calcula Actual con el criterio único del monto (directiva v2, 7.6.4)
 function calcularActual(corte, alcance, enCorte, financiera, ultimos) {
+  var cat = leerCatalogos();
   var fin = {}; financiera.forEach(function (f) { fin[f['CUI']] = f; });
   var ult = {}; (ultimos || []).forEach(function (r) { ult[r['COD INTERNO']] = r; });
   var usoCui = {};
@@ -852,7 +1031,7 @@ function calcularActual(corte, alcance, enCorte, financiera, ultimos) {
       monto = isNaN(reportado) ? 0 : reportado; fuente = 'Reportado por la unidad'; totalUnidad += monto;
     }
     var fila = {
-      'Corte': corte, 'Viceministerio': r['Viceministerio'], 'COD INTERNO': r['COD INTERNO'],
+      'Corte': corte, 'Órgano': (cat.unidades[r['Unidad reportante']] || {}).organo || '', 'COD INTERNO': r['COD INTERNO'],
       'Entidad Reportante': r['Unidad reportante'], 'Nombre de la intervención': r['Nombre de la intervención'],
       'Área de influencia': r['Área de influencia'], 'Tipo de Código': r['Tipo de Código'],
       'Código': r['Código'], 'Proyecto / Servicio': clave(r['Tipo']),
@@ -864,17 +1043,18 @@ function calcularActual(corte, alcance, enCorte, financiera, ultimos) {
       'Modalidad de ejecución': rep['Modalidad de ejecución'] || '', 'Fase (Depende de la Modalidad)': rep['Fase'] || '',
       'Crédito suplementario': r['Crédito suplementario'], 'Monto del crédito S/': r['Monto del crédito S/'] === '' ? '' : num(r['Monto del crédito S/']),
       'Hoja de Ruta': r['Hoja de Ruta'], 'Cartera Priorizada': r['Cartera Priorizada'],
-      'Estado Situacional': rep['Estado situacional'] || ''
+      'Estado Situacional': rep['Estado situacional'] || '',
+      'Grupo': (cat.unidades[r['Unidad reportante']] || {}).grupo || ''
     };
     fila['Financiamiento ' + anio + ' (SI/NO)'] = rep['Financiamiento (SI/NO)'] || '';
     filas.push(fila);
   });
-  var enc = ['Corte', 'Viceministerio', 'COD INTERNO', 'Entidad Reportante', 'Nombre de la intervención', 'Área de influencia',
+  var enc = ['Corte', 'Órgano', 'COD INTERNO', 'Entidad Reportante', 'Nombre de la intervención', 'Área de influencia',
     'Tipo de Código', 'Código', 'Proyecto / Servicio', 'Tipo de Infraestructura', 'Tipo de Órgano ejecutor',
     'Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Fuente del monto', 'CUI compartido',
     'Detalle del monto por CUI', 'Beneficiarios', 'Modalidad de ejecución', 'Fase (Depende de la Modalidad)',
     'Financiamiento ' + anio + ' (SI/NO)', 'Estado Situacional', 'Crédito suplementario', 'Monto del crédito S/',
-    'Hoja de Ruta', 'Cartera Priorizada'];
+    'Hoja de Ruta', 'Cartera Priorizada', 'Grupo'];
   var kpis = {
     intervenciones: filas.length,
     proyectos: filas.filter(function (f) { return f['Proyecto / Servicio'] === 'PROYECTO'; }).length,
@@ -908,7 +1088,7 @@ function accPublicarCorte(u, d) {
   var cat = leerCatalogos(); var universo = leer(H.UNIVERSO); var reportes = leer(H.REPORTES);
   var est = estadoPublicacion(corte, cat, universo, reportes, leer(H.SOLICITUDES));
   if (d.soloVerificar) return { ok: true, listo: est.listo, faltan: est.faltan };
-  if (u.rol !== ROLES.ADMIN) return { ok: false, mensaje: 'Solo el administrador de la plataforma publica el corte' };
+  if (!puede(u, 'Publicar')) return { ok: false, mensaje: 'Tu perfil no publica el corte' };
   if (!est.listo) return { ok: false, mensaje: 'Aún no se puede publicar: ' + est.faltan.join('; '), faltan: est.faltan };
   var calc = calcularActual(corte['Corte'], est.alcance, est.enCorte, leer(H.FINANCIERA), []);
   // 1) Respaldo de Actual anterior con la etiqueta de su corte
@@ -954,9 +1134,9 @@ function accPublicarCorte(u, d) {
 // ── ACCIÓN: ASIGNACIONES (administrador) ───────────────────────────────────
 // d.cambios = [{ambito, clave, especialista}] ; especialista '' = quitar asignación
 function accGuardarAsignaciones(u, d) {
-  if (!esGestor(u)) return { ok: false, mensaje: 'Sin permiso' };
+  if (!puede(u, 'Asignar')) return { ok: false, mensaje: 'Tu perfil no asigna especialistas' };
   var asign = leer(H.ASIGNACIONES); var t = ahora(); var n = 0;
-  var esp = {}; leer(H.ACCESOS).forEach(function (a) { if (a['Rol'] === ROLES.ESP) esp[clave(a['Usuario'])] = a['Usuario']; });
+  var esp = {}; asignables().forEach(function (a) { esp[clave(a.usuario)] = a.usuario; });
   var errores = [];
   (d.cambios || []).forEach(function (c) {
     if ([AMBITO_CARPETA, AMBITO_HR].indexOf(c.ambito) < 0) { errores.push('Ámbito no válido'); return; }
@@ -975,7 +1155,7 @@ function accGuardarAsignaciones(u, d) {
 
 // ── ACCIÓN: EDITAR UNIVERSO (administrador) ────────────────────────────────
 function accEditarUniverso(u, d) {
-  if (u.rol !== ROLES.ADMIN) return { ok: false, mensaje: 'Solo el administrador edita el universo directamente' };
+  if (!puede(u, 'Administrar')) return { ok: false, mensaje: 'Solo el administrador edita el universo directamente' };
   if (txt(d.sustento).length < 5) return { ok: false, mensaje: 'Indica el sustento del cambio' };
   var cat = leerCatalogos(); var universo = leer(H.UNIVERSO);
   var fila = universo.filter(function (r) { return r['COD INTERNO'] === d.cod; })[0];
@@ -1100,6 +1280,8 @@ function importarCargaInicial() {
   var resumen = [];
   var act = {}; ca.forEach(function (r) { act[campo(r, ['COD INTERNO'])] = r; });
   var mae = {}; cm.forEach(function (r) { var k = campo(r, ['COD INTERNO']); if (k && !mae[k]) mae[k] = r; });
+  // Grupo y Órgano son datos de la unidad: se toman del Maestro (cada unidad tiene uno solo)
+  var uniMae = {}; cm.forEach(function (r) { var u = campo(r, ['Unidad']); if (u && !uniMae[u]) uniMae[u] = { grupo: campo(r, ['Grupo']), organo: campo(r, ['Órgano']) }; });
   var cred = { cod: {}, cui: {} };
   cc.forEach(function (r) {
     var m = campo(r, ['Monto asignado', 'Monto']); var k = campo(r, ['COD INTERNO']); var c = campo(r, ['CUI', 'Código']);
@@ -1107,25 +1289,32 @@ function importarCargaInicial() {
   });
   var mapTipo = { 'PROYECTO': 'Proyecto', 'SERVICIO': 'Servicio', 'SUPERVISION': 'Supervisión', 'POLITICAS': 'Política / Normativa', 'POLITICA': 'Política / Normativa', 'ACCIONES': 'Acción', 'ACCION': 'Acción' };
   var unidades = {}, listas = { 'Tipo de Infraestructura': {}, 'Tipo de Órgano ejecutor': {}, 'Incluida en': {} };
-  var vistos = {}, universo = [], ultimos = [], corteIni = '';
+  var vistos = {}, universo = [], ultimos = [], corteIni = '', difHR = 0;
   var t = ahora();
   cu.forEach(function (r) {
     var cod = campo(r, ['COD INTERNO']); if (!cod || vistos[cod]) { if (cod) resumen.push('Duplicado omitido: ' + cod); return; }
     vistos[cod] = true;
     var a = act[cod] || {}; var m = mae[cod] || {};
     var sigla = campo(r, ['Entidad Reportante', 'Unidad reportante']);
-    var vice = campo(r, ['Viceministerio']);
-    if (sigla) unidades[sigla] = unidades[sigla] || vice;
+    if (sigla) unidades[sigla] = unidades[sigla] || campo(r, ['Viceministerio', 'Órgano']);   // solo de respaldo si la unidad no está en el Maestro
     var tipo = mapTipo[clave(campo(r, ['Proyecto / Servicio', 'Tipo']))] || 'Proyecto';
+    var conDatos = tipo === 'Proyecto' || tipo === 'Servicio';
+    // Tipo de Código coherente con el código: solo códigos válidos; si no queda ninguno, PENDIENTE
     var tc = normTipoCodigo(campo(r, ['Tipo de Código']));
     var cods = partirCodigos(campo(r, ['Código']));
-    var infra = campo(r, ['Tipo de Infraestructura']) || campo(a, ['Tipo de Infraestructura']);
-    var organo = campo(a, ['Tipo de Órgano ejecutor']);
+    if (!conDatos) { tc = 'No aplica'; cods = []; }
+    else if (tc === 'CUI') { cods = cods.filter(function (c) { return /^\d{7}$/.test(c); }); if (!cods.length) tc = 'PENDIENTE'; }
+    else if (tc === 'IDEA') { cods = cods.filter(function (c) { return /^\d{5,7}$/.test(c); }); if (!cods.length) tc = 'PENDIENTE'; }
+    else cods = [];
+    var infra = conDatos ? (campo(r, ['Tipo de Infraestructura']) || campo(a, ['Tipo de Infraestructura'])).toUpperCase() : '';
+    var organo = conDatos ? campo(a, ['Tipo de Órgano ejecutor']) : '';
     ORGANOS_EJECUTORES.forEach(function (o) { if (clave(o) === clave(organo)) organo = o; });   // «Nacional» y «NACIONAL» → NACIONAL
     if (infra) listas['Tipo de Infraestructura'][infra] = 1;
     if (organo) listas['Tipo de Órgano ejecutor'][organo] = 1;
     ORGANOS_EJECUTORES.forEach(function (o) { listas['Tipo de Órgano ejecutor'][o] = 1; });
-    var hr = esSi(campo(r, ['HOJA DE RUTA'])) ? 'SI' : 'NO';
+    // Hoja de Ruta y Cartera Priorizada: la fuente oficial es el Maestro_interv
+    var hr = (mae[cod] && clave(campo(m, ['Vigente'])) !== 'NO') ? 'SI' : 'NO';
+    if (hr !== (esSi(campo(r, ['HOJA DE RUTA'])) ? 'SI' : 'NO')) difHR++;
     var cartera = '', relev = '', incl = '';
     if (hr === 'SI') {
       var perMae = clave(campo(m, ['Periodicidad'])), vigMae = clave(campo(m, ['Vigente'])), tipoMae = clave(campo(m, ['Tipo']));
@@ -1135,11 +1324,12 @@ function importarCargaInicial() {
       incl.split(';').map(txt).filter(Boolean).forEach(function (x) { listas['Incluida en'][x] = 1; });
     }
     var mc = cred.cod[cod]; if (mc === undefined) cods.forEach(function (c) { if (cred.cui[c] !== undefined) mc = cred.cui[c]; });
-    var area = campo(r, ['Área de influencia']);
+    if (!conDatos) mc = undefined;
+    var area = normArea(campo(r, ['Área de influencia']));
     universo.push({
-      'COD INTERNO': cod, 'Tipo': tipo, 'Vigente': esSi(campo(r, ['Vigente'])) ? 'SI' : 'NO', 'Viceministerio': vice,
+      'COD INTERNO': cod, 'Tipo': tipo, 'Vigente': esSi(campo(r, ['Vigente'])) ? 'SI' : 'NO',
       'Unidad reportante': sigla, 'Nombre de la intervención': nombreNormal(campo(r, ['Nombre de la intervención'])),
-      'Área de influencia': clave(area) === 'NACIONAL' ? 'NACIONAL' : area.split(',').map(function (x) { return txt(x).toUpperCase(); }).filter(Boolean).join(', '),
+      'Área de influencia': area,
       'Tipo de Código': tc, 'Código': (tc === 'CUI' || tc === 'IDEA') ? unirCodigos(cods) : '',
       'Tipo de Infraestructura': infra, 'Tipo de Órgano ejecutor': organo,
       'Crédito suplementario': mc !== undefined ? 'SI' : 'NO', 'Monto del crédito S/': mc !== undefined ? String(num(mc) || 0) : '',
@@ -1150,7 +1340,7 @@ function importarCargaInicial() {
       var corte = campo(a, ['Corte']);
       if (corte && ordenFecha(normalizarFecha(corte)) > ordenFecha(corteIni)) corteIni = normalizarFecha(corte);
       ultimos.push({
-        'ID': uuid(), 'Corte': normalizarFecha(corte), 'COD INTERNO': cod, 'Unidad reportante': sigla,
+        'ID reporte': '', 'Corte': normalizarFecha(corte), 'COD INTERNO': cod, 'Unidad reportante': sigla,
         'Monto reportado S/': String(isNaN(num(campo(a, ['Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Monto']))) ? '' : num(campo(a, ['Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Monto']))),
         'Beneficiarios': String(isNaN(num(campo(a, ['Beneficiarios']))) ? '' : num(campo(a, ['Beneficiarios']))),
         'Modalidad de ejecución': normModalidad(campo(a, ['Modalidad de ejecución']) || campo(r, ['Modalidad de ejecución'])),
@@ -1162,7 +1352,12 @@ function importarCargaInicial() {
     }
   });
   // Catálogos derivados de la data vigente
-  escribir(H.CAT_UNIDADES, Object.keys(unidades).sort().map(function (s) { return { 'Sigla': s, 'Nombre': s, 'Viceministerio': unidades[s] }; }));
+  Object.keys(uniMae).forEach(function (s) { if (!(s in unidades)) unidades[s] = ''; });   // unidades que solo están en la Hoja de Ruta
+  // Grupo y Órgano de cada unidad: del Maestro; si la unidad no figura allí, el órgano sale del universo de origen
+  escribir(H.CAT_UNIDADES, Object.keys(unidades).sort().map(function (s) {
+    var m = uniMae[s] || {};
+    return { 'Sigla': s, 'Nombre': s, 'Grupo': m.grupo || '', 'Órgano': m.organo || unidades[s] || '' };
+  }));
   var otras = leer(H.CAT_LISTAS).filter(function (l) { return !listas[l['Lista']] || !Object.keys(listas[l['Lista']]).length; });
   var nuevas = [];
   Object.keys(listas).forEach(function (n) {
@@ -1178,6 +1373,13 @@ function importarCargaInicial() {
     var k = u['Modalidad de ejecución'] + '|' + clave(u['Fase']);
     if (mf[k]) u['Fase'] = mf[k]; else if (u['Modalidad de ejecución'] || u['Fase']) fueraCat++;
   });
+  // Una sola fecha de corte para el último reporte; sin CUI válido y sin monto → 0
+  var porCod = {}; universo.forEach(function (u) { porCod[u['COD INTERNO']] = u; });
+  ultimos.forEach(function (u) {
+    u['Corte'] = corteIni; u['ID reporte'] = idReporte(u['COD INTERNO'], corteIni);
+    var f = porCod[u['COD INTERNO']] || {};
+    if (f['Tipo de Código'] !== 'CUI' && u['Monto reportado S/'] === '') u['Monto reportado S/'] = '0';
+  });
   escribir(H.UNIVERSO, universo);
   escribir(H.ULTIMO, ultimos);
   if (cf.length) {
@@ -1188,9 +1390,22 @@ function importarCargaInicial() {
         'Fecha de consulta': 'Carga inicial' };
     }));
   }
+  // Actual, CUI vigentes y KPIs del corte inicial (mismo cálculo que la publicación), para comparar con la Carpeta Departamental
+  var cat0 = leerCatalogos();
+  var alcance0 = universo.filter(function (u) { return u['Vigente'] === 'SI' && enModulo(cat0, u); });
+  var calc0 = calcularActual(corteIni, alcance0, {}, leer(H.FINANCIERA), ultimos);
+  escribirActual(H.ACTUAL, calc0.enc, calc0.filas, corteIni);
+  escribir(H.CUIS, calc0.cuis);
+  escribir(H.KPIS, [
+    { 'Indicador': 'Intervenciones', 'Valor': calc0.kpis.intervenciones, 'Unidad': 'Número', 'Corte': corteIni, 'Calculado el': t },
+    { 'Indicador': 'Costo de inversión', 'Valor': (calc0.kpis.total / 1e6).toFixed(1), 'Unidad': 'Millones de soles', 'Corte': corteIni, 'Calculado el': t },
+    { 'Indicador': 'Proyectos', 'Valor': calc0.kpis.proyectos, 'Unidad': 'Número', 'Corte': corteIni, 'Calculado el': t },
+    { 'Indicador': 'Servicios', 'Valor': calc0.kpis.servicios, 'Unidad': 'Número', 'Corte': corteIni, 'Calculado el': t }
+  ]);
   if (corteIni && !leer(H.CORTES).some(function (c) { return c['Corte'] === corteIni; })) {
     agregar(H.CORTES, [{ 'Corte': corteIni, 'Plazo': corteIni, 'Estado': 'Publicado', 'Abierto por': 'Carga inicial', 'Fecha de apertura': t,
-      'Financiera cargada': cf.length ? 'SI' : 'NO', 'Publicado por': 'Carga inicial', 'Fecha de publicación': t }]);
+      'Financiera cargada': cf.length ? 'SI' : 'NO', 'Publicado por': 'Carga inicial', 'Fecha de publicación': t,
+      'Intervenciones': String(calc0.kpis.intervenciones), 'Monto total S/': String(Math.round(calc0.kpis.total)) }]);
   }
   // Responsable OGAME del maestro → asignaciones de la Hoja de Ruta (por intervención)
   var asign = leer(H.ASIGNACIONES); var nA = 0;
@@ -1206,7 +1421,8 @@ function importarCargaInicial() {
   var maestroFuera = cm.filter(function (m) { var k = campo(m, ['COD INTERNO']); return k && !vistos[k] && clave(campo(m, ['Vigente'])) !== 'NO'; }).length;
   var msg = 'Universo: ' + universo.length + ' (' + universo.filter(function (u) { return u['Vigente'] === 'SI'; }).length + ' vigentes) · Último reporte: ' + ultimos.length +
     ' (corte ' + (corteIni || '—') + ') · Financiera: ' + cf.length + ' CUI · Asignaciones HR: ' + nA +
-    ' · Hoja de Ruta sin dato en el maestro: ' + sinMaestro + ' · Maestro vigente fuera del universo (pendiente de alinear): ' + maestroFuera +
+    ' · Hoja de Ruta distinta entre universo y maestro (se usó el maestro): ' + difHR + ' · Hoja de Ruta sin dato en el maestro: ' + sinMaestro + ' · Maestro vigente fuera del universo (pendiente de alinear): ' + maestroFuera +
+    ' · Actual: ' + calc0.kpis.intervenciones + ' intervenciones, S/ ' + miles(calc0.kpis.total / 1e6, 1) + ' MM (MEF ' + miles(calc0.kpis.totalMef / 1e6, 1) + ' en ' + calc0.kpis.cuis + ' CUI + unidad ' + miles(calc0.kpis.totalUnidad / 1e6, 1) + ')' +
     ' · Reportes con fase fuera del catálogo: ' + fueraCat + (resumen.length ? ' · ' + resumen.slice(0, 5).join('; ') : '');
   anotar('Carga inicial', 'Importar carga inicial', msg);
   return msg;
@@ -1216,6 +1432,17 @@ function normalizarFecha(v) {
   var s = txt(v); var m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
   if (m) { var y = m[3].length === 2 ? '20' + m[3] : m[3]; return ('0' + m[1]).slice(-2) + '/' + ('0' + m[2]).slice(-2) + '/' + y; }
   var d = new Date(s); return isNaN(d) ? s : Utilities.formatDate(d, CONFIG_INT.ZONA, 'dd/MM/yyyy');
+}
+// Área de influencia: NACIONAL o departamentos del catálogo (mayúsculas con tilde), separados por «, »
+function normArea(v) {
+  var partes = txt(v).split(/\s*(?:,|;|\/|\n|\s+Y\s+)\s*/i).map(txt).filter(Boolean);
+  if (partes.some(function (p) { return clave(p) === 'NACIONAL'; })) return 'NACIONAL';
+  var out = [];
+  partes.forEach(function (p) {
+    var d = DEPARTAMENTOS.filter(function (x) { return clave(x) === clave(p); })[0] || p.toUpperCase();
+    if (out.indexOf(d) < 0) out.push(d);
+  });
+  return out.join(', ');
 }
 function normModalidad(v) {
   var k = clave(v);

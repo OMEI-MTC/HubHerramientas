@@ -30,21 +30,25 @@ Mientras `BACKEND_URL` esté vacío en la página, esta funciona en **modo demo*
 
 ## Instalar con datos reales (Google)
 
-1. En la cuenta OGAME, crear un Google Sheet nuevo: **Base de Intervenciones MTC**.
-2. **Extensiones → Apps Script**: pegar `backend/IntervencionesMTC_backend.gs`, guardar y recargar el Sheet. Aparece el menú **Intervenciones**.
-3. **Intervenciones → 1. Preparar base**: crea las pestañas y los catálogos (Modalidad-Fase del Anexo 04, departamentos, tipos).
-4. Pegar como valores, con su fila de encabezados:
-   - `Carga_Universo` ← pestaña **IntervencionesMTC** de la Hoja de Ruta (universo).
-   - `Carga_Actual` ← pestaña **Actual** del Sheet Carpeta_Departamental (último corte; da estado situacional, fase, monto y órgano ejecutor).
-   - `Carga_Maestro` ← pestaña **Maestro_interv** de la Hoja de Ruta (Relevancia sectorial, Incluida en, Responsable OGAME; Cartera = periodicidad SEMANAL).
-   - `Carga_Financiera` ← tabla **Financiera** del consolidador (CUI, Costo de Inversión, PIA, PIM, Devengado Anual).
-   - `Carga_Credito` ← hoja del **crédito suplementario** (COD INTERNO y/o CUI, Monto asignado). Opcional.
-5. **Intervenciones → 2. Importar carga inicial**: muestra un resumen (universo, último corte, CUI, asignaciones y lo pendiente de alinear entre la Hoja de Ruta y el universo). Revisar `Cat_Listas` (tipos de infraestructura y de órgano ejecutor salen de la data) y `Cat_Unidades` (nombre de cada sigla).
-6. Llenar **Accesos**: Usuario · Contraseña · Rol (`Punto focal`, `Especialista`, `Administrador`, `Dirección`) · Unidad reportante (sigla, solo para punto focal) · Nombre · Activo. Para que se conserven las asignaciones de la Hoja de Ruta, el usuario del especialista debe ser igual al de «Responsable OGAME» del maestro (p. ej. `C.VIGO`).
-7. **Implementar → Nueva implementación → Aplicación web** (Ejecutar como: yo · Quién tiene acceso: cualquier usuario). Copiar la URL `/exec` en `BACKEND_URL` de `beta/registro-intervenciones.html`. Cambios posteriores del script: **Gestionar implementaciones → lápiz → Nueva versión** (no «Nueva implementación»).
-8. En la página, como administrador: asignar especialistas (pestaña Asignaciones) y abrir un corte de prueba.
+**Base piloto ya creada (02-dic-2026).** El Sheet «Base de Intervenciones MTC (piloto)», en la carpeta del Hub de la cuenta OGAME, ya tiene todas las pestañas con la carga inicial importada y normalizada con este mismo backend: Universo (942 · 897 vigentes), Último reporte (883, corte 12/11/2026), Financiera (510 CUI), Asignaciones de la Hoja de Ruta (138), catálogos, Actual, CUI vigentes y KPIs. El Actual calculado cuadra con la Carpeta Departamental: 883 intervenciones, S/ 414,893.9 MM (MEF 214,570.8 en 510 CUI + reportado 200,323.1). Las pestañas `Carga_*` guardan los datos de origen tal como vinieron (incluidas las columnas que aún no se usan, como Fotos y Comisión de Infraestructura).
 
-**Seguridad.** No publicar el Sheet completo en la web: la pestaña Accesos tiene las contraseñas, que se verifican solo en el Apps Script. Si se quiere comparar el resultado con el panel del Hub, publicar **solo la pestaña Actual** (Archivo → Compartir → Publicar en la web → elegir «Actual»).
+Reglas aplicadas en la carga: Hoja de Ruta y Cartera Priorizada desde el Maestro_interv (fuente oficial); Tipo de Código coherente con el código (sin códigos válidos → PENDIENTE); Política / Normativa y Supervisión sin código, infraestructura, órgano ni crédito; departamentos en mayúsculas con tilde o NACIONAL; infraestructura y órgano ejecutor en mayúsculas; nombres en mayúsculas sin espacios dobles; fases con la escritura del Anexo 04; una sola fecha de corte; sin CUI y sin monto → 0; Financiamiento sin dato → NO.
+
+Pasos que faltan (en la cuenta OGAME):
+
+1. Abrir el Sheet → **Extensiones → Apps Script**, pegar `backend/IntervencionesMTC_backend.gs` completo, guardar y recargar el Sheet. **No** ejecutar «Importar carga inicial» (ya está hecha; si se ejecuta, se vuelve a calcular desde las pestañas `Carga_*`).
+2. **Accesos**: el módulo ya no usa una pestaña Accesos propia (si la base piloto la tiene, se puede borrar). Lee los usuarios y permisos del Sheet **«Accesos del Hub OGAME (piloto)»** (pestañas Usuarios y Permisos, comunes a todo el Hub). En el Apps Script: **Configuración del proyecto → Propiedades del script → `ACCESOS_ID`** = el ID de ese Sheet (la parte de la dirección entre `/d/` y `/edit`). En Usuarios se escribe la contraseña y Activo = SI; sin contraseña no se ingresa. Lo que cada usuario puede hacer en este módulo sale de la columna «Intervenciones MTC» de Permisos (Ver, Registrar, Solicitar, Validar N1, Asignar, Abrir corte, Publicar, Administrar) y lo que ve, de «Ve datos de» (Todas, Propia —unidad u órgano—, Asignadas, o siglas).
+3. **Implementar → Nueva implementación → Aplicación web** (Ejecutar como: yo · Quién tiene acceso: cualquier usuario). Copiar la URL `/exec` en `BACKEND_URL` de `beta/registro-intervenciones.html`. Con `?demo` al final de la dirección la página sigue funcionando en modo demo.
+4. Revisar `Cat_Unidades` (nombre completo de cada sigla) y asignar especialistas a la Carpeta Departamental en la pestaña Asignaciones de la página.
+
+Para rehacer la base desde cero (otra carga): pegar las fuentes en `Carga_*` y ejecutar **Intervenciones → 2. Importar carga inicial**:
+   - `Carga_Universo` ← pestaña **IntervencionesMTC** de la Hoja de Ruta.
+   - `Carga_Actual` ← pestaña **Actual** de la Carpeta Departamental (desde la fila de encabezados).
+   - `Carga_Maestro` ← pestaña **Maestro_interv** de la Hoja de Ruta.
+   - `Carga_Financiera` ← tabla **Financiera** del consolidador.
+   - `Carga_Credito` ← **LISTADO CREDITO SUPLEMENTARIO** (COD INTERNO, CUI, Monto asignado).
+
+**Seguridad.** No publicar el Sheet completo en la web ni compartirlo como editor fuera del equipo: la pestaña Accesos tiene las contraseñas, que se verifican solo en el Apps Script. Si se quiere comparar el resultado con el panel del Hub, publicar **solo la pestaña Actual** (Archivo → Compartir → Publicar en la web → elegir «Actual»).
 
 ## Pruebas
 

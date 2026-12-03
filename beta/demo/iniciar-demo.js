@@ -7,11 +7,28 @@
 (function (global) {
   'use strict';
   const CLAVE_DEMO = 'demo';
+  // Accesos del Hub (pestañas Usuarios y Permisos), igual estructura que el Sheet de accesos real
   const USUARIOS_DEMO = [
-    ['admin', 'Administrador', '', 'Administrador de la plataforma (demo)'],
-    ['direccion', 'Dirección', '', 'Dirección OMEI (demo)'],
-    ['esp.omei', 'Especialista', '', 'Especialista OMEI (demo)'],
-    ['esp.ogame', 'Especialista', '', 'Especialista OGAME (demo)']
+    ['admin', 'OMEI', 'Administrador', 'Administrador de la plataforma (demo)'],
+    ['direccion', 'OMEI', 'Director', 'Dirección OMEI (demo)'],
+    ['esp.omei', 'OMEI', 'Especialista 1', 'Especialista OMEI (demo)'],
+    ['esp.omei2', 'OMEI', 'Especialista 1', 'Especialista OMEI 2 (demo)'],
+    ['esp.vmt', 'VMT', 'Especialista 1', 'Validador VMT (demo)']
+  ];
+  const PERMISOS_DEMO = [
+    ['Unidad / Órgano', 'Rol', 'Ve datos de', 'Ve intervenciones sin asignación', 'Intervenciones MTC', 'Hoja de Ruta', 'Cartera Priorizada'],
+    ['DESPACHO', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
+    ['DESPACHO', 'Usuario', 'Todas', '', 'Ver', 'Ver', 'Ver'],
+    ['VMT', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
+    ['VMT', 'Usuario', 'Propia', '', 'Ver', 'Ver', 'Ver'],
+    ['VMC', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
+    ['VMC', 'Usuario', 'Propia', '', 'Ver', 'Ver', 'Ver'],
+    ['SG', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
+    ['OGAME', 'Usuario', 'Todas', '', 'Ver', 'Ver', 'Ver'],
+    ['OMEI', 'Director', 'Todas', '', 'Abrir corte, Asignar, Validar N1', 'Ver', 'Ver'],
+    ['OMEI', 'Administrador', 'Todas', '', 'Abrir corte, Asignar, Publicar, Administrar, Validar N1', 'Asignar, Publicar, Administrar', 'Asignar, Publicar, Administrar'],
+    ['OMEI', 'Especialista 1', 'Asignadas', 'SI', 'Validar N1', 'Ver', 'Validar N2'],
+    ['OAI', 'Especialista 1', 'Asignadas', 'SI', 'Ver', 'Ver', 'Ver']
   ];
 
   const B = () => global.BACKEND_DEMO;
@@ -29,9 +46,11 @@
     B().prepararBase();
     const msg = B().importarCargaInicial();
     const unidades = B().leer(B().H.CAT_UNIDADES).map(u => u['Sigla']);
-    const accesos = USUARIOS_DEMO.map(([u, r, un, n]) => ({ 'Usuario': u, 'Contraseña': CLAVE_DEMO, 'Rol': r, 'Unidad reportante': un, 'Nombre': n, 'Activo': 'SI' }))
-      .concat(unidades.map(s => ({ 'Usuario': 'pf.' + s.toLowerCase(), 'Contraseña': CLAVE_DEMO, 'Rol': 'Punto focal', 'Unidad reportante': s, 'Nombre': 'Punto focal ' + s + ' (demo)', 'Activo': 'SI' })));
-    B().escribir(B().H.ACCESOS, accesos);
+    const usuarios = [['Usuario', 'Contraseña', 'Nombre', 'Unidad / Órgano', 'Rol', 'Activo']]
+      .concat(USUARIOS_DEMO.map(([u, un, r, n]) => [u, CLAVE_DEMO, n, un, r, 'SI']))
+      .concat(unidades.map(s => ['pf.' + s.toLowerCase(), CLAVE_DEMO, 'Punto focal ' + s + ' (demo)', s, 'Especialista 1', 'SI']));
+    escribirMatriz('Usuarios', usuarios);
+    escribirMatriz('Permisos', PERMISOS_DEMO.concat(unidades.map(s => [s, 'Especialista 1', 'Propia', '', 'Registrar, Solicitar', 'Registrar', 'Registrar'])));
     const t = B().ahora();
     const asign = B().leer(B().H.ASIGNACIONES).concat(
       ['PVN', 'DGPPT', 'PVD'].filter(s => unidades.includes(s)).map(s => ({ 'Ámbito': 'Carpeta Departamental', 'Clave': s, 'Especialista': 'esp.omei', 'Desde': t, 'Hasta': '', 'Asignado por': 'Demo' })));
@@ -43,7 +62,7 @@
 
   function asegurarBase() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (!ss.getSheetByName('Universo') || !ss.getSheetByName('Accesos')) return construirBase();
+    if (!ss.getSheetByName('Universo') || !ss.getSheetByName('Usuarios') || !ss.getSheetByName('Reporte abierto')) return construirBase();   // demo de una versión anterior → se rehace
     return null;
   }
 
@@ -52,7 +71,8 @@
     global.BACKEND_DEMO = new Function(src + '\n;return { procesar, prepararBase, importarCargaInicial, leer, escribir, agregar, ahora, H };')();
   };
   global.DEMO = {
-    usuarios: () => B().leer(B().H.ACCESOS).map(a => ({ usuario: a['Usuario'], rol: a['Rol'], unidad: a['Unidad reportante'] })),
+    usuarios: () => { const h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Usuarios'); const v = h ? h.getDataRange().getValues() : [];
+      return v.slice(1).filter(r => r[0]).map(r => ({ usuario: r[0], rol: r[3] + ' · ' + r[4], unidad: r[3] })); },
     reiniciar: construirBase,
     asegurar: asegurarBase,
     // Simula la red: copia profunda de ida y vuelta, como JSON por HTTP
