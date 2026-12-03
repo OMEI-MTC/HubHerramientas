@@ -16,6 +16,7 @@
     h.getLastColumn = () => ancho();
     h.clearContents = () => { h._d = []; };
     h.setFrozenRows = () => h;
+    h.hideSheet = () => h; h.showSheet = () => h;
     h.getDataRange = () => rango(h, 1, 1, Math.max(h.getLastRow(), 1), Math.max(ancho(), 1));
     h.getRange = (r, c, nr, nc) => rango(h, r, c, nr || 1, nc || 1);
     return h;
@@ -42,6 +43,7 @@
       getSheetByName: n => hojas.find(h => h._nombre === n) || null,
       getSheets: () => hojas.slice(),
       insertSheet: n => { if (ss.getSheetByName(n)) throw new Error('Ya existe la hoja ' + n); const h = crearHoja(n); hojas.push(h); return h; },
+      deleteSheet: h => { const i = hojas.indexOf(h); if (i >= 0) hojas.splice(i, 1); },
       _exportar: () => hojas.map(h => [h._nombre, h._d]),
     };
     (estado || []).forEach(([n, d]) => hojas.push(crearHoja(n, d)));

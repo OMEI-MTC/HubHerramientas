@@ -57,6 +57,9 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f7faff}tr.sel td{backgroun
 .c-Borrador{background:#FFF6D9;color:#8a6100;border:1px solid #F0DC9A}
 .c-Enviado{background:#E8F1FC;color:#0055A5;border:1px solid #C3D8F2}
 .c-Devuelto{background:#FDEDE9;color:#B3261E;border:1px solid #F4C9BE}
+.ver-como{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 24px;background:#F4F1FB;border-bottom:1px solid #DDD5F3;font-size:12.5px;color:#4B3B8F}
+.ver-como button,.ver-como select{border:1px solid #CFC5EE;background:#fff;color:#4B3B8F;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:inherit}
+.ver-como button.on{background:#5B2DA8;color:#fff;border-color:#5B2DA8}
 .c-En-validación{background:#EEF0FB;color:#3F4A9C;border:1px dashed #C5CBEF}
 .c-Validado{background:#E5F6EF;color:#0F6E56;border:1px solid #B9E3D1}
 .c-Nueva{background:#F1E9FF;color:#5B2DA8}
@@ -132,6 +135,7 @@ a.num.cero{color:var(--t3);border-bottom-color:transparent;font-weight:500}
 </div>
 <div class="aviso-beta"><b>Módulo en prueba.</b> Funciona en paralelo y no reemplaza todavía al proceso vigente por Excel ni a la base publicada del Hub.</div>
 <div class="aviso-demo" id="aviso-demo" style="display:none"></div>
+<div class="ver-como" id="ver-como" style="display:none"></div>
 <div class="main" id="app"></div>
 
 <script>
@@ -453,11 +457,32 @@ function verLogin() {
   $('#lg-b').onclick = ir; $('#lg-c').onkeydown = e => { if (e.key === 'Enter') ir(); };
   $('#lg-u').focus();
 }
-async function salir() { try { await api('salir'); } catch (e) {} sessionStorage.removeItem('intmtc_token'); verLogin(); }
+async function salir() { try { await api('salir'); } catch (e) {} sessionStorage.removeItem('intmtc_token'); $('#ver-como').style.display = 'none'; verLogin(); }
 
 // ── RENDER PRINCIPAL ─────────────────────────────────────────────────────────
+// «Ver como»: el administrador cambia de perspectiva sin contraseñas (el servidor lo permite solo al administrador)
+function barraVerComo() {
+  const el = $('#ver-como'); const u = S.usuario;
+  if (!S.perfiles) { el.style.display = 'none'; return; }
+  const vistos = new Set(); const perfiles = [];
+  S.perfiles.forEach(p => { const k = p.unidad + ' · ' + p.rol; if (!vistos.has(k)) { vistos.add(k); perfiles.push(p); } });
+  const otros = perfiles.filter(p => !p.reporta), unid = perfiles.filter(p => p.reporta);
+  const actual = p => p.usuario === u.usuario;
+  el.innerHTML = `<b>Ver como:</b>` + otros.map(p => `<button class="${actual(p) ? 'on' : ''}" title="${esc(p.usuario + (p.activo ? '' : ' (inactivo)'))}" onclick="verComo('${esc(p.usuario)}')">${esc(p.unidad + ' · ' + p.rol)}</button>`).join('') +
+    `<select onchange="if(this.value)verComo(this.value)"><option value="">Unidad reportante…</option>${unid.map(p => `<option value="${esc(p.usuario)}" ${actual(p) ? 'selected' : ''}>${esc(p.unidad + ' · ' + p.rol)}</option>`).join('')}</select>` +
+    (u.verComoDe ? `<span style="margin-left:auto">Estás viendo como <b>${esc(u.usuario)}</b> · lo que hagas queda registrado con ese usuario</span><button onclick="verComo(null)">← Volver a ${esc(u.verComoDe)}</button>` : '');
+  el.style.display = 'flex';
+}
+async function verComo(usuario) {
+  await conCarga(async () => {
+    const r = await api('verComo', usuario ? { usuario } : { volver: true });
+    if (!r.ok) return toast(r.mensaje, true);
+    sessionStorage.setItem('intmtc_token', r.token); VISTA = { tab: null, unidad: null, filtroEstado: '', busca: '', sel: null, marcados: new Set(), subtab: 'carpeta' };
+    await recargar();
+  });
+}
 function render() {
-  const u = S.usuario;
+  const u = S.usuario; barraVerComo();
   $('#tb-user').style.display = ''; $('#tb-salir').style.display = '';
   $('#tb-user').textContent = (u.unidad ? u.unidad + ' · ' : '') + u.usuario + ' (' + (u.rolHub || u.rol).toLowerCase() + ')';
   const c = S.corte;
@@ -792,6 +817,11 @@ function barraUnidad(fn) {
   return sel('fOrg', 'Órgano', 'organo', o => o === '-' ? 'Sin órgano (adscritos)' : o) + sel('fGrupo', 'Grupo', 'grupo');
 }
 // Alertas del corte: solo las recibe el administrador (el backend no las envía a nadie más)
+async function reiniciarPrueba() {
+  const t = prompt('Se borrará todo lo registrado en las pruebas (reportes, solicitudes, cortes, asignaciones nuevas, cambios del universo) y la base volverá al punto de restauración. Escribe REINICIAR para confirmar:');
+  if (t === null) return;
+  await conCarga(async () => { const r = await api('restaurarPrueba', { confirmar: t.trim() }); toast(r.mensaje, !r.ok); if (r.ok) await recargar(); });
+}
 function panelAlertas() {
   const a = S.alertas; if (!a) return '';
   const raros = a.saltados.filter(x => !x.previsto), prev = a.saltados.filter(x => x.previsto);
@@ -1027,7 +1057,7 @@ function cuisVigentes() {
 }
 function vistaCorte() {
   const v = $('#vista'); const c = S.corte;
-  let h = '';
+  let h = (S.puntoRestauracion && !S.usuario.verComoDe && !MODO_DEMO) ? `<div class="toolbar" style="justify-content:flex-end;margin:0 0 6px"><span class="meta">Pruebas:</span><button class="btn s r" onclick="reiniciarPrueba()">↺ Reiniciar datos de prueba</button></div>` : '';
   if (!c) {
     h += `<div class="card" style="max-width:640px"><h1>Abrir un nuevo corte</h1><p class="sub">Fija la fecha de corte y el plazo de entrega. Luego envía a las unidades el correo de solicitud con el enlace de esta página.</p>
       <div class="fg" style="margin-top:12px"><div class="f"><label>Fecha de corte *</label><input class="inp" id="nc-c" type="date"></div><div class="f"><label>Plazo de entrega *</label><input class="inp" id="nc-p" type="date"></div></div>

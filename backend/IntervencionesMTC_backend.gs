@@ -223,11 +223,12 @@ function procesar(d) {
       datos: accDatos, guardarReportes: accGuardarReportes, registrarAlta: accRegistrarAlta,
       solicitar: accSolicitar, revisarReportes: accRevisarReportes, resolverSolicitud: accResolverSolicitud,
       abrirCorte: accAbrirCorte, cargarFinanciera: accCargarFinanciera, publicarCorte: accPublicarCorte,
-      guardarAsignaciones: accGuardarAsignaciones, editarUniverso: accEditarUniverso, salir: accSalir
+      guardarAsignaciones: accGuardarAsignaciones, editarUniverso: accEditarUniverso, salir: accSalir,
+      verComo: accVerComo, restaurarPrueba: accRestaurarPrueba
     };
     var fn = acciones[d.accion];
     if (!fn) return { ok: false, mensaje: 'Acción no reconocida: ' + d.accion };
-    if (d.accion === 'datos' || d.accion === 'salir') return fn(u, d);
+    if (d.accion === 'datos' || d.accion === 'salir' || d.accion === 'verComo') return fn(u, d);
     var lock = LockService.getScriptLock();
     lock.waitLock(30000);
     try { return fn(u, d); } finally { lock.releaseLock(); }
@@ -503,9 +504,14 @@ function login(usuario, claveTxt) {
   }
   cache.remove(kInt);
   if (!acc.funciones.length) return { ok: false, mensaje: 'Tu perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene acceso a ' + MODULO + '. Comunícate con el administrador de la plataforma.' };
-  var u = { usuario: acc.usuario, nombre: acc.nombre, unidad: acc.unidad, rolHub: acc.rolHub, rol: perfilDe(acc.funciones),
+  return abrirSesion(sesionDe(acc));
+}
+function sesionDe(acc) {
+  return { usuario: acc.usuario, nombre: acc.nombre, unidad: acc.unidad, rolHub: acc.rolHub, rol: perfilDe(acc.funciones),
     funciones: acc.funciones, alcance: acc.alcance, veSinAsignar: acc.veSinAsignar };
-  var token = Utilities.getUuid();
+}
+function abrirSesion(u) {
+  var cache = CacheService.getScriptCache(); var token = Utilities.getUuid();
   cache.put('tok_' + token, JSON.stringify(u), CONFIG_INT.HORAS_SESION * 3600);
   return { ok: true, token: token, usuario: u };
 }
@@ -515,6 +521,59 @@ function sesion(token) {
   var s = cache.get('tok_' + token); if (!s) return null;
   cache.put('tok_' + token, s, CONFIG_INT.HORAS_SESION * 3600);
   return JSON.parse(s);
+}
+// «Ver como»: el administrador entra con la perspectiva de otro perfil para probar el módulo.
+// Lo que haga se registra con el usuario elegido y la marca «por <administrador>».
+function accVerComo(u, d) {
+  var admin = u.verComoDe || u.usuario;
+  var real = leerAccesos().filter(function (a) { return clave(a.usuario) === clave(admin); })[0];
+  if (!real || real.funciones.indexOf('Administrar') < 0) return { ok: false, mensaje: 'Solo el administrador puede ver como otro usuario' };
+  if (d.volver) { var r0 = abrirSesion(sesionDe(real)); CacheService.getScriptCache().remove('tok_' + d.token); return r0; }
+  var acc = leerAccesos().filter(function (a) { return clave(a.usuario) === clave(d.usuario); })[0];
+  if (!acc) return { ok: false, mensaje: 'Usuario no encontrado' };
+  if (!acc.funciones.length) return { ok: false, mensaje: 'Ese perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene funciones en ' + MODULO };
+  var s2 = sesionDe(acc); s2.verComoDe = admin;
+  var r = abrirSesion(s2); CacheService.getScriptCache().remove('tok_' + d.token); return r;
+}
+function perfilesParaVerComo() {
+  var rep = {}; leer(H.UNIVERSO).forEach(function (r) { rep[txt(r['Unidad reportante'])] = true; });
+  return leerAccesos().filter(function (a) { return a.funciones.length; })
+    .map(function (a) { return { usuario: a.usuario, nombre: a.nombre, unidad: a.unidad, rol: a.rolHub, activo: a.activo, reporta: !!rep[a.unidad] }; });
+}
+
+// ── PUNTO DE RESTAURACIÓN (pruebas) ────────────────────────────────────────
+// Guarda una copia de las pestañas de trabajo; restaurar las devuelve a ese estado y borra
+// las pestañas creadas después (respaldos de cortes publicados en la prueba).
+var PREFIJO_RESP = 'Respaldo · ';
+function hojasDeTrabajo() { return [H.UNIVERSO, H.ULTIMO, H.REPORTES, H.HIST, H.SOLICITUDES, H.CORTES, H.FINANCIERA, H.ASIGNACIONES, H.ACTUAL, H.CUIS, H.KPIS, H.BITACORA]; }
+function copiarHoja(ss, de, a) {
+  var o = ss.getSheetByName(de); if (!o) return;
+  var d = ss.getSheetByName(a) || ss.insertSheet(a); d.clearContents();
+  var v = o.getDataRange().getValues();
+  if (v.length && v[0].length) { var r = d.getRange(1, 1, v.length, v[0].length); r.setNumberFormat('@'); r.setValues(v); }
+  return d;
+}
+function guardarPuntoRestauracion() {
+  var ss = libro();
+  hojasDeTrabajo().forEach(function (n) { var h = copiarHoja(ss, n, PREFIJO_RESP + n); if (h) h.hideSheet(); });
+  var lista = ss.getSheets().map(function (h) { return [h.getName()]; });
+  var hl = ss.getSheetByName(PREFIJO_RESP + 'hojas') || ss.insertSheet(PREFIJO_RESP + 'hojas'); hl.clearContents();
+  hl.getRange(1, 1, lista.length, 1).setValues(lista); hl.hideSheet();
+  return 'Punto de restauración guardado (' + hojasDeTrabajo().length + ' pestañas).';
+}
+function restaurarPuntoRestauracion() {
+  var ss = libro(); var hl = ss.getSheetByName(PREFIJO_RESP + 'hojas');
+  if (!hl) return 'No hay punto de restauración guardado.';
+  hojasDeTrabajo().forEach(function (n) { if (ss.getSheetByName(PREFIJO_RESP + n)) copiarHoja(ss, PREFIJO_RESP + n, n); });
+  var antes = {}; hl.getDataRange().getValues().forEach(function (r) { antes[txt(r[0])] = true; });
+  ss.getSheets().forEach(function (h) { var n = h.getName(); if (!antes[n] && n.indexOf(PREFIJO_RESP) !== 0) ss.deleteSheet(h); });
+  return 'Datos de prueba reiniciados: la base volvió al punto de restauración.';
+}
+function accRestaurarPrueba(u, d) {
+  if (!puede(u, 'Administrar') || u.verComoDe) return { ok: false, mensaje: 'Solo el administrador (con su propio usuario) puede reiniciar los datos' };
+  if (txt(d.confirmar) !== 'REINICIAR') return { ok: false, mensaje: 'Escribe REINICIAR para confirmar' };
+  var m = restaurarPuntoRestauracion(); anotar(u.usuario, 'Reinicio de datos de prueba', m);
+  return { ok: /reiniciados/.test(m), mensaje: m };
 }
 function accSalir(u, d) { CacheService.getScriptCache().remove('tok_' + d.token); return { ok: true }; }
 function esGestor(u) { return ['Abrir corte', 'Publicar', 'Administrar', 'Asignar'].some(function (f) { return puede(u, f); }); }
@@ -616,6 +675,11 @@ function accDatos(u) {
       r['Puedo validar'] = (esAdm || puede(u, 'Validar ' + sit.pendiente)) ? 'SI' : 'NO';
     });
     if (esAdm) res.alertas = alertasCorte(abierto, cat, universo, res.reportes, niveles, cob);   // solo el administrador
+  }
+  // Herramientas de prueba del administrador: «Ver como» y punto de restauración
+  if (puede(u, 'Administrar') || u.verComoDe) {
+    res.perfiles = perfilesParaVerComo();
+    res.puntoRestauracion = !!libro().getSheetByName(PREFIJO_RESP + 'hojas');
   }
   if (puedeRevisar(u)) {
     res.especialistas = asignables().map(function (a) { return { usuario: a.usuario, nombre: a.nombre, unidad: a.unidad }; });
@@ -1180,9 +1244,18 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Intervenciones')
     .addItem('1. Preparar base (crear pestañas y catálogos)', 'prepararBase')
     .addItem('2. Importar carga inicial (pestañas Carga_*)', 'importarCargaInicial')
+    .addSeparator()
+    .addItem('Guardar punto de restauración (antes de probar)', 'menuGuardarPunto')
+    .addItem('Reiniciar datos de prueba (volver al punto guardado)', 'menuRestaurarPunto')
     .addToUi();
 }
 
+function menuGuardarPunto() { SpreadsheetApp.getUi().alert(guardarPuntoRestauracion()); }
+function menuRestaurarPunto() {
+  var ui = SpreadsheetApp.getUi();
+  if (ui.alert('Se borrará todo lo registrado después del punto guardado. ¿Continuar?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  ui.alert(restaurarPuntoRestauracion());
+}
 function prepararBase() {
   var ss = libro();
   Object.keys(ENC).forEach(function (n) {

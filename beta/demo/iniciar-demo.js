@@ -68,7 +68,7 @@
 
   // Ejecuta el código del backend en un ámbito propio (sus nombres no chocan con los de la página)
   global.cargarBackendDemo = src => {
-    global.BACKEND_DEMO = new Function(src + '\n;return { procesar, prepararBase, importarCargaInicial, leer, escribir, agregar, ahora, H };')();
+    global.BACKEND_DEMO = new Function(src + '\n;return { procesar, prepararBase, importarCargaInicial, guardarPuntoRestauracion, restaurarPuntoRestauracion, leer, escribir, agregar, ahora, H };')();
   };
   global.DEMO = {
     usuarios: () => { const h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Usuarios'); const v = h ? h.getDataRange().getValues() : [];
