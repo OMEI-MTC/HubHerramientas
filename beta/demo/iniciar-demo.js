@@ -73,7 +73,7 @@
   global.DEMO = {
     usuarios: () => { const h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Usuarios'); const v = h ? h.getDataRange().getValues() : [];
       return v.slice(1).filter(r => r[0]).map(r => ({ usuario: r[0], rol: r[3] + ' · ' + r[4], unidad: r[3] })); },
-    reiniciar: construirBase,
+    reiniciar: () => { try { CacheService.getScriptCache().removeAll(['accesos_v1', 'catalogos_v1']); } catch (e) {} return construirBase(); },
     asegurar: asegurarBase,
     // Simula la red: copia profunda de ida y vuelta, como JSON por HTTP
     api: payload => {

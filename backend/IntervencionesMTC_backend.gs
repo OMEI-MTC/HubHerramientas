@@ -107,10 +107,34 @@ function leerTablaDe(ss, nombre) {
 function listaComas(v) { return txt(v).split(/\s*,\s*/).map(txt).filter(Boolean); }
 function unidadDe(r) { return r['Unidad / Órgano'] || r['Unidad'] || r['Unidad reportante'] || ''; }
 // Lee Usuarios y Permisos y arma el perfil de cada usuario activo para este módulo
-function leerAccesos() {
+// Rendimiento: abrir el Sheet de Accesos es lento. Se lee una vez por llamada (MEMO) y se guarda
+// en caché 5 minutos SIN contraseñas; el login siempre lee el Sheet (y refresca la caché).
+var MEMO = {};
+var CACHE_ACCESOS = 'accesos_v1', CACHE_CAT = 'catalogos_v1', MIN_CACHE = 300;
+function leerAccesos(conClaves) {
+  if (!conClaves && MEMO.accesos) return MEMO.accesos;
+  if (!conClaves) {
+    var c = cacheLeer(CACHE_ACCESOS);
+    if (c) { MEMO.accesos = c.usuarios; MEMO.niveles = c.niveles; return MEMO.accesos; }
+  }
+  var leido = leerAccesosHoja(), lista = leido.usuarios;
+  MEMO.accesos = lista.map(function (a) { var o = {}; for (var k in a) if (k !== 'clave') o[k] = a[k]; o.conClave = !!txt(a.clave); return o; });
+  MEMO.niveles = leido.niveles;
+  cacheGuardar(CACHE_ACCESOS, { usuarios: MEMO.accesos, niveles: MEMO.niveles });
+  return conClaves ? lista : MEMO.accesos;
+}
+function cacheLeer(k) { try { var v = CacheService.getScriptCache().get(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function cacheGuardar(k, v) { try { var t = JSON.stringify(v); if (t.length < 95000) CacheService.getScriptCache().put(k, t, MIN_CACHE); } catch (e) {} }
+function limpiarCaches() { try { CacheService.getScriptCache().removeAll([CACHE_ACCESOS, CACHE_CAT]); } catch (e) {} MEMO = { tiempos: MEMO.tiempos || {} }; }
+function leerAccesosHoja() {
   var ss = libroAccesos();
   var permisos = leerTablaDe(ss, 'Permisos');
-  return leerTablaDe(ss, 'Usuarios').map(function (a) {
+  var set = {};
+  permisos.forEach(function (p) {
+    listaComas(p[MODULO]).forEach(function (f) { var m = f.match(/^Validar N(\d+)$/); if (m) set[Number(m[1])] = true; });
+  });
+  var niveles = Object.keys(set).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return 'N' + k; });
+  return { niveles: niveles.length ? niveles : ['N1'], usuarios: leerTablaDe(ss, 'Usuarios').map(function (a) {
     var p = permisos.filter(function (x) { return clave(unidadDe(x)) === clave(unidadDe(a)) && clave(x['Rol']) === clave(a['Rol']); })[0] || {};
     var fun = listaComas(p[MODULO]).filter(function (f) { return FUNCIONES.indexOf(f) >= 0 || /^Validar N\d+$/.test(f); });
     return {
@@ -118,7 +142,7 @@ function leerAccesos() {
       unidad: unidadDe(a), rolHub: a['Rol'], funciones: fun, alcance: listaComas(p['Ve datos de']),
       veSinAsignar: esSi(p['Ve intervenciones sin asignación'])
     };
-  });
+  }) };
 }
 function perfilDe(fun) {
   if (fun.indexOf('Administrar') >= 0) return ROLES.ADMIN;
@@ -136,17 +160,13 @@ function esValidador(u) { return (u.funciones || []).some(function (f) { return 
 // Si para una intervención un nivel no tiene validador, se salta; el último nivel nunca se salta.
 // El administrador (Administrar) puede validar o devolver en cualquier nivel.
 function nivelesValidacion() {
-  var set = {};
-  leerTablaDe(libroAccesos(), 'Permisos').forEach(function (p) {
-    listaComas(p[MODULO]).forEach(function (f) { var m = f.match(/^Validar N(\d+)$/); if (m) set[Number(m[1])] = true; });
-  });
-  var n = Object.keys(set).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return 'N' + k; });
-  return n.length ? n : ['N1'];
+  if (!MEMO.niveles) leerAccesos();
+  return MEMO.niveles.slice();
 }
 function coberturaValidacion(niveles, cat, asign) {
   var cob = {}; niveles.forEach(function (n) { cob[n] = {}; });
   leerAccesos().forEach(function (a) {
-    if (!a.activo || !txt(a.clave)) return;
+    if (!a.activo || !a.conClave) return;
     niveles.forEach(function (n) {
       if (a.funciones.indexOf('Validar ' + n) < 0) return;
       unidadesVisibles({ usuario: a.usuario, unidad: a.unidad, alcance: a.alcance, veSinAsignar: a.veSinAsignar }, cat, asign)
@@ -187,6 +207,7 @@ var CAMPOS_IDENTIDAD = ['Tipo', 'Nombre de la intervención', 'Área de influenc
 // más el traspaso a otra unidad reportante (intervenciones que cambian de unidad según la fase).
 var CAMPOS_CORRECCION = CAMPOS_IDENTIDAD.filter(function (k) { return k !== 'Nombre de la intervención'; }).concat(['Unidad reportante']);
 // Catálogo fijo del Tipo de Órgano ejecutor (nivel de gobierno del ejecutor; verificable en el Banco de Inversiones para los CUI)
+var FINANCIAMIENTO = ['SI', 'NO', 'NO REQUIERE'];   // financiamiento del año
 var ORGANOS_EJECUTORES = ['NACIONAL', 'REGIONAL', 'PROVINCIAL', 'DISTRITAL'];
 var CAMPOS_REPORTE = ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase',
   'Financiamiento (SI/NO)', 'Estado situacional'];
@@ -214,6 +235,17 @@ function responder(obj) {
 
 // Punto único de entrada (también lo usa el modo demo)
 function procesar(d) {
+  var t0 = Date.now(); MEMO = { tiempos: {} };
+  var r = procesarAccion(d);
+  // 2) La acción devuelve los datos ya actualizados: el navegador no hace un segundo viaje al servidor
+  try {
+    if (r && r.ok && d && d.conDatos && r.token !== undefined) r.datos = accDatos(r.usuario, { token: r.token });
+    else if (r && r.ok && d && d.conDatos && d.accion !== 'datos' && d.accion !== 'salir' && !d.soloVerificar) { var u2 = sesion(d.token); if (u2) r.datos = accDatos(u2, d); }
+  } catch (e) { console.error(e && e.stack || e); }
+  if (r && typeof r === 'object') r._ms = { total: Date.now() - t0, lecturas: (MEMO.tiempos || {}).lecturas || 0 };
+  return r;
+}
+function procesarAccion(d) {
   try {
     if (!d || !d.accion) return { ok: false, mensaje: 'Falta la acción' };
     if (d.accion === 'login') return login(d.usuario, d.clave);
@@ -305,7 +337,17 @@ function jsonSeguro(s, def) { try { return s ? JSON.parse(s) : def; } catch (e) 
 
 // Tabla con encabezado en la fila 1. Devuelve objetos {encabezado: valor}.
 function leer(nombre) {
+  MEMO.hojas = MEMO.hojas || {};
+  if (!MEMO.hojas[nombre]) MEMO.hojas[nombre] = leerSinMemo(nombre);
+  return MEMO.hojas[nombre].map(function (o) { var c = {}; for (var k in o) c[k] = o[k]; return c; });   // copia: quien la modifique no altera la memoria
+}
+function olvidar(nombre) {
+  if (MEMO.hojas) delete MEMO.hojas[nombre];
+  if (/^Cat_/.test(nombre)) { MEMO.cat = null; try { CacheService.getScriptCache().remove(CACHE_CAT); } catch (e) {} }
+}
+function leerSinMemo(nombre) {
   var h = hoja(nombre); var v = h.getDataRange().getValues();
+  if (MEMO.tiempos) MEMO.tiempos.lecturas = (MEMO.tiempos.lecturas || 0) + 1;
   if (!v.length) return [];
   var enc = v[0].map(txt);
   var filas = [];
@@ -322,6 +364,7 @@ function aMatriz(nombre, filas) {
 }
 // Reescribe la tabla completa (solo pestañas chicas)
 function escribir(nombre, filas) {
+  olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
   h.clearContents();
   h.getRange(1, 1, 1, enc.length).setValues([enc]);
@@ -333,6 +376,7 @@ function escribir(nombre, filas) {
 }
 function agregar(nombre, filas) {
   if (!filas.length) return;
+  olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
   if (h.getLastRow() === 0) h.getRange(1, 1, 1, enc.length).setValues([enc]);
   var r = h.getRange(h.getLastRow() + 1, 1, filas.length, enc.length);
@@ -346,6 +390,11 @@ function anotar(usuario, accion, detalle) {
 
 // ── CATÁLOGOS Y REGLAS ─────────────────────────────────────────────────────
 function leerCatalogos() {
+  if (MEMO.cat) return MEMO.cat;
+  var c = cacheLeer(CACHE_CAT); if (c) { MEMO.cat = c; return c; }
+  MEMO.cat = leerCatalogosHoja(); cacheGuardar(CACHE_CAT, MEMO.cat); return MEMO.cat;
+}
+function leerCatalogosHoja() {
   var cat = { unidades: {}, tipos: {}, modalidades: {}, ordenModalidades: [], listas: {} };
   leer(H.CAT_UNIDADES).forEach(function (r) {
     if (r['Sigla']) cat.unidades[r['Sigla']] = { sigla: r['Sigla'], nombre: r['Nombre'] || r['Sigla'], grupo: r['Grupo'] || '', organo: r['Órgano'] || '' };
@@ -465,7 +514,7 @@ function validarReporte(r, tipo, tipoCodigo, cat) {
   var fases = cat.modalidades[r['Modalidad de ejecución']];
   if (!fases) e.push('Modalidad de ejecución no válida');
   else if (!fases.some(function (f) { return f.fase === r['Fase']; })) e.push('La fase no corresponde a la modalidad ' + r['Modalidad de ejecución']);
-  if (['SI', 'NO'].indexOf(clave(r['Financiamiento (SI/NO)'])) < 0) e.push('Financiamiento: SI o NO');
+  if (FINANCIAMIENTO.indexOf(clave(r['Financiamiento (SI/NO)'])) < 0) e.push('Financiamiento: SI, NO o NO REQUIERE');
   var b = num(r['Beneficiarios']); if (isNaN(b) || b < 0) e.push('Beneficiarios: número obligatorio');
   var m = num(r['Monto reportado S/']);
   if (normTipoCodigo(tipoCodigo) !== 'CUI') { if (isNaN(m) || m < 0) e.push('Monto obligatorio (sin CUI es el monto oficial)'); }
@@ -478,7 +527,7 @@ function normalizarReporte(r, tipo, cat) {
   if (!t || !t.datos) { ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)'].forEach(function (k) { o[k] = ''; }); return o; }
   var m = num(o['Monto reportado S/']); o['Monto reportado S/'] = isNaN(m) ? '' : String(m);
   var b = num(o['Beneficiarios']); o['Beneficiarios'] = isNaN(b) ? '' : String(b);
-  var fz = clave(o['Financiamiento (SI/NO)']); o['Financiamiento (SI/NO)'] = fz === 'SI' || fz === 'NO' ? fz : '';
+  var fz = clave(o['Financiamiento (SI/NO)']); o['Financiamiento (SI/NO)'] = FINANCIAMIENTO.indexOf(fz) >= 0 ? fz : '';
   return o;
 }
 
@@ -497,7 +546,7 @@ function login(usuario, claveTxt) {
   var kInt = 'int_' + clave(usuario);
   var intentos = Number(cache.get(kInt) || 0);
   if (intentos >= CONFIG_INT.INTENTOS_LOGIN) return { ok: false, mensaje: 'Demasiados intentos. Espera 10 minutos.' };
-  var acc = leerAccesos().filter(function (a) { return clave(a.usuario) === clave(usuario) && a.activo; })[0];
+  var acc = leerAccesos(true).filter(function (a) { return clave(a.usuario) === clave(usuario) && a.activo; })[0];
   if (!acc || !txt(acc.clave) || txt(acc.clave) !== txt(claveTxt)) {   // sin contraseña registrada no se ingresa
     cache.put(kInt, String(intentos + 1), 600);
     return { ok: false, mensaje: 'Usuario o contraseña incorrectos' };
@@ -565,6 +614,7 @@ function restaurarPuntoRestauracion() {
   var ss = libro(); var hl = ss.getSheetByName(PREFIJO_RESP + 'hojas');
   if (!hl) return 'No hay punto de restauración guardado.';
   hojasDeTrabajo().forEach(function (n) { if (ss.getSheetByName(PREFIJO_RESP + n)) copiarHoja(ss, PREFIJO_RESP + n, n); });
+  limpiarCaches();
   var antes = {}; hl.getDataRange().getValues().forEach(function (r) { antes[txt(r[0])] = true; });
   ss.getSheets().forEach(function (h) { var n = h.getName(); if (!antes[n] && n.indexOf(PREFIJO_RESP) !== 0) ss.deleteSheet(h); });
   return 'Datos de prueba reiniciados: la base volvió al punto de restauración.';
@@ -618,7 +668,7 @@ function alertasCorte(corte, cat, universo, reportes, niveles, cob) {
   // Unidades con intervenciones en el corte y sin ningún usuario activo (con contraseña) que pueda registrar
   var registran = {};
   leerAccesos().forEach(function (a) {
-    if (!a.activo || !txt(a.clave) || a.funciones.indexOf('Registrar') < 0) return;
+    if (!a.activo || !a.conClave || a.funciones.indexOf('Registrar') < 0) return;
     unidadesVisibles({ usuario: a.usuario, unidad: a.unidad, alcance: a.alcance, veSinAsignar: a.veSinAsignar }, cat, []).forEach(function (s) { registran[s] = true; });
   });
   var unidades = {}; alcance.forEach(function (r) { unidades[r['Unidad reportante']] = true; });
@@ -1245,11 +1295,14 @@ function onOpen() {
     .addItem('1. Preparar base (crear pestañas y catálogos)', 'prepararBase')
     .addItem('2. Importar carga inicial (pestañas Carga_*)', 'importarCargaInicial')
     .addSeparator()
+    .addItem('Aplicar ya los cambios de Accesos y catálogos', 'menuLimpiarCaches')
+    .addSeparator()
     .addItem('Guardar punto de restauración (antes de probar)', 'menuGuardarPunto')
     .addItem('Reiniciar datos de prueba (volver al punto guardado)', 'menuRestaurarPunto')
     .addToUi();
 }
 
+function menuLimpiarCaches() { limpiarCaches(); SpreadsheetApp.getUi().alert('Listo: el módulo leerá de nuevo Accesos y catálogos en la próxima operación.'); }
 function menuGuardarPunto() { SpreadsheetApp.getUi().alert(guardarPuntoRestauracion()); }
 function menuRestaurarPunto() {
   var ui = SpreadsheetApp.getUi();
@@ -1342,8 +1395,9 @@ function campo(o, nombres) { for (var i = 0; i < nombres.length; i++) { var k = 
  *   Carga_Credito    ← hoja del crédito suplementario (COD INTERNO y/o CUI, Monto asignado) — opcional
  * Reescribe Universo, Último reporte, Financiera, catálogos derivados y el corte inicial publicado.
  */
+function financiamientoDe(v) { var c = clave(v); return FINANCIAMIENTO.indexOf(c) >= 0 ? c : (esSi(v) ? 'SI' : 'NO'); }
 function importarCargaInicial() {
-  prepararBase();
+  limpiarCaches(); prepararBase();
   var cu = leerCarga(H.CARGA_UNIVERSO, 'COD INTERNO');
   if (!cu.length) throw new Error('Carga_Universo está vacía');
   var ca = leerCarga(H.CARGA_ACTUAL, 'COD INTERNO');
@@ -1418,7 +1472,7 @@ function importarCargaInicial() {
         'Beneficiarios': String(isNaN(num(campo(a, ['Beneficiarios']))) ? '' : num(campo(a, ['Beneficiarios']))),
         'Modalidad de ejecución': normModalidad(campo(a, ['Modalidad de ejecución']) || campo(r, ['Modalidad de ejecución'])),
         'Fase': campo(a, ['Fase (Depende de la Modalidad)', 'Fase']),
-        'Financiamiento (SI/NO)': esSi(campo(a, ['Financiamiento 2026 (SI/NO)', 'Financiamiento 2025 (SI/NO)', 'Financiamiento (SI/NO)'])) ? 'SI' : 'NO',
+        'Financiamiento (SI/NO)': financiamientoDe(campo(a, ['Financiamiento 2026 (SI/NO)', 'Financiamiento 2025 (SI/NO)', 'Financiamiento (SI/NO)'])),
         'Estado situacional': campo(a, ['Estado Situacional']), 'Estado': 'Validado',
         'Registrado por': 'Carga inicial', 'Fecha de registro': t
       });

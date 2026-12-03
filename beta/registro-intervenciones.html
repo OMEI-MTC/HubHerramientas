@@ -156,6 +156,7 @@ const num = v => { if (typeof v === 'number') return v; const t = String(v ?? ''
 const fmt = v => { const n = num(v); return isNaN(n) ? '' : n.toLocaleString('es-PE', { maximumFractionDigits: 2 }); };
 const fmtMM = v => 'S/ ' + (v / 1e6).toLocaleString('es-PE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MM';
 const partir = v => String(v ?? '').split(/[,;\/\n]+/).map(p => p.trim().replace(/\.0+$/, '')).filter(p => p && !['NO APLICA', 'PENDIENTE'].includes(clave(p)));
+const FINANCIAMIENTO = ['SI', 'NO', 'NO REQUIERE'];   // financiamiento del año
 const CAMPOS_REP = ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Estado situacional'];
 const CAMPOS_COR = () => CAMPOS_ID.filter(k => k !== 'Nombre de la intervención').concat(['Unidad reportante']);   // lo que se cambia por solicitud de corrección
 const esTraspaso = s => s && s['Tipo'] === 'Corrección' && 'Unidad reportante' in JSON.parse(s['Datos'] || '{}');
@@ -170,6 +171,7 @@ const CAMPOS_ID = ['Tipo', 'Nombre de la intervención', 'Área de influencia', 
 // ── API ──────────────────────────────────────────────────────────────────────
 async function api(accion, datos = {}) {
   const payload = Object.assign({ accion, token: sessionStorage.getItem('intmtc_token') || '' }, datos);
+  if (accion !== 'datos' && accion !== 'salir' && !datos.soloVerificar) payload.conDatos = true;   // la respuesta trae los datos actualizados
   let r;
   if (MODO_DEMO) { await new Promise(x => setTimeout(x, 120)); r = window.DEMO.api(payload); }
   else {
@@ -178,6 +180,8 @@ async function api(accion, datos = {}) {
     try { r = JSON.parse(t); } catch (e) { throw new Error('El servidor no respondió en formato JSON. Revisa la URL del Apps Script.'); }
   }
   if (r && r.sesion === false) { sessionStorage.removeItem('intmtc_token'); toast(r.mensaje, true); verLogin(); throw new Error(r.mensaje); }
+  if (r && r._ms) console.log('[servidor]', accion, r._ms.total + ' ms', r._ms.lecturas + ' lecturas');
+  DATOS_LISTOS = r && r.datos && r.datos.ok ? { d: r.datos, t: Date.now() } : null;
   return r;
 }
 async function conCarga(fn) {
@@ -189,8 +193,10 @@ function toast(msg, error) {
   const t = document.createElement('div'); t.className = 'toast' + (error ? ' e' : ''); t.textContent = msg; document.body.appendChild(t);
   setTimeout(() => t.remove(), error ? 7000 : 3800);
 }
+let DATOS_LISTOS = null;
 async function recargar() {
-  const r = await api('datos'); if (!r.ok) throw new Error(r.mensaje);
+  const listo = DATOS_LISTOS && Date.now() - DATOS_LISTOS.t < 15000 ? DATOS_LISTOS.d : null; DATOS_LISTOS = null;
+  const r = listo || await api('datos'); if (!r.ok) throw new Error(r.mensaje);
   S = r;
   S.ult = {}; (S.ultimos || []).forEach(x => { S.ult[x['COD INTERNO']] = x; });
   S.rep = {}; (S.reportes || []).forEach(x => { if (x['COD INTERNO']) S.rep[x['COD INTERNO']] = x; });
@@ -234,7 +240,7 @@ function erroresReporte(r, tipo, tipoCodigo) {
   const fases = S.catalogos.modalidades[r['Modalidad de ejecución']];
   if (!fases) e.push('Elige la modalidad de ejecución');
   else if (!fases.some(f => f.fase === r['Fase'])) e.push('Elige la fase (de la modalidad ' + r['Modalidad de ejecución'] + ')');
-  if (!['SI', 'NO'].includes(r['Financiamiento (SI/NO)'])) e.push('Indica el financiamiento del año');
+  if (!FINANCIAMIENTO.includes(r['Financiamiento (SI/NO)'])) e.push('Indica el financiamiento del año (SI, NO o NO REQUIERE)');
   const b = num(r['Beneficiarios']); if (isNaN(b) || b < 0) e.push('Beneficiarios: número obligatorio');
   const m = num(r['Monto reportado S/']);
   if (tipoCodigo !== 'CUI' && (isNaN(m) || m < 0)) e.push('Monto obligatorio (sin CUI es el monto oficial)');
@@ -413,7 +419,7 @@ function dibujarIntervencion(st, op) {
       h += campo('Modalidad de ejecución *', fSel('Modalidad de ejecución', cat.ordenModalidades, st['Modalidad de ejecución'], 'Elige…', dis('Modalidad de ejecución')));
       h += campo('Fase * ' + (st['Modalidad de ejecución'] ? '<span class="muted">(solo las de ' + esc(st['Modalidad de ejecución']) + ')</span>' : ''),
         st['Modalidad de ejecución'] ? fSel('Fase', fases, st['Fase'], 'Elige la fase…', dis('Fase')) : '<select class="inp" disabled><option>🔒 Elige primero la modalidad</option></select>');
-      h += campo('Financiamiento del año *', fSeg('Financiamiento (SI/NO)', ['SI', 'NO'], st['Financiamiento (SI/NO)'], dis('Financiamiento (SI/NO)')));
+      h += campo('Financiamiento del año *', fSeg('Financiamiento (SI/NO)', FINANCIAMIENTO, st['Financiamiento (SI/NO)'], dis('Financiamiento (SI/NO)')));
       h += '<div></div>';
     }
     h += campo('Estado situacional * <span class="muted">(últimas actividades a la fecha de corte)</span>', fTxt('Estado situacional', st['Estado situacional'], '', dis('Estado situacional')), 'full');
@@ -617,7 +623,7 @@ function pfAbrir(cod) {
       h += campo('Modalidad de ejecución *', fSel('Modalidad de ejecución', S.catalogos.ordenModalidades, st['Modalidad de ejecución'], 'Elige…', !editable));
       h += campo('Fase * <span class="muted">' + (st['Modalidad de ejecución'] ? '(de ' + esc(st['Modalidad de ejecución']) + ')' : '') + '</span>', st['Modalidad de ejecución'] ? fSel('Fase', fases, st['Fase'], 'Elige la fase…', !editable) : '<select class="inp" disabled><option>🔒 Elige la modalidad</option></select>', '',
         st['Fase'] && fases.includes(st['Fase']) ? '<span class="ok">✓ La fase corresponde a la modalidad</span>' : (st['Fase'] ? '<span class="err">La fase no corresponde a la modalidad</span>' : ''));
-      h += campo('Financiamiento del año *', fSeg('Financiamiento (SI/NO)', ['SI', 'NO'], st['Financiamiento (SI/NO)'], !editable));
+      h += campo('Financiamiento del año *', fSeg('Financiamiento (SI/NO)', FINANCIAMIENTO, st['Financiamiento (SI/NO)'], !editable));
       h += '<div></div>';
     }
     h += campo('Estado situacional * <span class="muted">(últimas actividades al ' + esc(S.corte ? S.corte['Corte'] : '') + ')</span>', fTxt('Estado situacional', st['Estado situacional'], '', !editable), 'full') + '</div>';
@@ -754,7 +760,7 @@ async function descargarMatriz() {
   for (let r = 2; r <= filas.length + 1; r++) {
     ws.getCell('G' + r).dataValidation = lista('Modalidades', 'Elige una modalidad de la lista');
     ws.getCell('H' + r).dataValidation = lista(`INDIRECT("F_"&MATCH($G${r},Modalidades,0))`, 'Elige una fase de la modalidad de la columna G (elige primero la modalidad)');
-    ws.getCell('I' + r).dataValidation = lista('"SI,NO"', 'Escribe SI o NO');
+    ws.getCell('I' + r).dataValidation = lista('"SI,NO,NO REQUIERE"', 'Elige SI, NO o NO REQUIERE');
     ws.getCell('J' + r).alignment = { wrapText: true, vertical: 'top' };
     ['E', 'F'].forEach(c => { ws.getCell(c + r).numFmt = '#,##0'; });
     ['A', 'B', 'C', 'D'].forEach(c => { ws.getCell(c + r).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F8F5' } }; });
@@ -932,7 +938,7 @@ function rvAbrir(cod) {
           h += campo('Monto reportado S/', fInp('Monto reportado S/', st['Monto reportado S/'])) + campo('Beneficiarios', fInp('Beneficiarios', st['Beneficiarios']));
           h += campo('Modalidad de ejecución', fSel('Modalidad de ejecución', S.catalogos.ordenModalidades, st['Modalidad de ejecución']));
           h += campo('Fase', st['Modalidad de ejecución'] ? fSel('Fase', fases, st['Fase'], 'Elige la fase…') : '<select class="inp" disabled><option>🔒 Elige la modalidad</option></select>');
-          h += campo('Financiamiento del año', fSeg('Financiamiento (SI/NO)', ['SI', 'NO'], st['Financiamiento (SI/NO)']));
+          h += campo('Financiamiento del año', fSeg('Financiamiento (SI/NO)', FINANCIAMIENTO, st['Financiamiento (SI/NO)']));
           h += '<div></div>';
         }
         h += campo('Estado situacional', fTxt('Estado situacional', st['Estado situacional']), 'full');

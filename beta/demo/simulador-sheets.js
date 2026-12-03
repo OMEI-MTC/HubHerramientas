@@ -80,7 +80,8 @@
   global.CacheService = { getScriptCache: () => ({
     get: k => { const e = cache.get(k); return e && e.v !== undefined ? e.v : null; },
     put: (k, v) => cache.set(k, { v: String(v) }),
-    remove: k => cache.delete(k)
+    remove: k => cache.delete(k),
+    removeAll: ks => ks.forEach(k => cache.delete(k))
   }) };
   global.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
   global.Utilities = {
