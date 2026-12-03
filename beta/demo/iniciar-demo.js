@@ -70,6 +70,14 @@
   global.cargarBackendDemo = src => {
     global.BACKEND_DEMO = new Function(src + '\n;return { procesar, prepararBase, importarCargaInicial, guardarPuntoRestauracion, restaurarPuntoRestauracion, leer, escribir, agregar, ahora, H };')();
   };
+  // Igual que el navegador: rearma las listas que el servidor envía como tabla
+  function expandir(o) {
+    if (!o || typeof o !== 'object') return o;
+    if (o.__tabla) return o.f.map(f => { const x = {}; o.k.forEach((k, i) => { if (f[i] !== null) x[k] = f[i]; }); return x; });
+    if (Array.isArray(o)) return o.map(expandir);
+    for (const k in o) o[k] = expandir(o[k]);
+    return o;
+  }
   global.DEMO = {
     usuarios: () => { const h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Usuarios'); const v = h ? h.getDataRange().getValues() : [];
       return v.slice(1).filter(r => r[0]).map(r => ({ usuario: r[0], rol: r[3] + ' · ' + r[4], unidad: r[3] })); },
@@ -79,7 +87,7 @@
     api: payload => {
       const r = B().procesar(JSON.parse(JSON.stringify(payload)));
       SimuladorSheets.guardar();
-      return JSON.parse(JSON.stringify(r));
+      return expandir(JSON.parse(JSON.stringify(r)));
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

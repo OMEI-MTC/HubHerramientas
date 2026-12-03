@@ -172,18 +172,29 @@ const CAMPOS_ID = ['Tipo', 'Nombre de la intervención', 'Área de influencia', 
 async function api(accion, datos = {}) {
   const payload = Object.assign({ accion, token: sessionStorage.getItem('intmtc_token') || '' }, datos);
   if (accion !== 'datos' && accion !== 'salir' && !datos.soloVerificar) payload.conDatos = true;   // la respuesta trae los datos actualizados
-  let r;
+  let r, t = '';
   if (MODO_DEMO) { await new Promise(x => setTimeout(x, 120)); r = window.DEMO.api(payload); }
   else {
     const resp = await fetch(BACKEND_URL, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
-    const t = await resp.text();
+    t = await resp.text();
     try { r = JSON.parse(t); } catch (e) { throw new Error('El servidor no respondió en formato JSON. Revisa la URL del Apps Script.'); }
   }
+  r = expandir(r);
   if (r && r.sesion === false) { sessionStorage.removeItem('intmtc_token'); toast(r.mensaje, true); verLogin(); throw new Error(r.mensaje); }
-  if (r && r._ms) console.log('[servidor]', accion, r._ms.total + ' ms', r._ms.lecturas + ' lecturas');
+  if (r && r._ms) console.log('[servidor]', accion, r._ms.total + ' ms', '· lote ' + r._ms.lote + (r._ms.lote === 'no' ? '' : ' ms'), '· ' + r._ms.lecturas + ' lecturas sueltas (' + r._ms.msLecturas + ' ms)', '· ' + Math.round(t.length / 1024) + ' KB');
   DATOS_LISTOS = r && r.datos && r.datos.ok ? { d: r.datos, t: Date.now() } : null;
   return r;
 }
+// Rearma las listas que el servidor envía como tabla (ver compactar en el backend)
+function expandir(o) {
+  if (!o || typeof o !== 'object') return o;
+  if (o.__tabla) return o.f.map(f => { const x = {}; o.k.forEach((k, i) => { if (f[i] !== null) x[k] = f[i]; }); return x; });
+  if (Array.isArray(o)) return o.map(expandir);
+  for (const k in o) o[k] = expandir(o[k]);
+  return o;
+}
+// Estado de publicación: viene con los datos; solo se pide aparte si no vino
+const estadoPub = () => S.publicacion ? Promise.resolve(S.publicacion) : api('publicarCorte', { soloVerificar: true });
 async function conCarga(fn) {
   const c = document.createElement('div'); c.className = 'cargando'; c.textContent = 'Procesando…'; document.body.appendChild(c);
   try { return await fn(); } catch (e) { console.error(e); toast(e.message || String(e), true); } finally { c.remove(); }
@@ -1099,7 +1110,7 @@ function vistaCorte() {
     });
     return;
   }
-  api('publicarCorte', { soloVerificar: true }).then(r => {
+  estadoPub().then(r => {
     const el = $('#pub-est'); if (!el) return;
     el.innerHTML = r.listo ? '<span class="ok">✓ Listo para publicar: 100 % validado, sin solicitudes pendientes y con financiera.</span>' : '<b>Aún no se puede publicar:</b><ul style="margin-left:18px">' + r.faltan.map(x => '<li class="err">' + esc(x) + '</li>').join('') + '</ul>';
     const b = $('#pub-ok'); b.disabled = !r.listo;
@@ -1134,7 +1145,7 @@ function vistaSeguimiento() {
       <div style="margin:6px 0">${c['Financiera cargada'] === 'SI' ? '<span class="ok">✓ Información financiera cargada</span>' : '<span class="warn">Información financiera pendiente</span>'}</div>
       <div id="seg-pub" class="muted">${S.usuario.rol === 'Consulta' ? '' : 'Verificando…'}</div><div class="meta" style="margin-top:6px">La publica el administrador de la plataforma.</div></div></div></div>`;
   v.innerHTML = h + historialCortes();
-  if (S.usuario.rol !== 'Consulta') api('publicarCorte', { soloVerificar: true }).then(r => { const el = $('#seg-pub'); if (el && r.ok !== false) el.innerHTML = r.listo ? '<span class="ok">✓ Lista para publicar</span>' : r.faltan.map(x => '<div class="err">• ' + esc(x) + '</div>').join(''); });
+  if (S.usuario.rol !== 'Consulta') estadoPub().then(r => { const el = $('#seg-pub'); if (el && r.ok !== false) el.innerHTML = r.listo ? '<span class="ok">✓ Lista para publicar</span>' : r.faltan.map(x => '<div class="err">• ' + esc(x) + '</div>').join(''); });
 }
 function historialCortes() {
   const hist = (S.cortes || []).slice().sort((a, b) => ordenF(b['Corte']) - ordenF(a['Corte']));

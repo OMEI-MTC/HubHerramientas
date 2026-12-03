@@ -236,14 +236,31 @@ function responder(obj) {
 // Punto único de entrada (también lo usa el modo demo)
 function procesar(d) {
   var t0 = Date.now(); MEMO = { tiempos: {} };
+  if (d && d.accion && d.accion !== 'salir' && (d.accion !== 'login' || d.conDatos)) precargar();
   var r = procesarAccion(d);
   // 2) La acción devuelve los datos ya actualizados: el navegador no hace un segundo viaje al servidor
   try {
     if (r && r.ok && d && d.conDatos && r.token !== undefined) r.datos = accDatos(r.usuario, { token: r.token });
     else if (r && r.ok && d && d.conDatos && d.accion !== 'datos' && d.accion !== 'salir' && !d.soloVerificar) { var u2 = sesion(d.token); if (u2) r.datos = accDatos(u2, d); }
   } catch (e) { console.error(e && e.stack || e); }
-  if (r && typeof r === 'object') r._ms = { total: Date.now() - t0, lecturas: (MEMO.tiempos || {}).lecturas || 0 };
+  var tm = MEMO.tiempos || {};
+  if (r && typeof r === 'object') { compactar(r, 0); r._ms = { total: Date.now() - t0, lote: tm.lote === undefined ? 'no' : tm.lote, lecturas: tm.lecturas || 0, msLecturas: tm.msLecturas || 0 }; }
   return r;
+}
+// Las listas grandes viajan como tabla (encabezados una vez + filas), no como objetos con
+// los nombres de columna repetidos en cada fila: el paquete pesa menos de la mitad.
+// El navegador las vuelve a armar (expandir) apenas llegan.
+function compactar(o, prof) {
+  if (!o || typeof o !== 'object' || prof > 3) return;
+  Object.keys(o).forEach(function (k) {
+    var v = o[k];
+    if (Array.isArray(v) && v.length >= 20 && v.every(function (x) { return x && typeof x === 'object' && !Array.isArray(x); })) {
+      var claves = [], ix = {};
+      v.forEach(function (x) { for (var c in x) if (!(c in ix)) { ix[c] = claves.length; claves.push(c); } });
+      if (claves.some(function (c) { return v.some(function (x) { return x[c] && typeof x[c] === 'object'; }); })) return;
+      o[k] = { __tabla: 1, k: claves, f: v.map(function (x) { return claves.map(function (c) { return x[c] === undefined ? null : x[c]; }); }) };
+    } else if (v && typeof v === 'object' && !Array.isArray(v)) compactar(v, prof + 1);
+  });
 }
 function procesarAccion(d) {
   try {
@@ -346,14 +363,35 @@ function olvidar(nombre) {
   if (/^Cat_/.test(nombre)) { MEMO.cat = null; try { CacheService.getScriptCache().remove(CACHE_CAT); } catch (e) {} }
 }
 function leerSinMemo(nombre) {
+  var t0 = Date.now();
   var h = hoja(nombre); var v = h.getDataRange().getValues();
-  if (MEMO.tiempos) MEMO.tiempos.lecturas = (MEMO.tiempos.lecturas || 0) + 1;
+  if (MEMO.tiempos) { MEMO.tiempos.lecturas = (MEMO.tiempos.lecturas || 0) + 1; MEMO.tiempos.msLecturas = (MEMO.tiempos.msLecturas || 0) + Date.now() - t0; }
+  return filasDe(v);
+}
+// Lee varias pestañas en UNA sola llamada (servicio avanzado «Google Sheets API»).
+// Si el servicio no está activado, no hace nada y cada pestaña se lee como antes.
+var HOJAS_LOTE = function () { return [H.CORTES, H.UNIVERSO, H.REPORTES, H.ULTIMO, H.SOLICITUDES, H.ASIGNACIONES, H.FINANCIERA]; };
+function precargar() {
+  if (typeof Sheets === 'undefined' || !Sheets.Spreadsheets) return;
+  var t0 = Date.now();
+  try {
+    var nombres = HOJAS_LOTE();
+    var res = Sheets.Spreadsheets.Values.batchGet(libro().getId(), {
+      ranges: nombres.map(function (n) { return "'" + n.replace(/'/g, "''") + "'"; }),
+      valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' });
+    MEMO.hojas = MEMO.hojas || {};
+    (res.valueRanges || []).forEach(function (vr, i) { MEMO.hojas[nombres[i]] = filasDe(vr.values || []); });
+    MEMO.tiempos.lote = Date.now() - t0;
+  } catch (e) { console.warn('Lectura en lote no disponible: ' + (e && e.message || e)); }
+}
+function filasDe(v) {
   if (!v.length) return [];
   var enc = v[0].map(txt);
   var filas = [];
   for (var i = 1; i < v.length; i++) {
-    if (!v[i].some(function (c) { return txt(c) !== ''; })) continue;
-    var o = {}; for (var j = 0; j < enc.length; j++) if (enc[j]) o[enc[j]] = txt(v[i][j]);
+    var f = v[i] || [];
+    if (!f.some(function (c) { return txt(c) !== ''; })) continue;
+    var o = {}; for (var j = 0; j < enc.length; j++) if (enc[j]) o[enc[j]] = txt(f[j]);
     filas.push(o);
   }
   return filas;
@@ -725,6 +763,7 @@ function accDatos(u) {
       r['Puedo validar'] = (esAdm || puede(u, 'Validar ' + sit.pendiente)) ? 'SI' : 'NO';
     });
     if (esAdm) res.alertas = alertasCorte(abierto, cat, universo, res.reportes, niveles, cob);   // solo el administrador
+    if (esGestor(u)) { var estP = estadoPublicacion(abierto, cat, universo, leer(H.REPORTES), leer(H.SOLICITUDES)); res.publicacion = { ok: true, listo: estP.listo, faltan: estP.faltan }; }
   }
   // Herramientas de prueba del administrador: «Ver como» y punto de restauración
   if (puede(u, 'Administrar') || u.verComoDe) {
