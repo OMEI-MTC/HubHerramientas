@@ -2428,10 +2428,27 @@ const ESTADOS_REGISTRO = [
   { k: 'observado', texto: 'Observado: pendiente de corrección', filtro: '🔴 Observado: pendiente de corrección' },
   { k: 'organo',    texto: 'Pendiente del órgano',               filtro: '🟡 Pendiente del órgano' },
   { k: 'ogame',     texto: 'Pendiente OGAME',                    filtro: '🟡 Pendiente OGAME' },
-  { k: 'validado',  texto: 'Validado por OGAME',                 filtro: '🟢 Validado por OGAME' }
+  { k: 'validado',  texto: 'Validado por OGAME',                 filtro: '🟢 Validado por OGAME' },
+  { k: 'concluida', texto: 'Concluida: hitos cumplidos',         filtro: '✅ Concluida (hitos cumplidos)' }
 ];
 function textoEstadoRegistro(k) { return (ESTADOS_REGISTRO.find(e => e.k === k) || {}).texto || ''; }
+// Todos los hitos vigentes de la intervención figuran «Cumplido» en lo publicado
+function hitosTodosCumplidos(interv) {
+  const hs = interv?.hitos || [];
+  return hs.length > 0 && hs.every(h => estadoHito(estadoHitos[h.codhito]).toLowerCase() === 'cumplido');
+}
+// Concluida en el flujo: no se reporta en el corte y queda con lo publicado. No aplica en el
+// corte de transición ni a un registro ya hecho en el corte abierto (sigue su flujo).
+function esConcluida(interv) {
+  if (!cortes || !hitosTodosCumplidos(interv)) return false;
+  const c = corteAbierto(cicloDe(interv));
+  if (c && c.conFechaCorte === false) return false;
+  const est = prevInterv[interv.codigo];
+  if (c && est && est.fechaReg && !registroAnteriorAlCorte(interv.codigo, est)) return false;
+  return true;
+}
 function estadoRegistro(i) {
+  if (esConcluida(i)) return 'concluida';
   const est = prevInterv[i.codigo] || {};
   const f = fechaRegADate(est.fechaReg);
   if (!f || f < inicioPeriodo(i.periodicidad)) return 'unidad';          // sin registro del corte
@@ -2443,13 +2460,13 @@ function estadoRegistro(i) {
 // Tramo del indicador (observadas y pendientes de la unidad van juntas)
 function estadoRevision(i) {
   const e = estadoRegistro(i);
-  return e === 'observado' ? 'unidad' : e === 'validado' ? 'validada' : e;
+  return e === 'observado' ? 'unidad' : e === 'validado' ? 'validada' : e;   // 'concluida' fuera de los tramos
 }
 function renderIndicadorRevision(lista) {
   const box = document.getElementById('indicador-revision');
   if (!box) return;
   if (!(esEdicion() || esValidacion() || esOgame())) { box.classList.remove('visible'); box.innerHTML = ''; return; }
-  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0 };
+  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0, concluida: 0 };
   lista.forEach(i => { n[estadoRevision(i)]++; });
   const total = lista.length;
   const perAct = periodicidadActiva === 'Semanal' ? 'SEMANAL' : 'MENSUAL';
@@ -2459,7 +2476,7 @@ function renderIndicadorRevision(lista) {
   box.classList.toggle('filtrando', !!filtroRevision);
   box.innerHTML = barraCorteHTML() + `
     <div class="irev-cab">
-      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · periodo desde ${desde} · ${total} ${total === 1 ? 'intervención' : 'intervenciones'}</span>
+      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · periodo desde ${desde} · ${total - n.concluida} ${total - n.concluida === 1 ? 'intervención' : 'intervenciones'}${n.concluida ? ` <span title="Todos sus hitos están cumplidos: no se reportan y quedan con lo publicado">· ✅ ${n.concluida} ${n.concluida === 1 ? 'concluida' : 'concluidas'} (no se reportan)</span>` : ''}</span>
       <span>${filtroRevision ? `<button class="irev-item" style="display:inline;padding:0 4px;color:var(--azul)" onclick="setFiltroRevision('')">Quitar filtro ✕</button>` : 'Clic en un tramo para filtrar'}</span>
     </div>
     <div class="irev-barra">
@@ -2611,14 +2628,19 @@ function renderTabla() {
 
     // columna Corte: fecha de corte (o de registro si no la tiene), AM, lápiz y abajo «Registrado»
     // En revisión, con un corte abierto que tiene fecha de corte, todas muestran esa fecha.
-    const fcVig = (esEdicion() || esValidacion() || esOgame()) ? fechaCorteVigente(interv) : '';
+    const enRevision = esEdicion() || esValidacion() || esOgame();
+    const concl = enRevision ? estadoRegistro(interv) === 'concluida' : hitosTodosCumplidos(interv);
+    // Concluida: se ve con su propia fecha (lo publicado), no con la del corte abierto
+    const fcVig = (enRevision && !concl) ? fechaCorteVigente(interv) : '';
+    // Concluida: se mantiene lo que está (su registro y su fecha); no toma la fecha del corte abierto
     const fechaPpal = fcVig || est.fechaCorte || (tieneRegistro ? est.fechaReg : '');
     const regDelCorte = tieneRegistro && !(fcVig && registroAnteriorAlCorte(interv.codigo, est));
-    const pieFecha = (fcVig || est.fechaCorte)
+    const pieConcl = concl ? `<span style="font-size:10px;color:var(--verde);white-space:nowrap" title="Todos sus hitos están cumplidos: no se reporta y queda con la información publicada">✅ Concluida</span>` : '';
+    const pieFecha = pieConcl + ((!concl && (fcVig || est.fechaCorte))
       ? (regDelCorte
           ? `<span style="font-size:10px;color:var(--gris-texto);white-space:nowrap" title="Fecha en que la unidad registró">Registrado: ${esc(ddmm(est.fechaReg))}</span>`
           : `<span style="font-size:10px;color:var(--gris-texto);font-style:italic;white-space:nowrap">Sin registro</span>`)
-      : '';
+      : '');
     const colActualizado = `
       <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
         ${fechaPpal
@@ -2648,9 +2670,11 @@ function renderTabla() {
     const htmlAnterior = `<span style="font-size:11px;color:var(--gris-texto)">🕓 Pendiente de la unidad<br><span style="font-size:10.5px">Sin registro del corte · último: ${esc(est.fechaReg || '')} (${est.validadoOgame ? 'validado' : 'no validado'})</span></span>`;
     const nIncoh = (regCorte && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
     const eReg = (esEdicion() || esValidacion() || esOgame()) ? estadoRegistro(interv) : '';
+    const htmlConcluida = `<span style="font-size:11px;color:var(--gris-texto)">✅ Concluida<br><span style="font-size:10.5px;font-style:italic">Todos sus hitos están cumplidos: no se reporta</span></span>`;
     const colValidacion = esValidacion()
       ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
-          ${regCorte && est.validadoOgame
+          ${concl ? htmlConcluida
+            : regCorte && est.validadoOgame
             ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
             : regCorte && !corteCerrado(cicloDe(interv))
             ? `<div class="val-selector">
@@ -2677,7 +2701,8 @@ function renderTabla() {
     const estOgame = esOgame() ? estadoOgame(interv.codigo, est) : '';
     const colOgame = esOgame()
       ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
-          ${regCorte
+          ${concl ? htmlConcluida
+            : regCorte
             ? `<div class="val-selector">
                  <div style="margin-bottom:6px;font-size:11px;color:var(--gris-texto)">Órgano: ${interv.sinOrgano
                    ? `<strong style="color:var(--gris-texto);font-weight:600">no aplica</strong>`
@@ -2728,7 +2753,8 @@ function renderTabla() {
       ${colValidacion}
       ${colOgame}
       ${esEdicion() ? `<td class="col-val-edicion" rowspan="${Math.max(nHitos, 1)}" style="display:none;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;text-align:center">
-        ${eReg !== 'unidad'
+        ${concl ? htmlConcluida
+          : eReg !== 'unidad'
           ? `<div style="font-size:13px;margin-bottom:6px">${eReg === 'validado' ? '🟢' : eReg === 'observado' ? '🔴' : '🟡'} <strong>${esc(textoEstadoRegistro(eReg))}</strong></div>
              ${(eReg === 'observado' && est.observacion) ? `<div style="font-size:11px;color:#6B7280;font-style:italic;text-align:left;border-left:2px solid #D97706;padding-left:6px;line-height:1.4">${esc(est.observacion)}</div>` : ''}`
           : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
@@ -3441,6 +3467,7 @@ function registroAnteriorAlCorte(codigo, est) {
 function bloqueoLapiz(interv, est) {
   const ciclo = cicloDe(interv);
   if (corteCerrado(ciclo)) return `El corte ${ciclo.toLowerCase()} está publicado: el registro se habilita cuando OGAME abra el siguiente corte.`;
+  if (esConcluida(interv)) return 'Concluida: todos sus hitos están cumplidos. No se reporta; queda con lo publicado.';
   const tiene = !!(est && est.fechaReg);
   // Edición por etapa (con corte abierto): cada nivel edita mientras el siguiente no haya validado
   const delCorte = tiene && !!corteAbierto(ciclo) && !registroAnteriorAlCorte(interv.codigo, est);
@@ -3471,7 +3498,7 @@ function diasHasta(d) { const h = new Date(); h.setHours(0, 0, 0, 0); return Mat
 
 // Intervenciones vigentes del ciclo (todas, sin filtros del usuario) por estado de revisión
 function resumenCiclo(ciclo) {
-  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0, total: 0 };
+  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0, concluida: 0, total: 0 };
   intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => { n[estadoRevision(i)]++; n.total++; });
   return n;
 }

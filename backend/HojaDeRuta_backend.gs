@@ -228,6 +228,47 @@ function leerHitosVigentes(ss) {
   return null;
 }
 
+// ── CONCLUIDAS ─────────────────────────────────────────────────────────────
+// Concluida: todos los hitos vigentes de la intervención (Maestro de hitos) figuran «Cumplido»
+// en lo publicado (Estado Actual - Hitos). No se reporta en el corte: queda con lo publicado.
+// No aplica en los cortes de transición ni a un registro ya hecho en el corte abierto.
+function leerConcluidas(ss) {
+  var r = {};
+  var hojas = ss.getSheets(), hoja = null;
+  for (var k = 0; k < hojas.length; k++) {
+    if (hojas[k].getSheetId() === GID_MAESTRO_HITOS) { hoja = hojas[k]; break; }
+  }
+  if (!hoja) return r;
+  var datos = hoja.getDataRange().getValues(), porCod = {};
+  for (var h = 0; h < Math.min(5, datos.length); h++) {
+    var enc = datos[h].map(function(x) { return String(x).trim(); });
+    var cCod = enc.indexOf('COD INTERNO'), cHit = enc.indexOf('CODHITOS'), cVig = enc.indexOf('Vigente');
+    if (cHit < 0 || cCod < 0) continue;
+    for (var f = h + 1; f < datos.length; f++) {
+      var cod = String(datos[f][cCod]).trim(), ch = String(datos[f][cHit]).trim();
+      if (!cod || !ch) continue;
+      if (cVig >= 0 && String(datos[f][cVig]).trim().toUpperCase() === 'NO') continue;
+      (porCod[cod] = porCod[cod] || []).push(ch);
+    }
+    break;
+  }
+  var est = {};
+  leerTabla(prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS)), NCOL_HITOS).forEach(function(f) {
+    var ch = String(f[3]).trim();
+    if (ch) est[ch] = String(f[6]).trim().toLowerCase();
+  });
+  Object.keys(porCod).forEach(function(cod) {
+    if (porCod[cod].every(function(ch) { return est[ch] === 'cumplido'; })) r[cod] = true;
+  });
+  return r;
+}
+// ¿La intervención queda fuera del corte por concluida? (registro del corte → sigue su flujo)
+function fueraPorConcluida(concluidas, cod, corte, fechaReg) {
+  if (!concluidas[cod] || !corte || corte.estado === 'Publicado' || esCorteTransicion(corte)) return false;
+  var f = aFecha(fechaReg);
+  return !(f && corte.apertura && f >= corte.apertura);
+}
+
 // Hitos que quedarían publicados: los de Prev (solo vigentes) con los enviados encima.
 function hitosEfectivos(hitosPrev, enviados, vigentes) {
   var mapa = {}, orden = [];
@@ -461,11 +502,14 @@ function revisarCorte(ss, ciclo, corte) {
   var prev = leerTabla(ss.getSheetByName(HOJA_PREV_INTERV), 9);
   var porCod = {};
   prev.forEach(function(f) { var c = String(f[1]).trim(); if (c) porCod[c] = f; });
-  var faltan = { unidad: [], organo: [], ogame: [] }, listas = [];
+  var faltan = { unidad: [], organo: [], ogame: [] }, listas = [], concluidas = [];
+  var concl = leerConcluidas(ss);
   Object.keys(info.per).forEach(function(cod) {
     if (info.vig[cod] === false) return;
     if (cicloDePer(info.per[cod]) !== ciclo) return;
     var f = porCod[cod];
+    // Concluida (todos sus hitos cumplidos): no se reporta; queda con lo publicado
+    if (fueraPorConcluida(concl, cod, corte, f ? f[0] : '')) { concluidas.push(cod); return; }
     var fecha = f ? aFecha(f[0]) : null;
     // Pendiente de la unidad: sin registro del corte, u observada por el órgano (debe corregir)
     if (!f || !fecha || fecha < corte.apertura) { faltan.unidad.push(cod); return; }
@@ -476,7 +520,7 @@ function revisarCorte(ss, ciclo, corte) {
     if (i !== 'sí' && i !== 'si') { faltan.ogame.push(cod); return; }
     listas.push(f);
   });
-  return { faltan: faltan, listas: listas,
+  return { faltan: faltan, listas: listas, concluidas: concluidas,
            total: faltan.unidad.length + faltan.organo.length + faltan.ogame.length };
 }
 
@@ -554,7 +598,7 @@ function publicarCorte(datos) {
     // Cerrar el corte
     var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
     obtenerHojaCortes(ss, true).getRange(corte.fila, 6, 1, 3).setValues([['Publicado', usuario, ahora]]);
-    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, publicadoEl: ahora };
+    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, concluidas: rev.concluidas.length, publicadoEl: ahora };
   } finally {
     lock.releaseLock();
     marca('fin');
@@ -623,6 +667,14 @@ function registrarHojaRuta(datos) {
     var corteReg = leerCortes(ss)[cicloReg].actual;
     var errCorteReg = errorCorte(corteReg, undefined, cicloReg);
     if (errCorteReg) return { ok: false, mensaje: errCorteReg };
+    // Concluida: todos sus hitos cumplidos → no se reporta en el corte
+    if (corteReg && corteReg.estado !== 'Publicado' && !esCorteTransicion(corteReg) && leerConcluidas(ss)[codReg]) {
+      var hpc = ss.getSheetByName(HOJA_PREV_INTERV), fpc = buscarFilaPorValor(hpc, 2, codReg);
+      var fRegC = fpc > 0 ? hpc.getRange(fpc, 1).getValue() : '';
+      if (fueraPorConcluida({ x: true }, 'x', corteReg, fRegC)) {
+        return { ok: false, mensaje: 'Intervención concluida: todos sus hitos están cumplidos, no se reporta en este corte.' };
+      }
+    }
     // Fecha de corte del registro (apertura del corte) y coherencia de los hitos contra ella
     var fechaCorteReg = fechaCorteDe(corteReg);
     var errFechas = errorFechas(datos.hitos, refMesCorte(fechaCorteReg));
