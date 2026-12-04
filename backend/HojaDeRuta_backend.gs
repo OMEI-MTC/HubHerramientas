@@ -4,20 +4,23 @@
  * Backend Apps Script — flujo de validación con paso OGAME condicional
  * ═══════════════════════════════════════════════════════════════════════════
  *
- * FLUJO DE DATOS:
+ * FLUJO DE DATOS (desde dic-2026, igual para mensuales y quincenales):
  *   Registrador registra → Histórico + Prev (Validado = No, Validado OGAME = No)
- *   Validador (Vice/SG/Despacho) valida → Prev cols F/G/H
- *     · Mensual: su validación publica directo en Estado Actual
- *     · Semanal SIN responsable OGAME: su validación también publica directo
- *     · Semanal CON responsable OGAME: queda pendiente de OGAME
- *   OGAME valida → Prev col I = Sí → copia Prev → Estado Actual
+ *   Nivel 1 — Validador del órgano (VMT/VMC/SG/Despacho) valida → Prev cols F/G/H.
+ *     Ya NO publica: deja el registro listo para OGAME.
+ *   Nivel 2 — OGAME valida → Prev col I = Sí → copia Prev → Estado Actual (publica).
  *
- * REGLA DEL PASO OGAME (cambio de noviembre 2026):
- *   Una intervención requiere el visto bueno de OGAME solo si en Maestro_interv,
- *   columna "Responsable OGAME", figura un usuario que en la pestaña Accesos tiene
- *   Tipo de Usuario = OGAME (por ejemplo, OGAME-2). Si la celda está vacía o dice
- *   cualquier otra cosa ("NO APLICA", un nombre, etc.), el paso se salta.
- *   Las mensuales nunca requieren OGAME (la vista OGAME solo muestra semanales).
+ * SIN ÓRGANO (adscritos): si en Maestro_interv la columna "Órgano" es "-" o está
+ *   vacía, no hay nivel 1: el registro pasa directo a OGAME.
+ *
+ * QUIÉN VALIDA EN OGAME (lo resuelve la página): si "Responsable OGAME" es un usuario
+ *   OGAME de Accesos, solo ese usuario; si dice "NO APLICA" o está vacío, cualquier
+ *   especialista OGAME. El script exige que el órgano haya validado antes del visto
+ *   bueno OGAME (salvo sin órgano).
+ *
+ * FECHAS DE LOS HITOS (desde dic-2026): al registrar, validar (órgano, también en lote)
+ *   o dar el visto bueno OGAME, la fecha de cada hito vigente debe ser coherente con su
+ *   estado respecto del mes en curso (ver errorFechaHito). Si no, se rechaza con mensaje.
  *
  * COLUMNAS Histórico de Intervenciones:
  *   A: Fecha de registro   B: COD INTERNO   C: Intervención Estratégica
@@ -55,6 +58,8 @@ var HOJA_ACCESOS       = 'Accesos';
 // Maestro de intervenciones: se ubica por su gid (el mismo que usa el TSV publicado),
 // así no depende del nombre de la pestaña. De aquí se leen Periodicidad y Responsable OGAME.
 var GID_MAESTRO_INTERV = 352174490;
+// Maestro de hitos (gid): para revisar la coherencia de fechas solo en los hitos vigentes.
+var GID_MAESTRO_HITOS = 739633342;
 
 var TZ = 'America/Lima';
 
@@ -109,6 +114,113 @@ function prepararColumnaMotivo() {
 }
 
 
+// ── HITOS: coherencia entre la fecha de cumplimiento y el estado ──────────
+// Mes de referencia = mes del día en que se guarda o valida (no el del corte).
+//   Cumplido     → fecha obligatoria, del mes de referencia o anterior.
+//   En proceso   → fecha obligatoria, del mes de referencia o posterior.
+//   Reprogramado → fecha (nueva) obligatoria, del mes de referencia o posterior.
+//   No iniciado  → sin fecha, o del mes de referencia o posterior.
+var MES_IDX = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7,
+                sep: 8, set: 8, oct: 9, nov: 10, dic: 11 };
+var MESES_TXT = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+
+// "dic-26" (o un Date de la hoja) → año*12 + mes; null si está vacío o no se reconoce.
+function esFecha(f) { return !!f && typeof f.getFullYear === 'function'; }
+
+function indiceMes(f) {
+  if (esFecha(f)) return f.getFullYear() * 12 + f.getMonth();
+  var m = String(f || '').trim().toLowerCase().match(/^([a-z]{3})[-\s\/.]*(\d{2}|\d{4})$/);
+  if (!m || MES_IDX[m[1]] === undefined) return null;
+  var a = parseInt(m[2], 10);
+  if (a < 100) a += 2000;
+  return a * 12 + MES_IDX[m[1]];
+}
+
+function indiceMesHoy() {
+  var p = Utilities.formatDate(new Date(), TZ, 'yyyy-MM').split('-');
+  return parseInt(p[0], 10) * 12 + parseInt(p[1], 10) - 1;
+}
+
+function etiquetaMes(i) {
+  return MESES_TXT[i % 12] + '-' + String(Math.floor(i / 12)).slice(-2);
+}
+
+// Devuelve el motivo si la fecha no es coherente con el estado; si lo es, ''.
+function errorFechaHito(estado, fecha, ref) {
+  var e = String(estado || '').trim() || 'No iniciado';
+  var hayFecha = esFecha(fecha) || String(fecha || '').trim() !== '';
+  var i = indiceMes(fecha);
+  var mes = etiquetaMes(ref);
+  if (hayFecha && i === null) return 'la fecha «' + fecha + '» no es válida';
+  if (e === 'No iniciado') {
+    return (i !== null && i < ref)
+      ? 'un hito «No iniciado» no puede tener fecha anterior a ' + mes + ': actualiza el estado o reprográmalo con una nueva fecha'
+      : '';
+  }
+  if (['Cumplido', 'En proceso', 'Reprogramado'].indexOf(e) < 0) return '';
+  if (i === null) return 'un hito «' + e + '» necesita fecha de cumplimiento';
+  if (e === 'Cumplido' && i > ref) return 'un hito «Cumplido» no puede tener fecha posterior a ' + mes;
+  if (e === 'En proceso' && i < ref)
+    return 'un hito «En proceso» no puede tener fecha anterior a ' + mes + ': si no se cumplió en su fecha, márcalo «Reprogramado» con una nueva fecha';
+  if (e === 'Reprogramado' && i < ref) return 'un hito «Reprogramado» debe tener una nueva fecha desde ' + mes;
+  return '';
+}
+
+// Mensaje con todos los hitos incoherentes de una lista; '' si no hay ninguno.
+function errorFechas(hitos) {
+  var ref = indiceMesHoy();
+  var errores = [];
+  (hitos || []).forEach(function(h) {
+    var err = errorFechaHito(h.estadoCumplimiento, h.fechaCumplimiento, ref);
+    if (err) errores.push('«' + (h.nombre || h.codhito) + '»: ' + err);
+  });
+  return errores.length
+    ? 'Fechas de hitos incoherentes. Corrige antes de guardar o validar — ' + errores.join(' | ')
+    : '';
+}
+
+// CODHITOS vigentes del Maestro de hitos → { 'COD-1-1': true }; null si no se encuentra.
+function leerHitosVigentes(ss) {
+  var hojas = ss.getSheets(), hoja = null;
+  for (var k = 0; k < hojas.length; k++) {
+    if (hojas[k].getSheetId() === GID_MAESTRO_HITOS) { hoja = hojas[k]; break; }
+  }
+  if (!hoja) return null;
+  var datos = hoja.getDataRange().getValues();
+  for (var h = 0; h < Math.min(5, datos.length); h++) {
+    var enc = datos[h].map(function(x) { return String(x).trim(); });
+    var cHit = enc.indexOf('CODHITOS'), cVig = enc.indexOf('Vigente');
+    if (cHit < 0) continue;
+    var vig = {};
+    for (var r = h + 1; r < datos.length; r++) {
+      var c = String(datos[r][cHit]).trim();
+      if (!c) continue;
+      if (cVig >= 0 && String(datos[r][cVig]).trim().toUpperCase() === 'NO') continue;
+      vig[c] = true;
+    }
+    return vig;
+  }
+  return null;
+}
+
+// Hitos que quedarían publicados: los de Prev (solo vigentes) con los enviados encima.
+function hitosEfectivos(hitosPrev, enviados, vigentes) {
+  var mapa = {}, orden = [];
+  function poner(h) {
+    var c = String(h.codhito || '').trim();
+    if (!c) return;
+    if (!(c in mapa)) orden.push(c);
+    mapa[c] = h;
+  }
+  (hitosPrev || []).forEach(function(h) {
+    var c = String(h.codhito || '').trim();
+    if (!vigentes || vigentes[c]) poner(h);
+  });
+  (enviados || []).forEach(poner);
+  return orden.map(function(c) { return mapa[c]; });
+}
+
+
 // ── PUNTO DE ENTRADA ───────────────────────────────────────────────────────
 function doPost(e) {
   try {
@@ -153,6 +265,8 @@ function crearCronometro(nombreAccion) {
 function registrarHojaRuta(datos) {
   var errMotivo = errorMotivos(datos.hitos);
   if (errMotivo) return { ok: false, mensaje: errMotivo };
+  var errFechas = errorFechas(datos.hitos);
+  if (errFechas) return { ok: false, mensaje: errFechas };
   var marca = crearCronometro('registrar ' + datos.codigo);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -242,7 +356,7 @@ function registrarHojaRuta(datos) {
 //   · validarLote     → varias intervenciones ("Guardar cambios"). Solo estado de
 //                       validación y observación.
 // NO actualiza el corte (col A). Sí escribe en Histórico para trazabilidad.
-// Publica en Estado Actual si está Validado y NO requiere OGAME (ver requiereOgame).
+// NO publica: desde dic-2026 todo se publica con el visto bueno de OGAME (validarOgame).
 
 function validarRegistro(datos) {
   var r = ejecutarValidaciones([datos], datos.registradoPor || '', 'validar ' + datos.codigo);
@@ -282,21 +396,14 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
   // ── FASE 1: lectura ──
   var hojaPrev  = ss.getSheetByName(HOJA_PREV_INTERV);
   var hojaPrevH = prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS));
-  var hojaEst   = ss.getSheetByName(HOJA_ESTADO_INTERV);
-  var hojaEstH  = prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS));
   var hojaHist  = ss.getSheetByName(HOJA_HIST_INTERV);
 
   var prev  = leerTabla(hojaPrev, 9);
   var prevH = leerTabla(hojaPrevH, NCOL_HITOS);
-  var est   = leerTabla(hojaEst, 2);
-  var estH  = leerTabla(hojaEstH, 4);
-  var info  = leerInfoMaestro(ss);          // { per: {...}, resp: {...} }
-  var usuariosOgame = leerUsuariosOgame(ss); // { 'OGAME-2': true, ... }
 
   var filaPrev = indexarFilas(prev, 1);    // COD INTERNO → fila
   var filaPrevH = indexarFilas(prevH, 3);  // CODHITO → fila
-  var filaEst  = indexarFilas(est, 1);
-  var filaEstH = indexarFilas(estH, 3);
+  var vigentes  = leerHitosVigentes(ss);   // para la coherencia de fechas
   var hitosPorCod = {};
   prevH.forEach(function(f) {
     var c = String(f[1]).trim();
@@ -308,8 +415,6 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
   // Próximas filas libres (se calculan ahora, antes de escribir nada)
   var sigHist  = siguienteFilaLibre(hojaHist);
   var sigPrevH = siguienteFilaLibre(hojaPrevH);
-  var sigEst   = siguienteFilaLibre(hojaEst);
-  var sigEstH  = siguienteFilaLibre(hojaEstH);
   marca('lectura terminada');
 
   // ── FASE 2: escritura ──
@@ -329,10 +434,18 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
       return;
     }
     var f = prev[fila - 2];
+    var vTxt = (item.validado || '').toString().toLowerCase();
+    // Fechas: se revisan los hitos editados y, si valida, todos los que quedarían vigentes
+    var errFechas = errorFechas((vTxt === 'sí' || vTxt === 'si')
+      ? hitosEfectivos(hitosPorCod[codigo], item.hitos, vigentes)
+      : item.hitos);
+    if (errFechas) {
+      resultados.push({ codigo: codigo, ok: false, mensaje: errFechas });
+      return;
+    }
     var corte  = f[0];
     var nombre = item.nombre || f[2];
     var estado = item.estado !== undefined ? item.estado : f[3];
-    var avance = f[4];
     var validadoTxt = (item.validado || '').toString().toLowerCase();
     var esValidado  = validadoTxt === 'sí' || validadoTxt === 'si';
     var estadoVal   = item.estadoVal || (esValidado ? 'Validado' : 'Pendiente');
@@ -342,11 +455,15 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
     if (item.estado !== undefined) {
       hojaPrev.getRange(fila, 3, 1, 2).setValues([[nombre, estado]]);
     }
-    // Prev - Interv: F, G, H — NO se toca A (corte) ni I (Validado OGAME)
+    // Prev - Interv: F, G, H — NO se toca A (corte).
     hojaPrev.getRange(fila, 6, 1, 3).setValues([[esValidado ? 'Sí' : 'No', estadoVal, observacion]]);
+    // I (Validado OGAME): si el órgano cambió el contenido o retiró su validación,
+    // el visto bueno OGAME anterior ya no corresponde y vuelve a "No".
+    if (item.estado !== undefined || (item.hitos && item.hitos.length > 0) || !esValidado) {
+      hojaPrev.getRange(fila, 9).setValue('No');
+    }
 
     // Prev - Hitos (solo si vienen editados desde el lápiz)
-    var hitos = hitosPorCod[codigo] || [];
     if (item.hitos && item.hitos.length > 0) {
       item.hitos.forEach(function(h) {
         var vals = filaHito(corte, codigo, nombre, h);
@@ -354,35 +471,13 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
         if (!fh) { fh = sigPrevH++; filaPrevH[String(h.codhito).trim()] = fh; }
         hojaPrevH.getRange(fh, 1, 1, NCOL_HITOS).setValues([vals]);
       });
-      hitos = item.hitos;
     }
 
     // Histórico (se escribe todo junto al final)
     filasHistorico.push([corte, codigo, nombre, estado, '', '', registradoPor, fechaHora]);
 
-    // Publicación: validado y sin paso OGAME pendiente
-    var publicado = false;
-    if (esValidado && !requiereOgame(codigo, info, usuariosOgame, item.periodicidad)) {
-      if (filaEst[codigo]) {
-        hojaEst.getRange(filaEst[codigo], 1, 1, 5).setValues([[corte, codigo, nombre, estado, avance]]);
-      } else {
-        filaEst[codigo] = sigEst++;
-        hojaEst.getRange(filaEst[codigo], 1, 1, 7)
-               .setValues([[corte, codigo, nombre, estado, avance, 'No', 'Sí']]);
-      }
-      hitos.forEach(function(h) {
-        var ch = String(h.codhito).trim();
-        if (!ch) return;
-        if (!filaEstH[ch]) filaEstH[ch] = sigEstH++;
-        hojaEstH.getRange(filaEstH[ch], 1, 1, NCOL_HITOS)
-                .setValues([filaHito(corte, codigo, nombre, { codhito: ch, nombre: h.nombre,
-                  fechaCumplimiento: h.fechaCumplimiento, estadoCumplimiento: h.estadoCumplimiento,
-                  motivo: h.motivo })]);
-      });
-      publicado = true;
-    }
-
-    resultados.push({ codigo: codigo, ok: true, publicado: publicado });
+    // Sin publicación: la validación del órgano deja el registro listo para OGAME.
+    resultados.push({ codigo: codigo, ok: true, publicado: false });
   });
 
   if (filasHistorico.length) {
@@ -411,6 +506,8 @@ function indexarFilas(tabla, columna) {
 function validarOgame(datos) {
   var errMotivo = errorMotivos(datos.hitos);
   if (errMotivo) return { ok: false, mensaje: errMotivo };
+  var errEditados = errorFechas(datos.hitos);
+  if (errEditados) return { ok: false, mensaje: errEditados };
   var marca = crearCronometro('ogame ' + datos.codigo);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -433,6 +530,21 @@ function validarOgame(datos) {
 
     var filaData = hojaPrev.getRange(filaPrev, 1, 1, 9).getValues()[0];
     var fechaCorteExistente = filaData[0];
+
+    // Nivel 1 antes del nivel 2: el visto bueno OGAME exige que el órgano haya validado,
+    // salvo que la intervención no tenga órgano ("-" o vacío en el Maestro).
+    if (esValidado && !sinOrgano(leerInfoMaestro(ss).org[String(datos.codigo).trim()]) &&
+        String(filaData[6]).trim() !== 'Validado') {
+      return { ok: false, mensaje: 'El órgano aún no valida este registro: el visto bueno OGAME ' +
+                                   'se habilita cuando el órgano lo valide.' };
+    }
+    // Fechas coherentes en todos los hitos vigentes que se publicarían
+    if (esValidado) {
+      var errFechas = errorFechas(hitosEfectivos(
+        leerHitosPorCodigo(prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS)), datos.codigo),
+        datos.hitos, leerHitosVigentes(ss)));
+      if (errFechas) return { ok: false, mensaje: errFechas };
+    }
 
     // Si OGAME editó contenido, actualizar D y E además de I
     var nombre = datos.nombre || filaData[2];
@@ -567,9 +679,10 @@ function obtenerHojaMaestro(ss) {
   return null;
 }
 
-// Devuelve { per: { 'COD-1': 'MENSUAL', ... }, resp: { 'COD-1': 'OGAME-2', ... } }
+// Devuelve { per: { 'COD-1': 'MENSUAL', ... }, resp: { 'COD-1': 'OGAME-2', ... },
+//            org: { 'COD-1': 'VMT', 'APN-1': '-', ... } }
 function leerInfoMaestro(ss) {
-  var info = { per: {}, resp: {} };
+  var info = { per: {}, resp: {}, org: {} };
   var hoja = obtenerHojaMaestro(ss);
   if (!hoja) {
     console.log('No se encontró el maestro con gid ' + GID_MAESTRO_INTERV);
@@ -582,14 +695,16 @@ function leerInfoMaestro(ss) {
     var cCod = enc.indexOf('COD INTERNO');
     var cPer = enc.indexOf('Periodicidad');
     var cRes = enc.indexOf('Responsable OGAME');
+    var cOrg = enc.indexOf('Órgano');
     if (cCod >= 0 && cPer >= 0) {
       for (var r = h + 1; r < datos.length; r++) {
         var cod = String(datos[r][cCod]).trim();
         if (!cod) continue;
         info.per[cod] = String(datos[r][cPer]).trim().toUpperCase();
         info.resp[cod] = cRes >= 0 ? String(datos[r][cRes]).trim() : '';
+        if (cOrg >= 0) info.org[cod] = String(datos[r][cOrg]).trim();
       }
-      if (cRes < 0) console.log('El maestro no tiene la columna "Responsable OGAME": no se exigirá OGAME');
+      if (cOrg < 0) console.log('El maestro no tiene la columna "Órgano": se exigirá siempre la validación del órgano');
       return info;
     }
   }
@@ -630,17 +745,12 @@ function leerUsuariosOgame(ss) {
   return usuarios;
 }
 
-// ¿Esta intervención necesita el visto bueno de OGAME para publicarse?
-//   · Mensual → nunca.
-//   · Otra periodicidad → solo si "Responsable OGAME" es un usuario OGAME de Accesos.
-function requiereOgame(codigo, info, usuariosOgame, periodicidadRespaldo) {
-  var cod = String(codigo).trim();
-  var per = info.per[cod] || String(periodicidadRespaldo || '').toUpperCase();
-  if (per === 'MENSUAL') return false;
-  // Comparación exacta (mayúsculas incluidas), igual que la vista OGAME de la página:
-  // si no coincide exactamente, ningún especialista la vería y quedaría trabada.
-  var resp = String(info.resp[cod] || '').trim();
-  return resp !== '' && usuariosOgame[resp] === true;
+// ¿La intervención no tiene validador de nivel 1? Órgano "-" o vacío en el Maestro.
+// Si el código no está en el Maestro (org undefined) se exige el órgano, por seguridad.
+function sinOrgano(org) {
+  if (org === undefined || org === null) return false;
+  var o = String(org).trim();
+  return o === '' || o === '-';
 }
 
 
@@ -722,96 +832,6 @@ function siguienteFilaLibre(hoja) {
 }
 
 
-// ── REPARACIÓN (ejecutar a mano) ─────────────────────────────────────────
-// Publica en Estado Actual todas las intervenciones que ya están validadas por
-// su órgano en Prev - Interv (col F = Sí) y que NO requieren OGAME:
-// todas las mensuales y las semanales sin responsable OGAME válido.
-// Sirve para publicar de una vez las que quedaron esperando un visto bueno de
-// OGAME que nadie podía dar. No toca el corte (usa la fecha de Prev) ni cambia Prev.
-// Se puede ejecutar más de una vez sin duplicar nada.
-function republicarValidadosSinOgame() {
-  var t0 = Date.now();
-  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-
-  // ── Fase 1: lectura ──
-  var info     = leerInfoMaestro(ss);
-  var usrOgame = leerUsuariosOgame(ss);
-  var hojaEst  = ss.getSheetByName(HOJA_ESTADO_INTERV);
-  var hojaEstH = prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS));
-
-  var prev  = leerTabla(ss.getSheetByName(HOJA_PREV_INTERV), 9);
-  var prevH = leerTabla(prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS)), NCOL_HITOS);
-  var est   = leerTabla(hojaEst, 2);   // solo A:B, para ubicar cada código
-  var estH  = leerTabla(hojaEstH, 4);  // solo A:D, para ubicar cada hito
-
-  var filaEst = {};
-  est.forEach(function(f, i) {
-    var c = String(f[1]).trim();
-    if (c) filaEst[c] = i + 2;
-  });
-  var filaEstH = {};
-  estH.forEach(function(f, i) {
-    var c = String(f[3]).trim();
-    if (c) filaEstH[c] = i + 2;
-  });
-  var hitosPorCod = {};
-  prevH.forEach(function(f) {
-    var c = String(f[1]).trim();
-    if (!c) return;
-    (hitosPorCod[c] = hitosPorCod[c] || []).push(f);
-  });
-  console.log('Lectura terminada: ' + (Date.now() - t0) + ' ms');
-
-  // ── Fase 2: armar los cambios en memoria ──
-  var cambiosInterv = [];
-  var cambiosHitos  = [];
-  var nuevasInterv  = [];
-  var nuevosHitos   = [];
-  var publicadas    = [];
-
-  prev.forEach(function(f) {
-    var codigo   = String(f[1]).trim();
-    var validado = String(f[5]).trim().toLowerCase();
-    if (!codigo) return;
-    if (validado !== 'sí' && validado !== 'si') return;
-    if (!info.per[codigo]) return;                       // no está en el maestro
-    if (requiereOgame(codigo, info, usrOgame)) return;   // espera a OGAME
-
-    var valores = [f[0], codigo, f[2], f[3], f[4]];
-    if (filaEst[codigo]) cambiosInterv.push({ fila: filaEst[codigo], valores: valores });
-    else                 nuevasInterv.push(valores.concat(['No', 'Sí']));
-
-    (hitosPorCod[codigo] || []).forEach(function(h) {
-      var codhito = String(h[3]).trim();
-      if (!codhito) return;
-      var vh = [f[0], codigo, f[2], codhito, h[4], h[5], h[6], h[6] === 'Reprogramado' ? h[7] : ''];
-      if (filaEstH[codhito]) cambiosHitos.push({ fila: filaEstH[codhito], valores: vh });
-      else                   nuevosHitos.push(vh);
-    });
-
-    publicadas.push(codigo);
-  });
-
-  // ── Fase 3: escritura (sin lecturas intermedias) ──
-  cambiosInterv.forEach(function(c) {
-    hojaEst.getRange(c.fila, 1, 1, 5).setValues([c.valores]);
-  });
-  cambiosHitos.forEach(function(c) {
-    hojaEstH.getRange(c.fila, 1, 1, NCOL_HITOS).setValues([c.valores]);
-  });
-  if (nuevasInterv.length) escribirFilas(hojaEst, nuevasInterv);
-  if (nuevosHitos.length)  escribirFilas(hojaEstH, nuevosHitos);
-
-  Logger.log('Publicadas ' + publicadas.length + ' intervenciones validadas sin paso OGAME (' +
-             nuevasInterv.length + ' nuevas en Estado Actual) en ' +
-             Math.round((Date.now() - t0) / 1000) + ' s: ' + publicadas.join(', '));
-}
-
-// Nombre anterior: se mantiene para no romper nada que lo invoque
-function republicarMensualesValidados() {
-  republicarValidadosSinOgame();
-}
-
 // Lee desde la fila 2 hasta la última, las primeras "ancho" columnas.
 function leerTabla(hoja, ancho) {
   var ultima = hoja.getLastRow();
@@ -852,22 +872,20 @@ function probarPeriodicidad() {
   codigos.slice(0, 10).forEach(function(c) { Logger.log('  ' + c + ' → ' + mapa[c]); });
 }
 
-// Resume qué intervenciones exigirán OGAME con la regla nueva. No escribe nada.
+// Resume el flujo de validación con la regla de dic-2026. No escribe nada.
 function probarReglaOgame() {
   var ss   = SpreadsheetApp.openById(SPREADSHEET_ID);
   var info = leerInfoMaestro(ss);
   var usr  = leerUsuariosOgame(ss);
   Logger.log('Usuarios OGAME en Accesos: ' + Object.keys(usr).join(', '));
-  var conOgame = [], sinOgame = 0, mensuales = 0;
+  var sinOrg = [], asignadas = 0, todos = 0;
   Object.keys(info.per).forEach(function(c) {
-    if (info.per[c] === 'MENSUAL') { mensuales++; return; }
-    if (requiereOgame(c, info, usr)) conOgame.push(c + ' → ' + info.resp[c]);
-    else sinOgame++;
+    if (sinOrgano(info.org[c])) sinOrg.push(c);
+    if (usr[String(info.resp[c] || '').trim()] === true) asignadas++; else todos++;
   });
-  Logger.log('Mensuales (publican al validar el órgano): ' + mensuales);
-  Logger.log('No mensuales SIN responsable OGAME (publican al validar el órgano): ' + sinOgame);
-  Logger.log('No mensuales CON responsable OGAME (esperan a OGAME): ' + conOgame.length);
-  conOgame.slice(0, 30).forEach(function(x) { Logger.log('  ' + x); });
+  Logger.log('Sin órgano (pasan directo a OGAME): ' + sinOrg.length + ' → ' + sinOrg.join(', '));
+  Logger.log('Con responsable OGAME asignado: ' + asignadas);
+  Logger.log('Sin asignar (las ve cualquier especialista OGAME): ' + todos);
 }
 
 // ⚠ Las funciones siguientes ESCRIBEN una intervención ficticia "PRUEBA-1" en la

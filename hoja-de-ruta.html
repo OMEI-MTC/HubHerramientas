@@ -228,6 +228,29 @@
   .mes-item:hover { background: var(--gris-bg); }
   .mes-item input { width: auto; cursor: pointer; accent-color: var(--azul); }
 
+  /* ── INDICADOR DE REVISIÓN (edición, validación y OGAME) ── */
+  #indicador-revision { display:none; margin:0 0 14px; padding:10px 14px; background:#fff;
+    border:1px solid #E5E7EB; border-radius:10px; font-size:12.5px; color:var(--texto-2); }
+  #indicador-revision.visible { display:block; }
+  .irev-cab { display:flex; justify-content:space-between; gap:10px; margin-bottom:7px; font-size:12px; }
+  .irev-barra { display:flex; height:8px; border-radius:4px; overflow:hidden; gap:2px; background:#F1F3F6; margin-bottom:8px; }
+  .irev-barra span { display:block; cursor:pointer; transition:opacity .15s; }
+  .irev-leyenda { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .irev-item { display:flex; align-items:center; gap:6px; padding:3px 6px; border-radius:6px; cursor:pointer;
+    border:1px solid transparent; background:none; font:inherit; color:inherit; text-align:left; }
+  .irev-item:hover { background:var(--gris-bg); }
+  .irev-item.on { border-color:#B9C6D8; background:#F3F6FA; }
+  .irev-item b { color:var(--texto); font-weight:700; }
+  .irev-dot { width:9px; height:9px; border-radius:2px; flex-shrink:0; }
+  #indicador-revision.filtrando .irev-barra span:not(.on) { opacity:.35; }
+  /* Hito con fecha incoherente */
+  .badge-incoh { display:inline-block; margin-top:4px; padding:1px 7px; border-radius:6px; font-size:10.5px;
+    font-weight:700; background:#FDECEC; color:#B42318; cursor:help; white-space:nowrap; }
+  .val-bloqueo { margin-top:6px; font-size:10.5px; color:#B42318; font-weight:600; line-height:1.3; }
+  .hito-err { display:none; margin-top:4px; color:#B42318; font-size:11.5px; line-height:1.35; }
+  .hito-err.visible { display:block; }
+  select.err-fecha { border-color:#D92D20 !important; background:#FFF6F5; }
+
   /* ── TOOLBAR ── */
   .toolbar {
     padding: 0 0 16px;
@@ -980,6 +1003,9 @@
       </div>
     </div>
 
+    <!-- INDICADOR DE REVISIÓN (solo en edición, validación y OGAME) -->
+    <div id="indicador-revision" aria-live="polite"></div>
+
     <!-- TOOLBAR -->
     <div class="toolbar">
       <div class="toolbar-info" id="resumen-info">Cargando...</div>
@@ -1104,6 +1130,11 @@
     </div>
     <div class="modal-body">
 
+      <!-- Aviso: intervención sin órgano (adscritos) — pasa directo a OGAME -->
+      <div id="m-aviso-organo" style="display:none;margin-bottom:14px;padding:9px 12px;border-radius:8px;background:#EEF4FB;color:#1F3B63;font-size:12.5px;line-height:1.45">
+        Esta intervención no tiene validación del órgano: al guardar pasa a revisión de OGAME.
+      </div>
+
       <!-- SECCIÓN INTERVENCIÓN -->
       <div class="modal-seccion">
         <div class="modal-seccion-titulo">Estado de la intervención</div>
@@ -1141,7 +1172,7 @@
         <div class="modal-seccion-titulo">Validación</div>
         <div class="validar-wrap">
           <input type="checkbox" id="m-validado">
-          <label for="m-validado" id="m-validado-label">Validar este registro y publicarlo en la vista principal</label>
+          <label for="m-validado" id="m-validado-label">Validar este registro (pasa a revisión de OGAME para su publicación)</label>
         </div>
       </div>
 
@@ -1233,6 +1264,8 @@ let intervModal  = null; // intervención abierta en modal
 let viceSet = new Set(); // se rellena en cargarDatos()
 // Órganos subordinados de cada Viceministerio: { 'VMT': Set{...}, 'VMC': Set{...} }
 let viceOrganos = {};
+// Usuarios con Tipo de Usuario = OGAME en Accesos (para saber si «Responsable OGAME» es un usuario real)
+let usuariosOgame = new Set();
 
 // ── POST AL BACKEND (Apps Script) ──────────────────────────────────────────────
 // Centraliza las 3 llamadas de escritura y, sobre todo, distingue POR QUÉ falla.
@@ -1336,6 +1369,7 @@ async function cargarDatos() {
     // Hoja Accesos: Órgano | Contraseña | Usuario | Tipo de Usuario
     accesos = {};
     accesosPorOficina = {};
+    usuariosOgame = new Set();
     parseTSV(tsvAccesos).forEach(f => {
       const org     = (f['Órgano']         || '').trim();
       const clave   = (f['Contraseña']     || '').trim();
@@ -1345,6 +1379,7 @@ async function cargarDatos() {
       accesos[org] = clave; // legado
       if (!accesosPorOficina[org]) accesosPorOficina[org] = [];
       accesosPorOficina[org].push({ usuario, clave, tipo });
+      if (tipo.toUpperCase() === 'OGAME' && usuario) usuariosOgame.add(usuario);
     });
 
     // 1) Maestro de intervenciones
@@ -1381,6 +1416,8 @@ async function cargarDatos() {
         tipo:            f['Tipo'] || 'Intervenciones',
         periodicidad:    (f['Periodicidad'] || '').trim(),
         respOgame:       (f['Responsable OGAME'] || '').trim(),
+        // Sin validador de nivel 1 (adscritos): Órgano "-" o vacío → pasa directo a OGAME
+        sinOrgano:       ['', '-'].includes((f['Órgano'] || '').trim()),
         hitos:           []
       };
     });
@@ -1420,7 +1457,7 @@ async function cargarDatos() {
     intervenciones.forEach(i => {
       const v = (i.vice || '').trim();
       const o = (i.organo || '').trim();
-      if (!v || !o) return;
+      if (!v || v === '-' || !o) return;   // "-" = sin órgano (adscritos): no hay validador de nivel 1
       if (!viceOrganos[v]) viceOrganos[v] = new Set();
       viceOrganos[v].add(o);
       viceSet.add(v);
@@ -1730,27 +1767,14 @@ function entrarModo(modo, oficina, usuario) {
   const per = periodicidadActiva ? ` · ${etiquetaPeriodicidad(periodicidadActiva)}` : '';
   const toastMsg = modo === 'edicion'    ? `Edición${per}: ${usuarioActivo}` :
                    modo === 'validacion' ? `Validación${per}: ${oficina}` :
-                   modo === 'ogame'      ? `Modo OGAME: ${usuarioActivo}` :
+                   modo === 'ogame'      ? `Modo OGAME${per}: ${usuarioActivo}` :
                                           'Modo gestión de hitos activado';
   mostrarToast(toastMsg, 'exito');
 }
 
 function salirModo() {
-  // Si salimos de validación, sincronizar los registros validados
-  // a estadoInterv/estadoHitos para que la vista general los muestre
-  // sin esperar el caché del TSV de Google Sheets.
-  if (esValidacion()) {
-    Object.keys(prevInterv).forEach(cod => {
-      if (prevInterv[cod] && prevInterv[cod].validado) {
-        estadoInterv[cod] = Object.assign({}, prevInterv[cod]);
-      }
-    });
-    Object.keys(prevHitos).forEach(codhito => {
-      if (prevHitos[codhito]) {
-        estadoHitos[codhito] = Object.assign({}, prevHitos[codhito]);
-      }
-    });
-  }
+  // (Desde dic-2026 la validación del órgano no publica: la vista general solo cambia
+  //  con el visto bueno OGAME, así que al salir de validación no se copia nada.)
   modoApp = 'general';
   oficinaEdicion = '';
   sessionStorage.removeItem('hdr_modo');
@@ -1759,6 +1783,7 @@ function salirModo() {
   sessionStorage.removeItem('hdr_periodicidad');
   sessionStorage.removeItem('hdr_tipo');
   usuarioActivo = '';
+  filtroRevision = '';
   organoSeleccion.clear();
   estadoCumplSeleccion.clear();
   periodicidadActiva = '';
@@ -1798,7 +1823,9 @@ function aplicarModo() {
       : modoApp === 'validacion'
       ? `<strong>Validación${per} — ${esc(oficinaEdicion)}</strong> · revisando y validando registros de tus órganos subordinados`
       : modoApp === 'ogame'
-      ? `<strong>Modo OGAME — ${esc(usuarioActivo)}</strong> · revisando y validando intervenciones de la Cartera Priorizada (quincenales) asignadas`
+      ? (periodicidadActiva === 'Mensual'
+          ? `<strong>Modo OGAME · Mensual — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones mensuales de la Hoja de Ruta (las asignadas a ti y las sin asignar)`
+          : `<strong>Modo OGAME · Quincenal — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones de la Cartera Priorizada (las asignadas a ti y las sin asignar)`)
       : `<strong>Modo gestión de hitos activo</strong> · habilita o bloquea la edición de hitos por intervención`;
     // En modo edición: fijar organoSeleccion a la oficina del usuario
     if (modoApp === 'edicion') {
@@ -1849,6 +1876,56 @@ function activarVistaSegunModo() {
 
 // Utilidades de fecha de cumplimiento (formato "mmm-aa" en español)
 const MESES_ABR = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+
+// ── COHERENCIA FECHA / ESTADO DEL HITO (desde dic-2026; misma regla en el Apps Script) ──
+// Mes de referencia = mes del día en que se guarda o valida.
+//   Cumplido → fecha obligatoria, hasta el mes actual · En proceso → fecha obligatoria, desde el mes actual
+//   Reprogramado → nueva fecha obligatoria, desde el mes actual · No iniciado → sin fecha o desde el mes actual
+const MES_IDX = { ene:0, feb:1, mar:2, abr:3, may:4, jun:5, jul:6, ago:7, sep:8, set:8, oct:9, nov:10, dic:11 };
+function indiceMes(f) {
+  const m = String(f || '').trim().toLowerCase().match(/^([a-z]{3})[-\s\/.]*(\d{2}|\d{4})$/);
+  if (!m || MES_IDX[m[1]] === undefined) return null;
+  let a = parseInt(m[2], 10);
+  if (a < 100) a += 2000;
+  return a * 12 + MES_IDX[m[1]];
+}
+function indiceMesHoy() { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); }
+function etiquetaMesIdx(i) { return MESES_ABR[i % 12] + '-' + String(Math.floor(i / 12)).slice(-2); }
+function errorFechaHito(estado, fecha, ref) {
+  if (ref === undefined) ref = indiceMesHoy();
+  const e = String(estado || '').trim() || 'No iniciado';
+  const hayFecha = String(fecha || '').trim() !== '';
+  const i = indiceMes(fecha);
+  const mes = etiquetaMesIdx(ref);
+  if (hayFecha && i === null) return `La fecha «${fecha}» no es válida.`;
+  if (e === 'No iniciado') {
+    return (i !== null && i < ref)
+      ? `Un hito «No iniciado» no puede tener fecha anterior a ${mes}: actualiza el estado o reprográmalo con una nueva fecha.`
+      : '';
+  }
+  if (!['Cumplido', 'En proceso', 'Reprogramado'].includes(e)) return '';
+  if (i === null) return `Un hito «${e}» necesita fecha de cumplimiento.`;
+  if (e === 'Cumplido' && i > ref) return `Un hito «Cumplido» no puede tener fecha posterior a ${mes}.`;
+  if (e === 'En proceso' && i < ref)
+    return `Un hito «En proceso» no puede tener fecha anterior a ${mes}: si no se cumplió en su fecha, márcalo «Reprogramado» con una nueva fecha.`;
+  if (e === 'Reprogramado' && i < ref) return `Un hito «Reprogramado» debe tener una nueva fecha desde ${mes}.`;
+  return '';
+}
+// Hitos vigentes de una intervención con fecha incoherente, según lo registrado (vista actual)
+function hitosIncoherentes(interv) {
+  return (interv?.hitos || []).map(h => {
+    const eh = vistaHitos[h.codhito] || {};
+    const msg = errorFechaHito(estadoHito(eh), eh.fechaCumplimiento);
+    return msg ? { nombre: h.nombre, msg } : null;
+  }).filter(Boolean);
+}
+function avisoIncoherentes(interv) {
+  const lista = hitosIncoherentes(interv);
+  return lista.length
+    ? `Corrige las fechas de ${lista.length === 1 ? '1 hito' : lista.length + ' hitos'} antes de validar: ` +
+      lista.map(x => `«${x.nombre}» — ${x.msg}`).join(' ')
+    : '';
+}
 // Años disponibles en el selector mes-año del modal (2025 a 2035)
 const ANIOS_SELECT = [2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
 
@@ -2214,13 +2291,13 @@ function aplicarFiltros() {
   filtradas = intervenciones.filter(i => {
     if (esEdicion()    && i.organo !== oficinaEdicion) return false;
     if (esValidacion() && !orgSubordinados.has(i.organo)) return false;
-    // Modo OGAME: ver solo las intervenciones asignadas a este usuario
-    if (esOgame() && i.respOgame !== usuarioActivo) return false;
-    // Filtro de periodicidad (en edición, validación y OGAME)
-    if ((esEdicion() || esValidacion()) && periodicidadActiva &&
+    // Modo OGAME: si «Responsable OGAME» es un usuario OGAME, solo él la ve;
+    // si dice NO APLICA o está vacío, la ven todos los especialistas OGAME.
+    if (esOgame() && !visibleParaOgame(i)) return false;
+    // Filtro de periodicidad (en edición, validación y OGAME): botón Quincenal = Cartera
+    // Priorizada (SEMANAL en el Maestro); botón Mensual = resto de la Hoja de Ruta (MENSUAL)
+    if ((esEdicion() || esValidacion() || esOgame()) && periodicidadActiva &&
         (i.periodicidad || '').trim().toUpperCase() !== periodicidadActiva.toUpperCase()) return false;
-    // OGAME solo ve la Cartera Priorizada (SEMANAL en el Maestro = quincenal)
-    if (esOgame() && (i.periodicidad || '').trim().toUpperCase() !== 'SEMANAL') return false;
     if (vGrupo  && i.grupo !== vGrupo)  return false;
     if (vVice   && i.vice  !== vVice)   return false;
     if (organoSeleccion.size > 0 && !organoSeleccion.has(i.organo)) return false;
@@ -2272,8 +2349,71 @@ function aplicarFiltros() {
     return true;
   });
 
+  // Indicador de revisión: cuenta sobre la lista filtrada y, si hay un tramo elegido, filtra por él
+  renderIndicadorRevision(filtradas);
+  if (filtroRevision && (esEdicion() || esValidacion() || esOgame())) {
+    filtradas = filtradas.filter(i => estadoRevision(i) === filtroRevision);
+  }
+
   refrescarOpcionesFiltros();
   renderTabla();
+}
+
+// ── INDICADOR DE REVISIÓN ──────────────────────────────────────────────────────
+// Periodo en curso: mensual = mes calendario; quincenal (SEMANAL en el Maestro) = 1–15 o 16–fin de mes.
+let filtroRevision = '';   // '' | 'sin' | 'organo' | 'ogame' | 'validada'
+const TRAMOS_REVISION = [
+  { k: 'sin',      label: 'Sin reporte',      color: '#B4B2A9', ayuda: 'Sin registro en el periodo en curso' },
+  { k: 'organo',   label: 'Pendiente órgano', color: '#EF9F27', ayuda: 'Registradas; el órgano aún no valida (incluye observadas)' },
+  { k: 'ogame',    label: 'Pendiente OGAME',  color: '#378ADD', ayuda: 'Validadas por el órgano o sin órgano; falta el visto bueno OGAME' },
+  { k: 'validada', label: 'Validadas',        color: '#639922', ayuda: 'Con visto bueno OGAME (publicadas)' }
+];
+function inicioPeriodo(per) {
+  const d = new Date();
+  const quincenal = String(per || '').trim().toUpperCase() === 'SEMANAL';
+  return new Date(d.getFullYear(), d.getMonth(), quincenal && d.getDate() > 15 ? 16 : 1);
+}
+function fechaRegADate(s) {
+  const m = String(s || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+}
+function estadoRevision(i) {
+  const est = prevInterv[i.codigo] || {};
+  const f = fechaRegADate(est.fechaReg);
+  if (!f || f < inicioPeriodo(periodicidadActiva || i.periodicidad)) return 'sin';
+  if (est.validadoOgame || estadoOgame(i.codigo, est) === 'publicado') return 'validada';
+  if (!i.sinOrgano && (est.estadoVal || 'Pendiente') !== 'Validado') return 'organo';
+  return 'ogame';
+}
+function renderIndicadorRevision(lista) {
+  const box = document.getElementById('indicador-revision');
+  if (!box) return;
+  if (!(esEdicion() || esValidacion() || esOgame())) { box.classList.remove('visible'); box.innerHTML = ''; return; }
+  const n = { sin: 0, organo: 0, ogame: 0, validada: 0 };
+  lista.forEach(i => { n[estadoRevision(i)]++; });
+  const total = lista.length;
+  const desde = inicioPeriodo(periodicidadActiva || 'MENSUAL').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const per = periodicidadActiva ? etiquetaPeriodicidad(periodicidadActiva) : 'Todas';
+  box.classList.add('visible');
+  box.classList.toggle('filtrando', !!filtroRevision);
+  box.innerHTML = `
+    <div class="irev-cab">
+      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · periodo desde ${desde} · ${total} ${total === 1 ? 'intervención' : 'intervenciones'}</span>
+      <span>${filtroRevision ? `<button class="irev-item" style="display:inline;padding:0 4px;color:var(--azul)" onclick="setFiltroRevision('')">Quitar filtro ✕</button>` : 'Clic en un tramo para filtrar'}</span>
+    </div>
+    <div class="irev-barra">
+      ${TRAMOS_REVISION.filter(t => n[t.k]).map(t =>
+        `<span class="${filtroRevision === t.k ? 'on' : ''}" style="flex:${n[t.k]};background:${t.color}" title="${t.label}: ${n[t.k]}" onclick="setFiltroRevision('${t.k}')"></span>`).join('')}
+    </div>
+    <div class="irev-leyenda">
+      ${TRAMOS_REVISION.map(t =>
+        `<button class="irev-item${filtroRevision === t.k ? ' on' : ''}" title="${t.ayuda}" onclick="setFiltroRevision('${t.k}')">
+           <span class="irev-dot" style="background:${t.color}"></span>${t.label} <b>${n[t.k]}</b></button>`).join('')}
+    </div>`;
+}
+function setFiltroRevision(k) {
+  filtroRevision = (filtroRevision === k) ? '' : k;
+  aplicarFiltros();
 }
 
 // Filtro de cartera: '' = Todas, 'pri' = Cartera Priorizada (quincenal), 'nopri' = fuera de la cartera
@@ -2306,6 +2446,7 @@ function limpiarFiltros() {
   renderPriorizadasDropdown(false);
   renderOrganoDropdown();
   renderEstadoCumplDropdown();
+  filtroRevision = '';
   aplicarFiltros();
 }
 
@@ -2394,6 +2535,8 @@ function renderTabla() {
     const obsActual       = est.observacion || '';
     const validadoOgame   = est.validadoOgame || false;
 
+    // Hitos con fecha incoherente: bloquean la validación del órgano y el visto bueno OGAME
+    const nIncoh = (tieneRegistro && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
     const colValidacion = esValidacion()
       ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
           ${tieneRegistro
@@ -2404,6 +2547,7 @@ function renderTabla() {
                    <option value="Observado"  ${estadoValActual==='Observado'  ? 'selected':''}>🔴 Observado</option>
                    <option value="Validado"   ${estadoValActual==='Validado'   ? 'selected':''}>🟢 Validado</option>
                  </select>
+                 ${nIncoh ? `<div class="val-bloqueo">⚠ Corrige ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'} para validar</div>` : ''}
                  <button class="val-obs-btn" onclick="abrirObsModal('${esc(interv.codigo)}')">
                    ✎ Registrar observación
                  </button>
@@ -2420,7 +2564,9 @@ function renderTabla() {
       ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
           ${tieneRegistro
             ? `<div class="val-selector">
-                 <div style="margin-bottom:6px;font-size:11px;color:var(--gris-texto)">Vice: <strong style="color:${estadoValActual==='Validado'?'var(--verde)':estadoValActual==='Observado'?'var(--rojo)':'#8a6200'}">${estadoValActual==='Validado'?'🟢':estadoValActual==='Observado'?'🔴':'🟡'} ${estadoValActual}</strong></div>
+                 <div style="margin-bottom:6px;font-size:11px;color:var(--gris-texto)">Órgano: ${interv.sinOrgano
+                   ? `<strong style="color:var(--gris-texto);font-weight:600">no aplica</strong>`
+                   : `<strong style="color:${estadoValActual==='Validado'?'var(--verde)':estadoValActual==='Observado'?'var(--rojo)':'#8a6200'}">${estadoValActual==='Validado'?'🟢':estadoValActual==='Observado'?'🔴':'🟡'} ${estadoValActual}</strong>`}</div>
                  ${obsActual ? `<div class="val-obs-texto" style="margin-bottom:8px">${esc(obsActual)}</div>` : ''}
                  ${(estOgame === 'validado' || estOgame === 'pendiente')
                    ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:700;color:${validadoOgame?'var(--verde)':'#8a6200'}">
@@ -2428,7 +2574,8 @@ function renderTabla() {
                           onchange="toggleValidacionOgame('${esc(interv.codigo)}', this)"
                           style="width:15px;height:15px;accent-color:var(--verde);cursor:pointer">
                    ${validadoOgame ? '✓ OGAME validado' : 'Pendiente OGAME'}
-                 </label>`
+                 </label>
+                 ${(nIncoh && !validadoOgame) ? `<div class="val-bloqueo">⚠ Corrige ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'} para validar</div>` : ''}`
                    : estOgame === 'publicado'
                      ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">Publicado</span>`
                      : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Espera validación del órgano</span>`}
@@ -2480,7 +2627,10 @@ function renderTabla() {
       const fechaChip = eh.fechaCumplimiento
         ? `<span class="fecha-chip con-fecha">${esc(fechaTexto)}</span>`
         : `<span class="fecha-chip sin-fecha">Sin fecha</span>`;
-      const estadoChip = chipEstadoCumpl(estadoHito(eh), eh);
+      const msgFecha = (esEdicion() || esValidacion() || esOgame())
+        ? errorFechaHito(estadoHito(eh), eh.fechaCumplimiento) : '';
+      const estadoChip = chipEstadoCumpl(estadoHito(eh), eh) +
+        (msgFecha ? `<div><span class="badge-incoh" title="${esc(msgFecha)}">⚠ fecha incoherente</span></div>` : '');
 
       const esUltimo = idx === hitosMostrar.length - 1;
       const bordeInferior = esUltimo ? 'border-bottom:2px solid #CBD5E1' : 'border-bottom:1px solid #E5E7EB';
@@ -2824,7 +2974,7 @@ function abrirModal(codigo) {
     secVal.style.display = 'block';
     const est0 = vistaInterv[codigo] || {};
     chkVal.checked = est0.validado === true;
-    lblVal.textContent = 'Validar este registro y publicarlo en la vista principal';
+    lblVal.textContent = 'Validar este registro (pasa a revisión de OGAME para su publicación)';
   } else if (esOgame()) {
     // OGAME: visto bueno final. Solo habilitado si el órgano ya validó.
     secVal.style.display = 'block';
@@ -2838,13 +2988,16 @@ function abrirModal(codigo) {
   } else {
     secVal.style.display = 'none';
     chkVal.checked = false;
-    lblVal.textContent = 'Validar este registro y publicarlo en la vista principal';
+    lblVal.textContent = 'Validar este registro (pasa a revisión de OGAME para su publicación)';
   }
 
   const est = vistaInterv[codigo] || {};
 
   document.getElementById('modal-titulo').textContent = intervModal.nombre;
   document.getElementById('modal-subtitulo').textContent = intervModal.organo;
+  // Aviso solo para la unidad que registra una intervención sin órgano
+  document.getElementById('m-aviso-organo').style.display =
+    (esEdicion() && intervModal.sinOrgano) ? 'block' : 'none';
 
   document.getElementById('m-estado').value   = est.estado   || '';
 
@@ -2884,11 +3037,12 @@ function abrirModal(codigo) {
     <tr>
       <td>
         <div style="font-size:12px;color:var(--texto)">${esc(h.nombre)}</div>
+        <div class="hito-err"></div>
       </td>
       <td>
         <div style="display:flex;gap:5px" data-codhito="${esc(h.codhito)}" data-nombre="${esc(h.nombre || '')}">
-          <select class="hito-mes" style="flex:1;min-width:0"><option value="">mes</option>${opcionesMes}</select>
-          <select class="hito-anio" style="width:64px"><option value="">año</option>${opcionesAnio}</select>
+          <select class="hito-mes" style="flex:1;min-width:0" onchange="limpiarErrorFecha(this)"><option value="">mes</option>${opcionesMes}</select>
+          <select class="hito-anio" style="width:64px" onchange="limpiarErrorFecha(this)"><option value="">año</option>${opcionesAnio}</select>
         </div>
       </td>
       <td>
@@ -2912,7 +3066,16 @@ function abrirModal(codigo) {
 const MAX_MOTIVO = 300;
 
 // Muestra u oculta el recuadro del motivo según el estado elegido.
+// Marca o limpia el error de fecha de una fila de hito de la ventana de edición
+function marcarErrorFecha(tr, msg) {
+  tr.querySelectorAll('.hito-mes, .hito-anio, .hito-estado').forEach(x => x.classList.toggle('err-fecha', !!msg));
+  const box = tr.querySelector('.hito-err');
+  if (box) { box.textContent = msg || ''; box.classList.toggle('visible', !!msg); }
+}
+function limpiarErrorFecha(el) { marcarErrorFecha(el.closest('tr'), ''); }
+
 function cambioEstadoHito(sel) {
+  limpiarErrorFecha(sel);
   const esRep = sel.value === 'Reprogramado';
   sel.classList.toggle('reprog', esRep);
   const filaMotivo = sel.closest('tr').nextElementSibling;
@@ -2984,7 +3147,7 @@ function actualizarBarraLote() {
   bar.classList.toggle('visible', n > 0);
 }
 
-// Publica en la vista general local (Mensual validado)
+// Publica en la vista general local (tras el visto bueno OGAME)
 function publicarLocal(codigo) {
   estadoInterv[codigo] = Object.assign({}, prevInterv[codigo]);
   const interv = intervenciones.find(i => i.codigo === codigo);
@@ -3039,6 +3202,7 @@ async function guardarCambiosLote() {
       if (r.ok) {
         guardados++;
         delete cambiosPendientes[r.codigo];
+        if (prevInterv[r.codigo] && prevInterv[r.codigo].estadoVal !== 'Validado') prevInterv[r.codigo].validadoOgame = false;
         if (r.publicado) publicarLocal(r.codigo);
       } else {
         fallidos.push(r.codigo + ' (' + r.mensaje + ')');
@@ -3069,6 +3233,14 @@ window.addEventListener('beforeunload', e => {
 
 // Acceso rápido: solo marca el cambio (se guarda con "Guardar cambios")
 function cambiarEstadoVal(codigo, sel) {
+  if (sel.value === 'Validado') {
+    const aviso = avisoIncoherentes(intervenciones.find(i => i.codigo === codigo));
+    if (aviso) {
+      sel.value = (vistaInterv[codigo] || {}).estadoVal || 'Pendiente';
+      mostrarToast(aviso + ' Usa el lápiz para corregirlas o márcalo «Observado».', 'error');
+      return;
+    }
+  }
   actualizarClaseSelect(sel);
   registrarPendiente(codigo, { estadoVal: sel.value });
   renderTabla();
@@ -3102,6 +3274,16 @@ function guardarObservacion() {
 }
 
 // Validación OGAME directa desde la tabla
+// ¿La intervención no tiene validador de nivel 1? (Órgano "-" o vacío en el Maestro)
+function intervSinOrgano(codigo) {
+  const i = intervenciones.find(x => x.codigo === codigo);
+  return !!(i && i.sinOrgano);
+}
+// ¿El especialista OGAME activo debe ver esta intervención?
+function visibleParaOgame(i) {
+  const resp = (i.respOgame || '').trim();
+  return usuariosOgame.has(resp) ? resp === usuarioActivo : true;
+}
 // Estado de una intervención para la vista OGAME:
 //   'sin'       → no tiene registro
 //   'validado'  → OGAME ya dio el visto bueno (Prev col I = Sí)
@@ -3112,7 +3294,8 @@ function guardarObservacion() {
 function estadoOgame(codigo, est) {
   if (!est || !est.fechaReg) return 'sin';
   if (est.validadoOgame) return 'validado';
-  if ((est.estadoVal || '') !== 'Validado') return 'espera';
+  // Sin órgano (adscritos): no hay nivel 1, el registro llega directo a OGAME
+  if ((est.estadoVal || '') !== 'Validado' && !intervSinOrgano(codigo)) return 'espera';
   const pub = estadoInterv[codigo];
   const t = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   if (pub && t(pub.fechaReg) === t(est.fechaReg) && t(pub.estado) === t(est.estado)) return 'publicado';
@@ -3121,6 +3304,14 @@ function estadoOgame(codigo, est) {
 
 async function toggleValidacionOgame(codigo, chk) {
   const nuevoValor = chk.checked;
+  if (nuevoValor) {
+    const aviso = avisoIncoherentes(intervenciones.find(i => i.codigo === codigo));
+    if (aviso) {
+      chk.checked = false;
+      mostrarToast(aviso + ' Usa el lápiz para corregirlas.', 'error');
+      return;
+    }
+  }
   chk.disabled = true;
 
   const payload = {
@@ -3136,7 +3327,7 @@ async function toggleValidacionOgame(codigo, chk) {
       prevInterv[codigo] = prevInterv[codigo] || {};
       prevInterv[codigo].validadoOgame = nuevoValor;
       vistaInterv[codigo] = prevInterv[codigo];
-      if (nuevoValor) estadoInterv[codigo] = Object.assign({}, prevInterv[codigo]);
+      if (nuevoValor) publicarLocal(codigo);
       renderTabla();
       mostrarToast(nuevoValor ? 'OGAME validado ✓' : 'Validación OGAME removida', 'exito');
     } else {
@@ -3293,6 +3484,25 @@ async function guardarRegistro() {
     return;
   }
 
+  // Fecha coherente con el estado de cada hito (respecto del mes en curso)
+  let primerFecha = null, nIncoh = 0;
+  if (!hitosBloqueados) {
+    hitos.forEach(h => {
+      const cont = document.querySelector(`#modal-hitos-body [data-codhito="${CSS.escape(h.codhito)}"]`);
+      const tr = cont && cont.closest('tr');
+      const msg = errorFechaHito(h.estadoCumplimiento, h.fechaCumplimiento);
+      if (tr) marcarErrorFecha(tr, msg);
+      if (msg) { nIncoh++; if (!primerFecha && tr) primerFecha = tr; }
+    });
+  }
+  if (nIncoh) {
+    if (primerFecha) primerFecha.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    mostrarToast(`Revisa ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'}: no es coherente con su estado.`, 'error');
+    btn.disabled = false;
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Guardar registro';
+    return;
+  }
+
   const validado = esValidacion() && document.getElementById('m-validado').checked;
   // El vice que valida usa 'validarRegistro' para no resetear el estado.
   // El vice que solo edita contenido usa 'registrarHojaRuta'.
@@ -3332,17 +3542,14 @@ async function guardarRegistro() {
         validado:        validado,
         estadoVal:       estadoValNuevo,
         observacion:     prevInterv[intervModal.codigo]?.observacion || '',
-        validadoOgame:   esOgame() ? payload.validadoOgame === 'Sí'
-                                   : (prevInterv[intervModal.codigo]?.validadoOgame || false)
+        // El órgano (o la unidad) cambió el registro: el visto bueno OGAME anterior se retira
+        validadoOgame:   esOgame() ? payload.validadoOgame === 'Sí' : false
       };
       // Actualizar tanto vistaInterv como prevInterv para que el puntero no pierda el cambio
       prevInterv[intervModal.codigo] = nuevoEst;
       vistaInterv[intervModal.codigo] = nuevoEst;
-      // Publicación: la decide el Apps Script (data.publicado). Mensuales y semanales sin
-      // responsable OGAME se publican al validar el Vice; las demás esperan a OGAME.
-      const esMensual = (intervModal.periodicidad || '').toUpperCase() === 'MENSUAL';
-      if (validado && (esMensual || data.publicado)) estadoInterv[intervModal.codigo] = Object.assign({}, nuevoEst);
-      // OGAME: siempre copia a Estado Actual al validar
+      // Publicación: desde dic-2026 solo con el visto bueno OGAME (mensuales y quincenales).
+      // La validación del órgano deja el registro listo para OGAME, sin publicarlo.
       if (esOgame() && payload.validadoOgame === 'Sí') estadoInterv[intervModal.codigo] = Object.assign({}, nuevoEst);
 
       hitos.forEach(h => {
@@ -3354,7 +3561,7 @@ async function guardarRegistro() {
         };
         prevHitos[h.codhito]  = hitEst;
         vistaHitos[h.codhito] = hitEst;
-        if (validado || (esOgame() && payload.validadoOgame === 'Sí')) estadoHitos[h.codhito] = Object.assign({}, hitEst);
+        if (esOgame() && payload.validadoOgame === 'Sí') estadoHitos[h.codhito] = Object.assign({}, hitEst);
       });
 
       // El lápiz ya guardó estado y observación de esta intervención
