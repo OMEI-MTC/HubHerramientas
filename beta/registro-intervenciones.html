@@ -566,8 +566,7 @@ function vistaPuntoFocal() {
     <div class="kpi"><div class="v" style="color:#8a5d00">${cuenta('Devuelto')}</div><div class="l">Devueltas</div></div>
     <div class="kpi"><div class="v" style="color:#5B2DA8">${pendSol}</div><div class="l">Solicitudes pendientes</div></div>
     <div class="kpi"><div class="v">${esc(S.ultimoPublicado ? S.ultimoPublicado['Corte'].slice(0, 5) : '—')}</div><div class="l">Último corte publicado</div></div></div>`;
-  const nSolPF = (S.solicitudes || []).length;
-  h += `<div class="tabs"><button class="${VISTA.pfTab !== 'sol' ? 'on' : ''}" onclick="VISTA.pfTab='';vistaPuntoFocal()">Intervenciones (${filas.length})</button><button class="${VISTA.pfTab === 'sol' ? 'on' : ''}" onclick="VISTA.pfTab='sol';vistaPuntoFocal()">Solicitudes${pendSol ? ' · ' + pendSol + ' pendiente' + (pendSol > 1 ? 's' : '') : nSolPF ? ' (' + nSolPF + ')' : ''}</button></div>`;
+  h += `<div class="tabs"><button class="${VISTA.pfTab !== 'sol' ? 'on' : ''}" onclick="VISTA.pfTab='';vistaPuntoFocal()">Intervenciones (${filas.length})</button><button class="${VISTA.pfTab === 'sol' ? 'on' : ''}" onclick="VISTA.pfTab='sol';vistaPuntoFocal()">Solicitudes${pendSol ? ' · ' + pendSol + ' pendiente' + (pendSol > 1 ? 's' : '') : ''}</button></div>`;
   if (VISTA.pfTab === 'sol') {
     $('#app').innerHTML = h + '<div class="toolbar"><button class="btn" onclick="formAlta()">＋ Nueva intervención</button><span class="muted">Las correcciones, cambios de unidad y bajas se piden desde cada intervención, en la pestaña «Intervenciones». Aquí también ves las intervenciones que otra unidad te traspasa.</span></div><div class="tbl" id="pf-sol"></div>';
     return pfSolicitudes();
