@@ -66,6 +66,9 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f7faff}tr.sel td{backgroun
 .c-Nueva{background:#F1E9FF;color:#5B2DA8}
 .c-Traspaso{background:#FFE8CC;color:#9A4A00;border:1px solid #F5B26B}
 tr.traspaso td{background:#FFF7EC}tr.traspaso td:first-child{box-shadow:inset 4px 0 0 #E8892B}
+/* Solicitudes ya resueltas: el cuerpo se atenúa; los marcadores (tipo, traspaso, estado) se mantienen */
+tr.resuelta td{background:#F3F4F6!important;color:#9AA3AE}tr.resuelta td .meta{color:#9AA3AE!important}tr.resuelta td>b,tr.resuelta td div:not(.meta){color:inherit}
+tr.resuelta td .chip{opacity:1;filter:none}tr.resuelta:hover td{background:#ECEEF1!important}
 .aviso-traspaso{display:flex;gap:14px;align-items:center;margin:10px 0;padding:12px 16px;border-radius:10px;background:#FFF4E5;border:1px solid #F5B26B;color:#6b3600}
 .aviso-traspaso .u{font-size:17px;font-weight:800;color:#9A4A00;white-space:nowrap}
 .aviso-traspaso .u s{color:#a07a55;font-weight:600}
@@ -600,12 +603,17 @@ function pfTabla() {
 }
 function pfSolicitudes() {
   const l = (S.solicitudes || []).slice().reverse();
-  $('#pf-sol').innerHTML = l.length ? '<table><thead><tr><th>Tipo</th><th>Intervención</th><th>Motivo</th><th>Fecha</th><th>Estado</th><th>Respuesta OMEI</th></tr></thead><tbody>' + l.map(s => {
+  const cab = '<div class="tbl"><table><thead><tr><th>Tipo</th><th>Intervención</th><th>Motivo</th><th>Fecha</th><th>Estado</th><th>Respuesta OMEI</th></tr></thead><tbody>';
+  const fila = s => {
     const d = JSON.parse(s['Datos'] || '{}'); const nom = s['COD INTERNO'] ? s['COD INTERNO'] + ((S.porCod[s['COD INTERNO']] || {})['Nombre de la intervención'] ? ' · ' + S.porCod[s['COD INTERNO']]['Nombre de la intervención'] : '') : (d.identidad || {})['Nombre de la intervención'] || '';
     const entra = s['Unidad reportante'] !== S.usuario.unidad;   // traspaso que llega desde otra unidad
     const nom2 = entra ? s['COD INTERNO'] + (s['Nombre'] ? ' · ' + s['Nombre'] : '') : nom;
-    return `<tr class="${esTraspaso(s) ? 'traspaso' : ''}"><td>${entra ? chip('Traspaso', '⇄ Por recibir') + '<div class="meta">de ' + esc(s['Unidad reportante']) + '</div>' : chipSol(s) + (esTraspaso(s) ? '<div class="meta">→ ' + esc(d['Unidad reportante']) + '</div>' : '')}</td><td>${esc(nom2)}${s['COD asignado'] ? '<div class="meta">COD asignado: ' + esc(s['COD asignado']) + '</div>' : ''}</td><td>${esc(s['Motivo'])}</td><td>${esc(s['Fecha de solicitud'])}</td><td>${chip(s['Estado'] === 'Pendiente' ? 'Enviado' : s['Estado'], s['Estado'])}</td><td>${esc(s['Sustento OMEI'] || '')}</td></tr>`;
-  }).join('') + '</tbody></table>' : '<div class="vacio">Sin solicitudes</div>';
+    return `<tr class="${esTraspaso(s) ? 'traspaso' : ''}${s['Estado'] !== 'Pendiente' ? ' resuelta' : ''}"><td>${entra ? chip('Traspaso', '⇄ Por recibir') + '<div class="meta">de ' + esc(s['Unidad reportante']) + '</div>' : chipSol(s) + (esTraspaso(s) ? '<div class="meta">→ ' + esc(d['Unidad reportante']) + '</div>' : '')}</td><td>${esc(nom2)}${s['COD asignado'] ? '<div class="meta">COD asignado: ' + esc(s['COD asignado']) + '</div>' : ''}</td><td>${esc(s['Motivo'])}</td><td>${esc(s['Fecha de solicitud'])}</td><td>${chip(s['Estado'] === 'Pendiente' ? 'Enviado' : s['Estado'], s['Estado'])}</td><td>${esc(s['Sustento OMEI'] || '')}</td></tr>`;
+  };
+  // Igual que en la vista de quien resuelve: pendientes arriba y resueltas debajo (atenuadas)
+  const pend = l.filter(s => s['Estado'] === 'Pendiente'), res = l.filter(s => s['Estado'] !== 'Pendiente');
+  $('#pf-sol').innerHTML = l.length ? `<h2 style="margin-top:4px">Pendientes (${pend.length})</h2>` + cab + (pend.map(fila).join('') || '<tr><td colspan="6" class="vacio">Sin solicitudes pendientes</td></tr>') + '</tbody></table></div>' +
+    (res.length ? `<h2>Resueltas (${res.length})</h2>` + cab + res.map(fila).join('') + '</tbody></table></div>' : '') : '<div class="vacio">Sin solicitudes</div>';
 }
 // Panel de registro de una intervención
 function pfAbrir(cod) {
@@ -1131,7 +1139,7 @@ function vistaSolicitudes() {
   const res = (S.solicitudes || []).filter(s => s['Estado'] !== 'Pendiente' && deU(s)).slice(-30).reverse();
   const fila = s => { const d = JSON.parse(s['Datos'] || '{}'); const nom = s['COD INTERNO'] ? (S.porCod[s['COD INTERNO']] || {})['Nombre de la intervención'] : (d.identidad || {})['Nombre de la intervención'];
     const tr = esTraspaso(s) ? d['Unidad reportante'] : '';
-    return `<tr class="click${tr ? ' traspaso' : ''}" onclick="abrirSolicitud('${esc(s['ID solicitud'])}')"><td>${chipSol(s)}</td><td>${esc(s['Unidad reportante'])}${tr ? ' <b style="color:#9A4A00">→ ' + esc(tr) + '</b>' : ''}</td><td>${esc(s['COD INTERNO'] || s['COD asignado'] || '—')}</td><td>${esc(nom || '')}</td><td>${esc(s['Motivo'])}</td><td>${esc(s['Fecha de solicitud'])}</td><td>${chip(s['Estado'] === 'Pendiente' ? 'Enviado' : s['Estado'], s['Estado'])}</td></tr>`; };
+    return `<tr class="click${tr ? ' traspaso' : ''}${s['Estado'] !== 'Pendiente' ? ' resuelta' : ''}" onclick="abrirSolicitud('${esc(s['ID solicitud'])}')"><td>${chipSol(s)}</td><td>${esc(s['Unidad reportante'])}${tr ? ' <b style="color:#9A4A00">→ ' + esc(tr) + '</b>' : ''}</td><td>${esc(s['COD INTERNO'] || s['COD asignado'] || '—')}</td><td>${esc(nom || '')}</td><td>${esc(s['Motivo'])}</td><td>${esc(s['Fecha de solicitud'])}</td><td>${chip(s['Estado'] === 'Pendiente' ? 'Enviado' : s['Estado'], s['Estado'])}</td></tr>`; };
   const nTr = pend.filter(esTraspaso).length;
   v.innerHTML = `<div class="toolbar">${barraUnidad('vistaSolicitudes')}</div>` + (nTr ? `<div class="aviso-traspaso" style="margin-top:0"><div style="font-size:22px">⇄</div><div><b>${nTr} solicitud${nTr > 1 ? 'es' : ''} de cambio de unidad reportante pendiente${nTr > 1 ? 's' : ''}.</b> Revisa con ambas unidades antes de aprobar: la intervención y su reporte del corte pasan a la nueva unidad.</div></div>` : '') + (VISTA.solUnidad ? `<div class="toolbar"><span class="chip c-Nueva">Unidad: ${esc(VISTA.solUnidad)}</span><button class="btn s" onclick="VISTA.solUnidad='';vistaSolicitudes()">✕ Ver todas</button></div>` : '') + '<h2>Pendientes (' + pend.length + ')</h2><div class="tbl"><table><thead><tr><th>Tipo</th><th>Unidad</th><th>COD INTERNO</th><th>Intervención</th><th>Motivo</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>' +
     (pend.map(fila).join('') || '<tr><td colspan="7" class="vacio">Sin solicitudes pendientes</td></tr>') + '</tbody></table></div>' +
