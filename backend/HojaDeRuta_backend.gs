@@ -184,8 +184,8 @@ function errorFechaHito(estado, fecha, ref) {
 }
 
 // Mensaje con todos los hitos incoherentes de una lista; '' si no hay ninguno.
-function errorFechas(hitos) {
-  var ref = indiceMesHoy();
+function errorFechas(hitos, ref) {
+  if (ref === undefined || ref === null) ref = indiceMesHoy();
   var errores = [];
   (hitos || []).forEach(function(h) {
     var err = errorFechaHito(h.estadoCumplimiento, h.fechaCumplimiento, ref);
@@ -257,6 +257,62 @@ function aFecha(v) {
   return null;
 }
 function fmtFecha(d) { return d ? Utilities.formatDate(d, TZ, 'dd/MM/yyyy') : ''; }
+// ── FECHA DE CORTE ─────────────────────────────────────────────────────────
+// La fecha de corte de un corte es su fecha de apertura. Cada registro de la unidad la
+// guarda en «Prev - Interv» (columna «Fecha de corte», junto a su fecha de registro) y al
+// publicar pasa a «Estado Actual - Interv». Es el criterio de la coherencia de los hitos.
+// Transición: los cortes abiertos antes de este cambio no tienen fecha de corte; en ellos
+// todo sigue con la fecha de registro (columna vacía), como hasta ahora.
+var ENC_FECHA_CORTE = 'Fecha de corte';
+var CORTES_TRANSICION = ['Mensual|01/12/2026'];
+function esCorteTransicion(c) {
+  return !c || CORTES_TRANSICION.indexOf(c.ciclo + '|' + fmtFecha(c.apertura)) >= 0;
+}
+// Fecha de corte que llevan los registros del corte abierto ('' si no hay o es de transición)
+function fechaCorteDe(c) {
+  return (c && c.estado !== 'Publicado' && !esCorteTransicion(c)) ? fmtFecha(c.apertura) : '';
+}
+// Mes de referencia para la coherencia de los hitos: el de la fecha de corte; sin ella, el actual
+function refMesCorte(fechaCorte) {
+  var d = aFecha(fechaCorte);
+  return d ? d.getFullYear() * 12 + d.getMonth() : indiceMesHoy();
+}
+// Columna «Fecha de corte» de una hoja (por encabezado); con crear, la agrega al final
+function columnaFechaCorte(hoja, crear) {
+  var ancho = Math.max(1, hoja.getLastColumn());
+  var enc = hoja.getRange(1, 1, 1, ancho).getValues()[0];
+  for (var i = 0; i < enc.length; i++) if (String(enc[i]).trim() === ENC_FECHA_CORTE) return i + 1;
+  if (!crear) return 0;
+  hoja.getRange(1, ancho + 1).setValue(ENC_FECHA_CORTE);
+  return ancho + 1;
+}
+// Crea (si faltan) las columnas «Fecha de corte» en «Prev - Interv» y «Estado Actual - Interv».
+// Ejecutar una vez desde el editor (Ejecutar → prepararColumnasFechaCorte). No borra ni mueve datos.
+function prepararColumnasFechaCorte() {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var r = {};
+  [HOJA_PREV_INTERV, HOJA_ESTADO_INTERV].forEach(function(n) {
+    var hoja = ss.getSheetByName(n);
+    var col = columnaFechaCorte(hoja, true);
+    r[n] = hoja.getRange(1, col).getA1Notation();
+  });
+  Logger.log('Columna «Fecha de corte»: ' + JSON.stringify(r));
+  return r;
+}
+
+// { COD INTERNO → fecha de corte } de «Prev - Interv»
+function leerFechasCortePrev(hojaPrev) {
+  var col = columnaFechaCorte(hojaPrev, false), r = {};
+  if (!col || hojaPrev.getLastRow() < 2) return r;
+  var cods = hojaPrev.getRange(2, 2, hojaPrev.getLastRow() - 1, 1).getValues();
+  var fcs  = hojaPrev.getRange(2, col, hojaPrev.getLastRow() - 1, 1).getValues();
+  cods.forEach(function(f, i) {
+    var c = String(f[0]).trim(), v = fcs[i][0];
+    if (c) r[c] = esFecha(v) ? fmtFecha(v) : String(v || '').trim();
+  });
+  return r;
+}
+
 function hoySinHora() {
   var p = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   return aFecha(p);
@@ -295,6 +351,7 @@ function corteParaJSON(c) {
   if (!c) return null;
   var txt = function(v) { return esFecha(v) ? Utilities.formatDate(v, TZ, 'dd/MM/yyyy HH:mm') : String(v || ''); };
   return { ciclo: c.ciclo, apertura: fmtFecha(c.apertura), plazo: fmtFecha(c.plazo), estado: c.estado,
+           conFechaCorte: !esCorteTransicion(c),
            abiertoPor: c.abiertoPor, abiertoEl: txt(c.abiertoEl),
            publicadoPor: c.publicadoPor, publicadoEl: txt(c.publicadoEl) };
 }
@@ -349,6 +406,11 @@ function abrirCorte(datos) {
                                    fmtFecha(aFecha(pub.publicadoEl)) + ').' };
     }
     var hoja = obtenerHojaCortes(ss, true);
+    // Corte de transición en curso: su apertura no se cambia (perdería la transición)
+    if (cortes.actual && cortes.actual.estado !== 'Publicado' && esCorteTransicion(cortes.actual) &&
+        fmtFecha(apertura) !== fmtFecha(cortes.actual.apertura)) {
+      return { ok: false, mensaje: 'Este corte se abrió antes de la fecha de corte por registro: solo se puede corregir el plazo (la apertura se mantiene en ' + fmtFecha(cortes.actual.apertura) + ').' };
+    }
     var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
     var fila = [ciclo, fmtFecha(apertura), fmtFecha(plazo), usuario, ahora, 'Abierto', '', ''];
     if (cortes.actual && cortes.actual.estado !== 'Publicado') {
@@ -357,7 +419,8 @@ function abrirCorte(datos) {
       hoja.getRange(siguienteFilaLibre(hoja), 1, 1, fila.length).setValues([fila]);
     }
     return { ok: true, corte: { ciclo: ciclo, apertura: fmtFecha(apertura), plazo: fmtFecha(plazo),
-                                estado: 'Abierto', abiertoPor: usuario, abiertoEl: ahora } };
+                                estado: 'Abierto', abiertoPor: usuario, abiertoEl: ahora,
+                                conFechaCorte: !esCorteTransicion({ ciclo: ciclo, apertura: apertura }) } };
   } finally {
     lock.releaseLock();
   }
@@ -417,7 +480,9 @@ function publicarCorte(datos) {
 
     // Estado Actual - Interv: se lee completo, se actualiza en memoria y se escribe una vez
     var hojaEst = ss.getSheetByName(HOJA_ESTADO_INTERV);
-    var anchoEst = Math.max(7, hojaEst.getLastColumn());
+    var colCorte = columnaFechaCorte(hojaEst, true);
+    var fcPrev = leerFechasCortePrev(ss.getSheetByName(HOJA_PREV_INTERV));
+    var anchoEst = Math.max(7, hojaEst.getLastColumn(), colCorte);
     var est = hojaEst.getLastRow() > 1 ? hojaEst.getRange(2, 1, hojaEst.getLastRow() - 1, anchoEst).getValues() : [];
     var filaEst = {};
     est.forEach(function(f, i) { var c = String(f[1]).trim(); if (c) filaEst[c] = i; });
@@ -428,9 +493,11 @@ function publicarCorte(datos) {
       if (filaEst[cod] !== undefined) {
         var e = est[filaEst[cod]];
         e[0] = f[0]; e[2] = f[2]; e[3] = f[3]; e[4] = f[4];
+        e[colCorte - 1] = fcPrev[cod] || '';
       } else {
         var nueva = [f[0], cod, f[2], f[3], f[4], 'No', 'Sí'];
         while (nueva.length < anchoEst) nueva.push('');
+        nueva[colCorte - 1] = fcPrev[cod] || '';
         filaEst[cod] = est.length;
         est.push(nueva);
       }
@@ -515,8 +582,6 @@ function crearCronometro(nombreAccion) {
 function registrarHojaRuta(datos) {
   var errMotivo = errorMotivos(datos.hitos);
   if (errMotivo) return { ok: false, mensaje: errMotivo };
-  var errFechas = errorFechas(datos.hitos);
-  if (errFechas) return { ok: false, mensaje: errFechas };
   var marca = crearCronometro('registrar ' + datos.codigo);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -531,6 +596,10 @@ function registrarHojaRuta(datos) {
     var corteReg = leerCortes(ss)[cicloReg].actual;
     var errCorteReg = errorCorte(corteReg, undefined, cicloReg);
     if (errCorteReg) return { ok: false, mensaje: errCorteReg };
+    // Fecha de corte del registro (apertura del corte) y coherencia de los hitos contra ella
+    var fechaCorteReg = fechaCorteDe(corteReg);
+    var errFechas = errorFechas(datos.hitos, refMesCorte(fechaCorteReg));
+    if (errFechas) return { ok: false, mensaje: errFechas };
     // Etapa: con corte abierto, la unidad ya no edita un registro del corte validado por el
     // siguiente nivel (órgano; OGAME si no tiene órgano)
     if (corteReg) {
@@ -600,7 +669,11 @@ function registrarHojaRuta(datos) {
       hojaPrevInterv.getRange(filaPrev, 1, 1, valoresPrev.length).setValues([valoresPrev]);
     } else {
       escribirFila(hojaPrevInterv, valoresPrev);
+      filaPrev = buscarFilaPorValor(hojaPrevInterv, 2, datos.codigo);
     }
+    // Fecha de corte del registro (vacía en los cortes de transición)
+    var colCortePrev = columnaFechaCorte(hojaPrevInterv, true);
+    if (filaPrev > 0) hojaPrevInterv.getRange(filaPrev, colCortePrev).setValue(fechaCorteReg);
     marca('prev interv escrito');
 
     // ── 4. Prev - Hitos ──
@@ -618,7 +691,7 @@ function registrarHojaRuta(datos) {
       marca('prev hitos escrito');
     }
 
-    return { ok: true, fechaRegistro: fechaCorte };
+    return { ok: true, fechaRegistro: fechaCorte, fechaCorte: fechaCorteReg };
 
   } finally {
     lock.releaseLock();
@@ -681,6 +754,7 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
   var filaPrev = indexarFilas(prev, 1);    // COD INTERNO → fila
   var filaPrevH = indexarFilas(prevH, 3);  // CODHITO → fila
   var vigentes  = leerHitosVigentes(ss);   // para la coherencia de fechas
+  var fcPrev    = leerFechasCortePrev(hojaPrev); // fecha de corte de cada registro
   var infoM     = leerInfoMaestro(ss);
   var cortes    = leerCortes(ss);
   var hitosPorCod = {};
@@ -731,7 +805,7 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
     // Fechas: se revisan los hitos editados y, si valida, todos los que quedarían vigentes
     var errFechas = errorFechas((vTxt === 'sí' || vTxt === 'si')
       ? hitosEfectivos(hitosPorCod[codigo], item.hitos, vigentes)
-      : item.hitos);
+      : item.hitos, refMesCorte(fcPrev[codigo]));
     if (errFechas) {
       resultados.push({ codigo: codigo, ok: false, mensaje: errFechas });
       return;
@@ -801,8 +875,6 @@ function indexarFilas(tabla, columna) {
 function validarOgame(datos) {
   var errMotivo = errorMotivos(datos.hitos);
   if (errMotivo) return { ok: false, mensaje: errMotivo };
-  var errEditados = errorFechas(datos.hitos);
-  if (errEditados) return { ok: false, mensaje: errEditados };
   var marca = crearCronometro('ogame ' + datos.codigo);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -839,11 +911,15 @@ function validarOgame(datos) {
     var corteO = leerCortes(ss)[cicloO].actual;
     var errCorteO = errorCorte(corteO, fechaCorteExistente, cicloO);
     if (errCorteO) return { ok: false, mensaje: errCorteO };
+    // Coherencia de los hitos contra la fecha de corte del registro
+    var refO = refMesCorte(leerFechasCortePrev(hojaPrev)[codTxt]);
+    var errEditados = errorFechas(datos.hitos, refO);
+    if (errEditados) return { ok: false, mensaje: errEditados };
     // Fechas coherentes en todos los hitos vigentes que se publicarían
     if (esValidado) {
       var errFechas = errorFechas(hitosEfectivos(
         leerHitosPorCodigo(prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS)), datos.codigo),
-        datos.hitos, leerHitosVigentes(ss)));
+        datos.hitos, leerHitosVigentes(ss)), refO);
       if (errFechas) return { ok: false, mensaje: errFechas };
     }
 
@@ -920,6 +996,9 @@ function copiarPrevAEstadoActual(ss, codigo, nombre, hitos, fechaReg, estado, av
       estado !== undefined ? estado : '',
       avance  !== undefined ? avance  : ''
     ]]);
+    // Publicación sin corte: sin fecha de corte (se muestra la de registro)
+    var colCorte = columnaFechaCorte(hojaEstInterv, false);
+    if (colCorte) hojaEstInterv.getRange(filaEst, colCorte).setValue('');
   } else {
     escribirFila(hojaEstInterv, [
       fechaReg, codigo, nombre,

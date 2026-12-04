@@ -1510,6 +1510,9 @@ async function cargarDatos() {
       if (!cod) return;
       estadoInterv[cod] = {
         fechaReg:   f['Fecha de registro'],
+        // Fecha de corte (apertura del corte publicado). Vacía en lo publicado antes de los
+        // cortes: entonces se muestra la fecha de registro. Solo se usa para mostrar.
+        fechaCorte: f['Fecha de corte'] || '',
         estado:     f['Estado situacional'],
         avance:     f['Avance'] || '',
         priorizado: (f['Priorizado'] || '').toLowerCase() === 'sí' || (f['Priorizado'] || '').toLowerCase() === 'si',
@@ -1542,6 +1545,7 @@ async function cargarDatos() {
       if (!cod) return;
       prevInterv[cod] = {
         fechaReg:        f['Fecha de registro'],
+        fechaCorte:      f['Fecha de corte'] || '',   // apertura del corte del registro ('' en transición)
         estado:          f['Estado situacional'],
         avance:          f['Avance'] || '',
         validado:        (f['Validado'] || '').toLowerCase() === 'sí' || (f['Validado'] || '').toLowerCase() === 'si',
@@ -1942,11 +1946,23 @@ function errorFechaHito(estado, fecha, ref) {
   if (e === 'Reprogramado' && i < ref) return `Un hito «Reprogramado» debe tener una nueva fecha desde ${mes}.`;
   return '';
 }
+// Fecha de corte del corte abierto del ciclo de la intervención ('' sin corte o en transición)
+function fechaCorteVigente(interv) {
+  const c = interv ? corteAbierto(cicloDe(interv)) : null;
+  return c && c.conFechaCorte ? c.apertura : '';
+}
+// Mes de referencia de la coherencia de los hitos: el de la fecha de corte; sin ella, el actual
+function refMesInterv(interv) {
+  const fc = fechaCorteVigente(interv) || (interv && prevInterv[interv.codigo]?.fechaCorte) || '';
+  const m = String(fc).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? (+m[3]) * 12 + (+m[2]) - 1 : indiceMesHoy();
+}
 // Hitos vigentes de una intervención con fecha incoherente, según lo registrado (vista actual)
 function hitosIncoherentes(interv) {
+  const ref = refMesInterv(interv);
   return (interv?.hitos || []).map(h => {
     const eh = vistaHitos[h.codhito] || {};
-    const msg = errorFechaHito(estadoHito(eh), eh.fechaCumplimiento);
+    const msg = errorFechaHito(estadoHito(eh), eh.fechaCumplimiento, ref);
     return msg ? { nombre: h.nombre, msg } : null;
   }).filter(Boolean);
 }
@@ -2473,7 +2489,7 @@ function barraCorteHTML() {
     const d = p ? diasHasta(p) : null;
     const clase = d === null ? '' : d < 0 ? 'vencido' : d <= 3 ? 'cerca' : '';
     const resto = d === null ? '' : d < 0 ? `venció hace ${-d} ${-d === 1 ? 'día' : 'días'}` : d === 0 ? 'vence hoy' : `faltan ${d} ${d === 1 ? 'día' : 'días'}`;
-    txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · abierto el ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">plazo ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
+    txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · ${c.conFechaCorte ? 'fecha de corte' : 'abierto el'} ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">plazo ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
   }
   let acciones = '';
   if (esOgame() && cortes) {
@@ -2593,11 +2609,20 @@ function renderTabla() {
     const hitosMostrar = hitosVisibles(interv);
     const nHitos = hitosMostrar.length;
 
-    // columna Corte: solo fecha + ícono lápiz
+    // columna Corte: fecha de corte (o de registro si no la tiene), AM, lápiz y abajo «Registrado»
+    // En revisión, con un corte abierto que tiene fecha de corte, todas muestran esa fecha.
+    const fcVig = (esEdicion() || esValidacion() || esOgame()) ? fechaCorteVigente(interv) : '';
+    const fechaPpal = fcVig || est.fechaCorte || (tieneRegistro ? est.fechaReg : '');
+    const regDelCorte = tieneRegistro && !(fcVig && registroAnteriorAlCorte(interv.codigo, est));
+    const pieFecha = (fcVig || est.fechaCorte)
+      ? (regDelCorte
+          ? `<span style="font-size:10px;color:var(--gris-texto);white-space:nowrap" title="Fecha en que la unidad registró">Registrado: ${esc(ddmm(est.fechaReg))}</span>`
+          : `<span style="font-size:10px;color:var(--gris-texto);font-style:italic;white-space:nowrap">Sin registro</span>`)
+      : '';
     const colActualizado = `
       <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
-        ${tieneRegistro
-          ? `<span style="font-size:11px;color:var(--texto);font-weight:700">${esc(est.fechaReg)}</span>`
+        ${fechaPpal
+          ? `<span style="font-size:11px;color:var(--texto);font-weight:700">${esc(fechaPpal)}</span>`
           : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin registro</span>`}
         ${esCarteraPriorizada(interv) ? `<button class="btn-am" onclick="descargarAM('${esc(interv.codigo)}', this)" title="Descargar ayuda memoria (Word)">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3 3 3-3"/></svg>AM
@@ -2608,6 +2633,7 @@ function renderTabla() {
             <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
           </svg>
         </button>` : ''}
+        ${pieFecha}
       </div>`;
 
     // celda independiente de validación (solo en modo validación)
@@ -2623,7 +2649,7 @@ function renderTabla() {
     const nIncoh = (regCorte && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
     const eReg = (esEdicion() || esValidacion() || esOgame()) ? estadoRegistro(interv) : '';
     const colValidacion = esValidacion()
-      ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
+      ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
           ${regCorte && est.validadoOgame
             ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
             : regCorte && !corteCerrado(cicloDe(interv))
@@ -2650,7 +2676,7 @@ function renderTabla() {
     // celda OGAME: checkbox de validación OGAME (solo en modo ogame)
     const estOgame = esOgame() ? estadoOgame(interv.codigo, est) : '';
     const colOgame = esOgame()
-      ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
+      ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
           ${regCorte
             ? `<div class="val-selector">
                  <div style="margin-bottom:6px;font-size:11px;color:var(--gris-texto)">Órgano: ${interv.sinOrgano
@@ -2684,10 +2710,10 @@ function renderTabla() {
 
     html += `
     <tr class="fila-intervencion${esPendiente ? ' fila-pendiente-val' : ''}">
-      <td class="col-resalte" rowspan="${nHitos}" style="vertical-align:top;text-align:center;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding-top:12px">
+      <td class="col-resalte" rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;text-align:center;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding-top:12px">
         ${colActualizado}
       </td>
-      <td class="col-resalte" rowspan="${nHitos}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px">
+      <td class="col-resalte" rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px">
         ${(esValidacion() || esEdicion() || esOgame())
           ? `<div style="font-size:11px;font-weight:700;color:var(--texto);margin-bottom:4px">${esc(interv.organo)}</div>
              <div style="font-weight:700;color:var(--azul);font-size:13px;line-height:1.35">${esc(interv.nombre)}</div>
@@ -2701,16 +2727,16 @@ function renderTabla() {
       </td>
       ${colValidacion}
       ${colOgame}
-      ${esEdicion() ? `<td class="col-val-edicion" rowspan="${nHitos}" style="display:none;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;text-align:center">
+      ${esEdicion() ? `<td class="col-val-edicion" rowspan="${Math.max(nHitos, 1)}" style="display:none;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;text-align:center">
         ${eReg !== 'unidad'
           ? `<div style="font-size:13px;margin-bottom:6px">${eReg === 'validado' ? '🟢' : eReg === 'observado' ? '🔴' : '🟡'} <strong>${esc(textoEstadoRegistro(eReg))}</strong></div>
              ${(eReg === 'observado' && est.observacion) ? `<div style="font-size:11px;color:#6B7280;font-style:italic;text-align:left;border-left:2px solid #D97706;padding-left:6px;line-height:1.4">${esc(est.observacion)}</div>` : ''}`
           : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
       </td>` : ''}
-      ${(esValidacion() || esEdicion() || esOgame()) ? '' : `<td class="col-responsable" rowspan="${nHitos}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.organo)}</td>`}
-      <td rowspan="${nHitos}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.area) || "—"}</td>
-      <td class="col-ogame" rowspan="${nHitos}" style="text-align:center;vertical-align:top;padding:12px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">${habilHtml}</td>
-      <td rowspan="${nHitos}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px">
+      ${(esValidacion() || esEdicion() || esOgame()) ? '' : `<td class="col-responsable" rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.organo)}</td>`}
+      <td rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.area) || "—"}</td>
+      <td class="col-ogame" rowspan="${Math.max(nHitos, 1)}" style="text-align:center;vertical-align:top;padding:12px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">${habilHtml}</td>
+      <td rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px">
         ${estadoHtml}
       </td>`;
 
@@ -2722,7 +2748,7 @@ function renderTabla() {
         ? `<span class="fecha-chip con-fecha">${esc(fechaTexto)}</span>`
         : `<span class="fecha-chip sin-fecha">Sin fecha</span>`;
       const msgFecha = (esEdicion() || esValidacion() || esOgame())
-        ? errorFechaHito(estadoHito(eh), eh.fechaCumplimiento) : '';
+        ? errorFechaHito(estadoHito(eh), eh.fechaCumplimiento, refMesInterv(interv)) : '';
       const estadoChip = chipEstadoCumpl(estadoHito(eh), eh) +
         (msgFecha ? `<div><span class="badge-incoh" title="${esc(msgFecha)}">⚠ fecha incoherente</span></div>` : '');
 
@@ -2909,6 +2935,11 @@ function esCarteraPriorizada(i) {
 // Fuentes: Maestro de la Hoja de Ruta (nombre, relevancia, área, a cargo, incluida en),
 // Estado Actual de la Hoja de Ruta (estado situacional publicado, fecha de registro e hitos)
 // y Carpeta Departamental › Actual (CUI, modalidad, monto y beneficiarios).
+// "4/12/2026" → "04/12" (para «Registrado: dd/mm»)
+function ddmm(t) {
+  const m = String(t || '').trim().match(/^(\d{1,2})\/(\d{1,2})\//);
+  return m ? m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0') : String(t || '');
+}
 function amFechaDDMMAAAA(t) {
   const m = String(t || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (m) return m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0') + '/' + m[3];
@@ -2962,7 +2993,7 @@ function amDatos(interv) {
     return { texto: `${h.nombre} (${fecha}) ${estado}`, motivo };
   });
   return {
-    codigo: interv.codigo, fecha: amFechaDDMMAAAA(est.fechaReg), nombre: interv.nombre, cui, modalidad,
+    codigo: interv.codigo, fecha: amFechaDDMMAAAA(est.fechaCorte || est.fechaReg), nombre: interv.nombre, cui, modalidad,
     relevancia: interv.relevancia || '—', monto, notaMonto, benef, area: interv.area || '—', aCargo: interv.organo || '—',
     estado: (est.estado || 'Sin registro').replace(/\\n/g, '\n'), hitos, incluida: (interv.priorizadas || []).join('; ')
   };
@@ -3463,10 +3494,10 @@ function abrirDialogoCorte() {
     <div class="corte-dialogo" role="dialog" aria-modal="true" aria-labelledby="dc-titulo">
       <h3 id="dc-titulo">${act ? 'Corregir corte' : 'Abrir corte'} · ${ciclo}</h3>
       <div class="corte-grid">
-        <div><label for="dc-apertura">Fecha de apertura</label><input type="date" id="dc-apertura" max="${fechaISO(hoy)}" value="${fechaISO(apertura0)}"></div>
+        <div><label for="dc-apertura">Fecha de apertura</label><input type="date" id="dc-apertura" max="${fechaISO(hoy)}" value="${fechaISO(apertura0)}"${act && act.conFechaCorte === false ? ' disabled title="Corte en curso abierto antes de la fecha de corte por registro: solo se corrige el plazo"' : ''}></div>
         <div><label for="dc-plazo">Plazo de actualización</label><input type="date" id="dc-plazo" value="${plazo0 ? fechaISO(plazo0) : ''}"></div>
       </div>
-      <div class="corte-nota">Lo registrado desde la fecha de apertura se mantiene y sigue su flujo. Lo anterior pasa a «Pendiente de la unidad»; si no estaba validado, su texto queda como base para la unidad. El plazo es informativo. No se borra ningún registro.</div>
+      <div class="corte-nota">La fecha de apertura es la fecha de corte de la información. Lo registrado desde la fecha de apertura se mantiene y sigue su flujo. Lo anterior pasa a «Pendiente de la unidad»; si no estaba validado, su texto queda como base para la unidad. El plazo es informativo. No se borra ningún registro.</div>
       <div class="corte-resumen" id="dc-resumen"></div>
       <div class="corte-error" id="dc-error"></div>
       <div class="corte-botones">
@@ -3546,13 +3577,27 @@ async function publicarCorte() {
 }
 
 // Vista pública: qué corte se está mostrando
+// Fecha de registro más tardía de lo publicado de un ciclo (dd/mm/aaaa)
+function ultimoRegistroPublicado(ciclo) {
+  let max = null;
+  intervenciones.forEach(i => {
+    if (cicloDe(i) !== ciclo) return;
+    const f = fechaRegADate(estadoInterv[i.codigo]?.fechaReg);
+    if (f && (!max || f > max)) max = f;
+  });
+  const p = n => String(n).padStart(2, '0');
+  return max ? `${p(max.getDate())}/${p(max.getMonth() + 1)}/${max.getFullYear()}` : '';
+}
 function renderAvisoCortePublico() {
   const box = document.getElementById('aviso-corte-publico');
   if (!box) return;
   const partes = [];
   [['Mensual', 'Hoja de Ruta (mensual)'], ['Quincenal', 'Cartera Priorizada']].forEach(([c, nom]) => {
     const p = cortes?.[c]?.ultimoPublicado;
-    if (p) partes.push(`${nom}: corte del ${esc(p.apertura)} publicado el ${esc(String(p.publicadoEl).split(' ')[0])}`);
+    if (!p) return;
+    // Corte de transición (sin fecha de corte): su fecha es la del registro más tardío publicado
+    const fecha = p.conFechaCorte === false ? (ultimoRegistroPublicado(c) || p.apertura) : p.apertura;
+    partes.push(`${nom}: corte del ${esc(fecha)} publicado el ${esc(String(p.publicadoEl).split(' ')[0])}`);
   });
   const ver = modoApp === 'general' && partes.length;
   box.classList.toggle('visible', !!ver);
@@ -3774,13 +3819,14 @@ async function guardarRegistro() {
     return;
   }
 
-  // Fecha coherente con el estado de cada hito (respecto del mes en curso)
+  // Fecha coherente con el estado de cada hito (respecto del mes de la fecha de corte)
   let primerFecha = null, nIncoh = 0;
+  const refModal = refMesInterv(intervModal);
   if (!hitosBloqueados) {
     hitos.forEach(h => {
       const cont = document.querySelector(`#modal-hitos-body [data-codhito="${CSS.escape(h.codhito)}"]`);
       const tr = cont && cont.closest('tr');
-      const msg = errorFechaHito(h.estadoCumplimiento, h.fechaCumplimiento);
+      const msg = errorFechaHito(h.estadoCumplimiento, h.fechaCumplimiento, refModal);
       if (tr) marcarErrorFecha(tr, msg);
       if (msg) { nIncoh++; if (!primerFecha && tr) primerFecha = tr; }
     });
@@ -3825,7 +3871,8 @@ async function guardarRegistro() {
       // Actualizar estado local sin recargar
       const estadoValNuevo = validado ? 'Validado' : (prevInterv[intervModal.codigo]?.estadoVal || 'Pendiente');
       const nuevoEst = {
-        fechaReg:        prevInterv[intervModal.codigo]?.fechaReg || fechaDisplay(new Date().toISOString().split('T')[0]),
+        fechaReg:        data.fechaRegistro || prevInterv[intervModal.codigo]?.fechaReg || fechaDisplay(new Date().toISOString().split('T')[0]),
+        fechaCorte:      data.fechaCorte !== undefined ? data.fechaCorte : (prevInterv[intervModal.codigo]?.fechaCorte || ''),
         estado:          payload.estado,
         priorizado:      vistaInterv[intervModal.codigo]?.priorizado || false,
         hitosHabilitados: vistaInterv[intervModal.codigo]?.hitosHabilitados !== false,
@@ -4239,11 +4286,11 @@ function exportarPDF() {
 function exportarExcel() {
   // Columnas de visualización (se retiraron Código, CODHITOS, Priorizado,
   // Grupo, Avance físico e Hito final por ser internas/técnicas).
-  const encabezados = ['Fecha de registro', 'Incluida en', 'Viceministerio',
+  const encabezados = ['Fecha de corte', 'Incluida en', 'Viceministerio',
     'Responsable', 'Área de influencia', 'CUI', 'Línea de Intervención',
     'Intervención Estratégica', 'Relevancia sectorial', 'Estado situacional',
     'Hito(s) clave(s)', 'Fecha de cumplimiento', 'Estado de cumplimiento',
-    'Motivo de reprogramación'];
+    'Motivo de reprogramación', 'Fecha de registro'];
 
   const NCOLS = encabezados.length;
   const textoFiltros = resumenFiltrosActivos();
@@ -4294,17 +4341,18 @@ function exportarExcel() {
     const filaInicio = rows.length; // primera fila de este Código
     hitos.forEach(h => {
       const comunes = [
-        est.fechaReg || '', (interv.priorizadas||[]).join('; ') || '', interv.vice || '',
+        est.fechaCorte || est.fechaReg || '', (interv.priorizadas||[]).join('; ') || '', interv.vice || '',
         interv.organo, interv.area || '', interv.cui || '',
         interv.detalle || '', interv.nombre, interv.relevancia || '', est.estado || ''
       ];
-      if (!h) { rows.push([...comunes, '', '', '', '']); return; }
+      if (!h) { rows.push([...comunes, '', '', '', '', est.fechaReg || '']); return; }
       const eh = vistaHitos[h.codhito] || {};
       const p = parseCumplimiento(eh.fechaCumplimiento);
       rows.push([
         ...comunes,
         h.nombre, p ? p.label : (eh.fechaCumplimiento || ''), estadoHito(eh),
-        estadoHito(eh) === 'Reprogramado' ? (eh.motivo || '') : ''
+        estadoHito(eh) === 'Reprogramado' ? (eh.motivo || '') : '',
+        est.fechaReg || ''
       ]);
     });
     const filaFin = rows.length - 1;
@@ -4330,11 +4378,11 @@ function exportarExcel() {
     font: { bold: true, sz: 11, color: { rgb: '003F7D' } }
   };
 
-  // ── Encabezados (fila 4): gris solo para "Fecha de registro", azul el resto ──
+  // ── Encabezados (fila 4): gris solo para "Fecha de registro" (última), azul el resto ──
   for (let c = 0; c < NCOLS; c++) {
     const ref = XLSX.utils.encode_cell({ r: FILA_ENCABEZADO, c });
     if (!ws[ref]) continue;
-    const esInterna = c === 0; // solo Fecha de registro
+    const esInterna = c === NCOLS - 1; // solo Fecha de registro
     ws[ref].s = {
       fill: { patternType: 'solid', fgColor: { rgb: esInterna ? '6B7280' : '003F7D' } },
       font: { bold: true, color: { rgb: 'FFFFFF' }, sz: 11 },
@@ -4358,8 +4406,8 @@ function exportarExcel() {
   // ── Combinar celdas en dos niveles ──
   ws['!merges'] = ws['!merges'] || [];
 
-  // Nivel Código: Intervención(7), Relevancia(8), Estado(9)
-  const colsPorCodigo = [7, 8, 9];
+  // Nivel Código: Intervención(7), Relevancia(8), Estado(9), Fecha de registro(14)
+  const colsPorCodigo = [7, 8, 9, 14];
   bloquesCodigo.forEach(b => {
     colsPorCodigo.forEach(c => {
       ws['!merges'].push({ s: { r: b.inicio, c }, e: { r: b.fin, c } });
@@ -4392,7 +4440,7 @@ function exportarExcel() {
   });
 
   // ── Anchos de columna ──
-  ws['!cols'] = [14, 10, 14, 12, 18, 12, 34, 34, 30, 40, 40, 16, 16, 40]
+  ws['!cols'] = [14, 10, 14, 12, 18, 12, 34, 34, 30, 40, 40, 16, 16, 40, 14]
     .map(w => ({ wch: w }));
 
   const wb = XLSX.utils.book_new();
