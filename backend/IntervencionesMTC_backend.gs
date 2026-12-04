@@ -236,7 +236,7 @@ function responder(obj) {
 // Punto único de entrada (también lo usa el modo demo)
 function procesar(d) {
   var t0 = Date.now(); MEMO = { tiempos: {} };
-  if (d && d.accion && d.accion !== 'salir' && (d.accion !== 'login' || d.conDatos)) precargar();
+  if (d && ['datos', 'verComo'].indexOf(d.accion) >= 0 || (d && d.accion === 'login' && d.conDatos)) precargar();   // las que escriben leen dentro de su turno
   var r = procesarAccion(d);
   // 2) La acción devuelve los datos ya actualizados: el navegador no hace un segundo viaje al servidor
   try {
@@ -278,9 +278,12 @@ function procesarAccion(d) {
     var fn = acciones[d.accion];
     if (!fn) return { ok: false, mensaje: 'Acción no reconocida: ' + d.accion };
     if (d.accion === 'datos' || d.accion === 'salir' || d.accion === 'verComo') return fn(u, d);
+    // Acciones que escriben: una a la vez. Lo que se leyó antes de obtener el turno se descarta y se
+    // vuelve a leer, para no trabajar sobre datos que otro usuario acaba de cambiar.
     var lock = LockService.getScriptLock();
     lock.waitLock(30000);
-    try { return fn(u, d); } finally { lock.releaseLock(); }
+    try { MEMO.hojas = {}; MEMO.posiciones = {}; precargar(); return fn(u, d); }
+    finally { try { SpreadsheetApp.flush(); } catch (e) {} lock.releaseLock(); }
   } catch (err) {
     console.error(err && err.stack || err);
     return { ok: false, mensaje: 'Error: ' + (err && err.message || err) };
@@ -571,10 +574,9 @@ function validarReporte(r, tipo, tipoCodigo, cat) {
   if (!fases) e.push('Modalidad de ejecución no válida');
   else if (!fases.some(function (f) { return f.fase === r['Fase']; })) e.push('La fase no corresponde a la modalidad ' + r['Modalidad de ejecución']);
   if (FINANCIAMIENTO.indexOf(clave(r['Financiamiento (SI/NO)'])) < 0) e.push('Financiamiento: SI, NO o NO REQUIERE');
-  var b = num(r['Beneficiarios']); if (isNaN(b) || b < 0) e.push('Beneficiarios: número obligatorio');
-  var m = num(r['Monto reportado S/']);
-  if (normTipoCodigo(tipoCodigo) !== 'CUI') { if (isNaN(m) || m < 0) e.push('Monto obligatorio (sin CUI es el monto oficial)'); }
-  else if (txt(r['Monto reportado S/']) !== '' && (isNaN(m) || m < 0)) e.push('Monto no válido');
+  // Monto y beneficiarios: pueden quedar vacíos (se avisa al registrar); solo se rechaza un valor inválido
+  var b = num(r['Beneficiarios']); if (txt(r['Beneficiarios']) !== '' && (isNaN(b) || b < 0)) e.push('Beneficiarios: número no válido');
+  var m = num(r['Monto reportado S/']); if (txt(r['Monto reportado S/']) !== '' && (isNaN(m) || m < 0)) e.push('Monto: número no válido');
   return e;
 }
 function normalizarReporte(r, tipo, cat) {
@@ -815,11 +817,13 @@ function accGuardarReportes(u, d) {
   (d.items || []).forEach(function (it) {
     var fila = porCod[it.cod];
     if (!fila) { errores.push(it.cod + ': no existe en el universo'); return; }
-    if (!puede(u, 'Registrar')) { errores.push('Tu perfil no registra reportes; OMEI corrige al validar'); return; }
+    if (!puede(u, 'Registrar')) { errores.push('Tu perfil no registra reportes; las correcciones se hacen al validar'); return; }
     if (fila['Unidad reportante'] !== u.unidad) { errores.push(it.cod + ': no es de tu unidad'); return; }
     if (!enModulo(cat, fila)) { errores.push(it.cod + ': no forma parte del módulo'); return; }
     var previo = idx[it.cod] !== undefined ? reportes[idx[it.cod]] : null;
     if (previo && previo['Estado'] === 'Validado') { errores.push(it.cod + ': ya fue validado'); return; }
+    // Lo enviado no se modifica por ningún medio: queda así hasta que OMEI lo valide o lo devuelva
+    if (previo && previo['Estado'] === 'Enviado') { errores.push(it.cod + ': ya fue enviado; no se puede modificar mientras esté en validación'); return; }
     if (Object.keys(it.cambios || {}).some(function (k) { return txt(it.cambios[k]) !== txt(fila[k]); })) {
       errores.push(it.cod + ': el código y el crédito se cambian con «Solicitar corrección»'); return;
     }
@@ -916,7 +920,8 @@ function accRevisarReportes(u, d) {
   var universo = leer(H.UNIVERSO); var porCod = {}; universo.forEach(function (r, i) { porCod[r['COD INTERNO']] = i; });
   var reportes = leer(H.REPORTES); var idx = {};
   reportes.forEach(function (r, i) { if (r['Corte'] === corte['Corte'] && r['COD INTERNO']) idx[r['COD INTERNO']] = i; });
-  var errores = [], hechos = 0, univCambio = false;
+  var errores = [], hechos = 0, univCambio = false, cambiados = [], univCambiados = [];
+  var marcar = function (i) { if (cambiados.indexOf(i) < 0) cambiados.push(i); };
   (d.items || []).forEach(function (it) {
     var iu = porCod[it.cod]; var fila = iu !== undefined ? universo[iu] : null;
     if (!fila) { errores.push(it.cod + ': no existe'); return; }
@@ -934,7 +939,7 @@ function accRevisarReportes(u, d) {
       // Vuelve a la unidad y empieza de cero
       rep['Estado'] = 'Devuelto'; rep['Observación'] = txt(it.observacion) + (sit.pendiente ? ' (' + sit.pendiente + ')' : '');
       rep['Validaciones'] = ''; rep['Nivel pendiente'] = '';
-      rep['Revisado por'] = u.usuario; rep['Fecha de revisión'] = ahora(); hechos++; return;
+      rep['Revisado por'] = u.usuario; rep['Fecha de revisión'] = ahora(); marcar(ir); hechos++; return;
     }
     if (it.accion !== 'validar') { errores.push(it.cod + ': acción no válida'); return; }
     if (rep['Estado'] !== 'Enviado') { errores.push(it.cod + ': solo se valida un reporte enviado por la unidad'); return; }
@@ -975,15 +980,24 @@ function accRevisarReportes(u, d) {
     CAMPOS_CAMBIO_DIRECTO.forEach(function (k) { if (txt(ident[k]) !== txt(fila[k])) aplicados[k] = ident[k]; });
     if (Object.keys(aplicados).length) {
       Object.keys(aplicados).forEach(function (k) { fila[k] = aplicados[k]; });
-      fila['Última modificación'] = ahora(); fila['Modificado por'] = u.usuario; univCambio = true;
+      fila['Última modificación'] = ahora(); fila['Modificado por'] = u.usuario; univCambio = true; univCambiados.push(iu);
       anotar(u.usuario, 'Cambio de identificación', it.cod + ' · ' + JSON.stringify(aplicados));
     }
-    hechos++;
+    marcar(ir); hechos++;
   });
-  if (hechos) escribir(H.REPORTES, reportes);
-  if (univCambio) escribir(H.UNIVERSO, universo);
+  if (hechos) actualizarFilas(H.REPORTES, reportes, cambiados);
+  if (univCambio) actualizarFilas(H.UNIVERSO, universo, univCambiados);
   if (hechos) anotar(u.usuario, 'Revisión', hechos + ' reportes del corte ' + corte['Corte']);
-  return { ok: errores.length === 0, hechos: hechos, errores: errores,
+  // Filas resultantes, con la misma anotación que en «datos», para que la pantalla se actualice sin recargar todo
+  var filas = cambiados.map(function (i) { var r = {}; for (var k in reportes[i]) r[k] = reportes[i][k]; return r; });
+  filas.forEach(function (r) {
+    r['Nivel pendiente'] = ''; r['Sin validador'] = ''; r['Puedo validar'] = '';
+    if (r['Estado'] !== 'Enviado') return;
+    var sit = situacionValidacion(r, r['Unidad reportante'], niveles, cob);
+    r['Nivel pendiente'] = sit.pendiente || ''; r['Sin validador'] = sit.sinValidador ? 'SI' : '';
+    r['Puedo validar'] = (esAdmin || puede(u, 'Validar ' + sit.pendiente)) ? 'SI' : 'NO';
+  });
+  return { ok: errores.length === 0, hechos: hechos, errores: errores, filas: filas, universo: univCambiados.map(function (i) { return universo[i]; }),
     mensaje: errores.length ? 'Listo: ' + hechos + '. Revisa: ' + errores.slice(0, 5).join(' | ') : 'Listo: ' + hechos };
 }
 

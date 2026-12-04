@@ -57,6 +57,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f7faff}tr.sel td{backgroun
 .c-Borrador{background:#FFF6D9;color:#8a6100;border:1px solid #F0DC9A}
 .c-Enviado{background:#E8F1FC;color:#0055A5;border:1px solid #C3D8F2}
 .c-Devuelto{background:#FDEDE9;color:#B3261E;border:1px solid #F4C9BE}
+.tabla-mini{width:100%;border-collapse:collapse;font-size:12px}.tabla-mini td{padding:3px 6px;border-top:1px solid #eee;vertical-align:top}
 .ver-como{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 24px;background:#F4F1FB;border-bottom:1px solid #DDD5F3;font-size:12.5px;color:#4B3B8F}
 .ver-como button,.ver-como select{border:1px solid #CFC5EE;background:#fff;color:#4B3B8F;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:inherit}
 .ver-como button.on{background:#5B2DA8;color:#fff;border-color:#5B2DA8}
@@ -208,11 +209,7 @@ let DATOS_LISTOS = null;
 async function recargar() {
   const listo = DATOS_LISTOS && Date.now() - DATOS_LISTOS.t < 15000 ? DATOS_LISTOS.d : null; DATOS_LISTOS = null;
   const r = listo || await api('datos'); if (!r.ok) throw new Error(r.mensaje);
-  S = r;
-  S.ult = {}; (S.ultimos || []).forEach(x => { S.ult[x['COD INTERNO']] = x; });
-  S.rep = {}; (S.reportes || []).forEach(x => { if (x['COD INTERNO']) S.rep[x['COD INTERNO']] = x; });
-  S.porCod = {}; (S.universo || []).forEach(x => { S.porCod[x['COD INTERNO']] = x; });
-  render();
+  aplicarDatos(r);
 }
 
 // ── REGLAS (mismas que el servidor; el servidor vuelve a validar todo) ───────
@@ -252,10 +249,24 @@ function erroresReporte(r, tipo, tipoCodigo) {
   if (!fases) e.push('Elige la modalidad de ejecución');
   else if (!fases.some(f => f.fase === r['Fase'])) e.push('Elige la fase (de la modalidad ' + r['Modalidad de ejecución'] + ')');
   if (!FINANCIAMIENTO.includes(r['Financiamiento (SI/NO)'])) e.push('Indica el financiamiento del año (SI, NO o NO REQUIERE)');
-  const b = num(r['Beneficiarios']); if (isNaN(b) || b < 0) e.push('Beneficiarios: número obligatorio');
-  const m = num(r['Monto reportado S/']);
-  if (tipoCodigo !== 'CUI' && (isNaN(m) || m < 0)) e.push('Monto obligatorio (sin CUI es el monto oficial)');
+  // Monto y beneficiarios: si faltan se avisa, pero no impiden el envío; solo se rechaza un valor inválido
+  const b = num(r['Beneficiarios']); if (String(r['Beneficiarios'] ?? '').trim() !== '' && (isNaN(b) || b < 0)) e.push('Beneficiarios: número no válido');
+  const m = num(r['Monto reportado S/']); if (String(r['Monto reportado S/'] ?? '').trim() !== '' && (isNaN(m) || m < 0)) e.push('Monto: número no válido');
   return e;
+}
+// Datos que faltan: «bloquea» impide enviar; «avisa» se informa pero se envía igual
+function faltantesReporte(r, tipo, tipoCodigo) {
+  const bloquea = [], avisa = []; const t = tipoDe(tipo);
+  if ((r['Estado situacional'] || '').trim().length < 15) bloquea.push('Estado situacional');
+  if (!t || !t.datos) return { bloquea, avisa };
+  const fases = S.catalogos.modalidades[r['Modalidad de ejecución']];
+  if (!fases) bloquea.push('Modalidad'); 
+  if (!fases || !fases.some(f => f.fase === r['Fase'])) bloquea.push(r['Fase'] && fases ? 'Fase (no corresponde a la modalidad)' : 'Fase');
+  if (!FINANCIAMIENTO.includes(r['Financiamiento (SI/NO)'])) bloquea.push('Financiamiento');
+  if (String(r['Beneficiarios'] ?? '').trim() === '') avisa.push('Beneficiarios'); else if (isNaN(num(r['Beneficiarios'])) || num(r['Beneficiarios']) < 0) bloquea.push('Beneficiarios (no válido)');
+  const vm = String(r['Monto reportado S/'] ?? '').trim();
+  if (vm === '') { if (tipoCodigo !== 'CUI') avisa.push('Monto'); } else if (isNaN(num(vm)) || num(vm) < 0) bloquea.push('Monto (no válido)');
+  return { bloquea, avisa };
 }
 // Avisos de posibles duplicados (no bloquean)
 function palabras(s) { return new Set(clave(s).replace(/[^A-Z0-9 ]/g, ' ').split(' ').filter(w => w.length > 3)); }
@@ -414,9 +425,9 @@ function dibujarIntervencion(st, op) {
         tc === 'CUI' && cuis.length ? (cuis.every(c => /^\d{7}$/.test(c)) ? (uso.length ? '<span class="warn">⚠ CUI ya usado: ' + esc(uso.join(', ')) + ' (quedará como CUI compartido)</span>' : '<span class="ok">✓ 7 dígitos · no están en otra intervención vigente</span>') : '<span class="err">El CUI debe tener 7 dígitos</span>') : '');
     else h += campo('Código', `<input class="inp" disabled placeholder="${tc ? 'No lleva código' : '🔒 Elige primero el tipo de código'}">`);
     if (op.rep && t.datos) {
-      h += campo('Monto ' + (tc === 'CUI' ? 'reportado S/ <span class="muted">(informativo: manda el costo MEF)</span>' : 'de la intervención S/ * <span class="muted">(es el monto oficial)</span>'),
+      h += campo('Monto ' + (tc === 'CUI' ? 'reportado S/ <span class="muted">(informativo: manda el costo MEF)</span>' : 'de la intervención S/ <span class="muted">(es el monto oficial)</span>'),
         fInp('Monto reportado S/', st['Monto reportado S/'], 'S/', dis('Monto reportado S/'), 'inputmode="decimal"'));
-      h += campo('Beneficiarios *', fInp('Beneficiarios', st['Beneficiarios'], 'Número', dis('Beneficiarios'), 'inputmode="numeric"'));
+      h += campo('Beneficiarios', fInp('Beneficiarios', st['Beneficiarios'], 'Número', dis('Beneficiarios'), 'inputmode="numeric"'));
     }
     h += campo('¿Tiene crédito suplementario? *', fSeg('Crédito suplementario', ['SI', 'NO'], st['Crédito suplementario'], dis('Crédito suplementario')));
     h += campo('Monto del crédito S/ *', st['Crédito suplementario'] === 'SI' ? fInp('Monto del crédito S/', st['Monto del crédito S/'], 'S/', dis('Monto del crédito S/'), 'inputmode="decimal"')
@@ -549,7 +560,7 @@ function vistaPuntoFocal() {
   h += `<div class="kpis">
     <div class="kpi"><div class="v">${filas.length}</div><div class="l">Intervenciones a reportar</div></div>
     <div class="kpi"><div class="v">${listos}</div><div class="l">Enviadas o validadas (${pct} %)</div><div class="bar"><i style="width:${pct}%"></i></div></div>
-    <div class="kpi"><div class="v" style="color:#8a5d00">${cuenta('Devuelto')}</div><div class="l">Devueltas por OMEI</div></div>
+    <div class="kpi"><div class="v" style="color:#8a5d00">${cuenta('Devuelto')}</div><div class="l">Devueltas</div></div>
     <div class="kpi"><div class="v" style="color:#5B2DA8">${pendSol}</div><div class="l">Solicitudes pendientes</div></div>
     <div class="kpi"><div class="v">${esc(S.ultimoPublicado ? S.ultimoPublicado['Corte'].slice(0, 5) : '—')}</div><div class="l">Último corte publicado</div></div></div>`;
   const nSolPF = (S.solicitudes || []).length;
@@ -600,7 +611,7 @@ function pfSolicitudes() {
 function pfAbrir(cod) {
   VISTA.sel = cod; document.querySelectorAll('#pf-tb tr').forEach(tr => tr.classList.toggle('sel', tr.getAttribute('onclick') === `pfAbrir('${cod}')`));
   const r = S.porCod[cod]; const rep = S.rep[cod]; const base = rep || S.ult[cod] || {};
-  const e = estadoDe(cod); const editable = !!S.corte && e !== 'Validado';
+  const e = estadoDe(cod); const editable = !!S.corte && !['Enviado', 'Validado'].includes(e);   // lo enviado queda cerrado hasta que OMEI lo revise
   const st = {}; CAMPOS_REP.forEach(k => { st[k] = base[k] || ''; });
   st['Tipo'] = r['Tipo']; st['COD INTERNO'] = cod;
   const t = tipoDe(r['Tipo']);
@@ -609,8 +620,8 @@ function pfAbrir(cod) {
   const datosPend = solPend ? JSON.parse(solPend['Datos'] || '{}') : null;
   const p = $('#pf-panel');
   p.innerHTML = `<div class="panel"><div style="display:flex;justify-content:space-between;gap:8px"><div class="tit">${esc(cod)} · ${esc(r['Nombre de la intervención'])}</div>${chip(e)}</div>
-    ${e === 'Devuelto' ? `<div class="errores"><b>Devuelto por OMEI:</b> ${esc(rep['Observación'])}</div>` : ''}
-    ${rep && rep['Correcciones OMEI'] ? `<div class="nota" style="margin-top:8px"><b>Corregido por OMEI al validar:</b> ${JSON.parse(rep['Correcciones OMEI']).map(c => esc(c.campo + ': ' + c.unidad + ' → ' + c.omei)).join(' · ')}<br><span class="muted">${esc(rep['Sustento OMEI'])}</span></div>` : ''}
+    ${e === 'Devuelto' ? `<div class="errores"><b>Devuelto en la validación:</b> ${esc(rep['Observación'])}</div>` : ''}
+    ${rep && rep['Correcciones OMEI'] ? `<div class="nota" style="margin-top:8px"><b>Corregido en la validación:</b> ${JSON.parse(rep['Correcciones OMEI']).map(c => esc(c.campo + ': ' + c.unidad + ' → ' + c.omei)).join(' · ')}<br><span class="muted">${esc(rep['Sustento OMEI'])}</span></div>` : ''}
     <span class="blk g">IDENTIFICACIÓN (del universo)</span>
     <div class="fg">${campo('Tipo', fRo(r['Tipo']))}${campo('Área de influencia', fRo(r['Área de influencia']))}
     ${t.datos ? campo('Tipo de Infraestructura', fRo(r['Tipo de Infraestructura'])) + campo('Tipo de Órgano ejecutor', fRo(r['Tipo de Órgano ejecutor'])) : ''}
@@ -622,14 +633,14 @@ function pfAbrir(cod) {
     <div class="toolbar" style="margin:10px 0 0">${solPend ? '<span class="muted">Ya hay una corrección pendiente para esta intervención.</span>' : `<button class="btn s" onclick="formCorreccion('${esc(cod)}')">✎ Solicitar corrección${t.datos ? ' (código, crédito u otro dato)' : ''}</button>`}<button class="btn s r" onclick="formBaja('${esc(cod)}')">Solicitar baja</button>
       <span class="meta">Los cambios de identificación se aplican cuando OMEI los aprueba.</span></div>
     <div id="pf-form"></div><div id="pf-err"></div>
-    <div class="acciones">${editable ? `<button class="btn" id="pf-borr">Guardar borrador</button><button class="btn p" id="pf-env">Guardar y enviar a OMEI</button>` : (S.corte ? '<span class="muted">Validado por OMEI: ya no se puede modificar en este corte.</span>' : '<span class="muted">Sin corte abierto.</span>')}</div></div>`;
+    <div class="acciones">${editable ? `<button class="btn" id="pf-borr">Guardar borrador</button><button class="btn p" id="pf-env">Guardar y enviar</button>` : (S.corte ? (e === 'Validado' ? '<span class="muted">Validado: ya no se puede modificar en este corte.</span>' : '<span class="muted">🔒 Enviado: no se puede modificar mientras esté en validación. Si se devuelve, podrás corregirlo.</span>') : '<span class="muted">Sin corte abierto.</span>')}</div></div>`;
   const dibujar = st => {
     let h = '';
     h += '<span class="blk b">REPORTE DEL CORTE ' + esc(S.corte ? S.corte['Corte'] : '') + (rep ? '' : ' (precargado con el último corte)') + '</span><div class="fg">';
     if (t.datos) {
       const tcf = st['Tipo de Código'];
-      h += campo('Monto ' + (tcf === 'CUI' ? 'reportado S/ <span class="muted">(informativo)</span>' : 'de la intervención S/ *'), fInp('Monto reportado S/', st['Monto reportado S/'], 'S/', !editable, 'inputmode="decimal"'));
-      h += campo('Beneficiarios *', fInp('Beneficiarios', st['Beneficiarios'], '', !editable, 'inputmode="numeric"'));
+      h += campo('Monto ' + (tcf === 'CUI' ? 'reportado S/ <span class="muted">(informativo)</span>' : 'de la intervención S/'), fInp('Monto reportado S/', st['Monto reportado S/'], 'S/', !editable, 'inputmode="decimal"'));
+      h += campo('Beneficiarios', fInp('Beneficiarios', st['Beneficiarios'], '', !editable, 'inputmode="numeric"'));
       const fases = (S.catalogos.modalidades[st['Modalidad de ejecución']] || []).map(f => f.fase);
       h += campo('Modalidad de ejecución *', fSel('Modalidad de ejecución', S.catalogos.ordenModalidades, st['Modalidad de ejecución'], 'Elige…', !editable));
       h += campo('Fase * <span class="muted">' + (st['Modalidad de ejecución'] ? '(de ' + esc(st['Modalidad de ejecución']) + ')' : '') + '</span>', st['Modalidad de ejecución'] ? fSel('Fase', fases, st['Fase'], 'Elige la fase…', !editable) : '<select class="inp" disabled><option>🔒 Elige la modalidad</option></select>', '',
@@ -649,7 +660,8 @@ function pfAbrir(cod) {
     const local = Object.assign({ 'Corte': S.corte['Corte'], 'COD INTERNO': cod, 'Unidad reportante': r['Unidad reportante'] }, previo || {}, pick(st, CAMPOS_REP),
       { 'Estado': enviar ? 'Enviado' : 'Borrador', 'Registrado por': S.usuario.usuario });
     ponerReporte(local);
-    toast(enviar ? 'Enviado a OMEI' : 'Borrador guardado');
+    const falta = faltantesReporte(st, r['Tipo'], r['Tipo de Código']).avisa;
+    toast((enviar ? 'Enviado a validación' : 'Borrador guardado') + (enviar && falta.length ? ' · sin ' + falta.join(' ni ').toLowerCase() + ' (complétalo cuando tengas el dato)' : ''));
     const filas = S.universo.filter(enModulo); const i = filas.findIndex(x => x['COD INTERNO'] === cod);
     const sig = enviar ? filas.slice(i + 1).concat(filas.slice(0, i)).find(x => !['Enviado', 'Validado'].includes(estadoDe(x['COD INTERNO'])) && x['COD INTERNO'] !== cod) : null;
     VISTA.sel = sig ? sig['COD INTERNO'] : cod;
@@ -687,6 +699,70 @@ function enCola(cod, fn) {
     .finally(() => { PENDIENTES--; indicadorCola(); });
   return COLA;
 }
+// Revisión en segundo plano: cómo queda el reporte en pantalla mientras el servidor confirma
+function revisionLocal(cod, accion, campos, observacion) {
+  const r = Object.assign({}, S.rep[cod]);
+  if (accion === 'devolver') Object.assign(r, { 'Estado': 'Devuelto', 'Observación': observacion || '', 'Nivel pendiente': '', 'Validaciones': '', 'Puedo validar': '' });
+  else {
+    if (campos) Object.assign(r, campos);
+    const nv = S.niveles || ['N1']; const i = nv.indexOf(r['Nivel pendiente']);
+    const sig = i >= 0 && i < nv.length - 1 ? nv[i + 1] : '';
+    Object.assign(r, sig ? { 'Estado': 'Enviado', 'Nivel pendiente': sig, 'Puedo validar': 'NO' } : { 'Estado': 'Validado', 'Nivel pendiente': '', 'Puedo validar': '' });
+  }
+  r['Revisado por'] = S.usuario.usuario;
+  return r;
+}
+function revisarEnSegundoPlano(items, mensaje, alFallar) {
+  const previos = items.map(it => Object.assign({}, S.rep[it.cod]));
+  items.forEach(it => ponerReporte(revisionLocal(it.cod, it.accion, it.campos, it.observacion)));
+  toast(mensaje); render();
+  enCola(items.map(i => i.cod).join(', '), async () => {
+    let res;
+    try { res = await api('revisarReportes', { ligero: true, items }); }
+    catch (e) { res = { ok: false, errores: ['no hubo respuesta del servidor (' + (e.message || e) + '). Revisa tu conexión y vuelve a intentarlo'] }; }
+    (res.filas || []).forEach(ponerReporte);
+    (res.universo || []).forEach(x => { S.porCod[x['COD INTERNO']] = x; const i = S.universo.findIndex(y => y['COD INTERNO'] === x['COD INTERNO']); if (i >= 0) S.universo[i] = x; });
+    if (res.ok) { if ((res.filas || []).length) render(); return; }
+    // Lo que el servidor no aceptó vuelve a como estaba
+    const hechos = new Set((res.filas || []).map(f => f['COD INTERNO']));
+    items.forEach((it, k) => { if (!hechos.has(it.cod)) ponerReporte(previos[k]); });
+    render();
+    const errs = res.errores && res.errores.length ? res.errores : [res.mensaje];
+    toast('No se guardó: ' + errs.slice(0, 3).join(' | '), true);
+    if (alFallar) alFallar(errs);
+  });
+}
+// Acciones con efectos más amplios (solicitudes): se cierra al instante y, cuando el servidor
+// confirma, la pantalla toma los datos actualizados (si no estás escribiendo en un formulario)
+function accionEnSegundoPlano(etiqueta, accion, datos, mensaje, local) {
+  const copia = structuredClone({ solicitudes: S.solicitudes, universo: S.universo, reportes: S.reportes });
+  if (local) local();
+  cerrarModal(); toast(mensaje); render();
+  enCola(etiqueta, async () => {
+    let res;
+    try { res = await api(accion, datos); }
+    catch (e) { res = { ok: false, mensaje: 'no hubo respuesta del servidor (' + (e.message || e) + '). Revisa tu conexión y vuelve a intentarlo' }; }
+    if (res.ok) {
+      if (res.datos && res.datos.ok && PENDIENTES <= 1) { DATOS_LISTOS = null; aplicarDatos(res.datos, true); }
+      return;
+    }
+    Object.assign(S, copia); reindexar(); render();
+    toast(etiqueta + ': no se guardó — ' + res.mensaje, true);
+  });
+}
+function marcarSolicitud(id, estado) { const x = (S.solicitudes || []).find(y => y['ID solicitud'] === id); if (x) Object.assign(x, { 'Estado': estado, 'Resuelto por': S.usuario.usuario }); }
+function reindexar() {
+  S.ult = {}; (S.ultimos || []).forEach(x => { S.ult[x['COD INTERNO']] = x; });
+  S.rep = {}; (S.reportes || []).forEach(x => { if (x['COD INTERNO']) S.rep[x['COD INTERNO']] = x; });
+  S.porCod = {}; (S.universo || []).forEach(x => { S.porCod[x['COD INTERNO']] = x; });
+}
+function aplicarDatos(d, silencioso) {
+  S = d; reindexar();
+  if (!silencioso) return render();
+  const vista = $('#vista'), ae = document.activeElement;
+  const ocupado = !!$('#modal') || (vista && ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && vista.contains(ae));
+  if (!ocupado) render();
+}
 window.addEventListener('beforeunload', e => { if (PENDIENTES) { e.preventDefault(); e.returnValue = ''; } });
 const pick = (o, ks) => { const r = {}; ks.forEach(k => { r[k] = o[k] ?? ''; }); return r; };
 async function enviarBorradores() {
@@ -699,7 +775,7 @@ async function enviarBorradores() {
     else items.push({ cod: r['COD INTERNO'], campos: pick(rep, CAMPOS_REP), enviar: true });
   });
   if (!items.length) return toast('Ningún borrador está completo: ' + malos.slice(0, 2).join(' | '), true);
-  if (!confirmar(`Se enviarán ${items.length} borradores completos a OMEI.` + (malos.length ? ` ${malos.length} quedan como borrador porque les faltan datos.` : ''))) return;
+  if (!confirmar(`Se enviarán ${items.length} borradores completos a validación.` + (malos.length ? ` ${malos.length} quedan como borrador porque les faltan datos.` : ''))) return;
   await conCarga(async () => { const r = await api('guardarReportes', { items }); toast(r.mensaje, !r.ok); await recargar(); });
 }
 function confirmar(msg) { return window.confirm(msg); }
@@ -729,9 +805,9 @@ function formCorreccion(cod) {
     const cambios = {}; CAMPOS_COR().forEach(k => { if (String(st[k] || '') !== String(r[k] || '')) cambios[k] = st[k]; });
     const errs = erroresIdentidad(st); if (!Object.keys(cambios).length) errs.push('No hay cambios'); if ($('#cor-motivo').value.trim().length < 5) errs.push('Indica el motivo');
     if (errs.length) return mostrarErrores('#modal-err', errs);
-    const res = await api('solicitar', { tipo: 'Corrección', cod, cambios, motivo: $('#cor-motivo').value });
-    if (!res.ok) return mostrarErrores('#modal-err', [res.mensaje]);
-    cerrarModal(); toast(res.mensaje); await recargar();
+    const motivo = $('#cor-motivo').value;
+    accionEnSegundoPlano('Corrección ' + cod, 'solicitar', { tipo: 'Corrección', cod, cambios, motivo }, 'Solicitud enviada a OMEI', () =>
+      S.solicitudes.push({ 'ID solicitud': '…', 'Tipo': 'Corrección', 'COD INTERNO': cod, 'Unidad reportante': r['Unidad reportante'], 'Estado': 'Pendiente', 'Datos': JSON.stringify(cambios), 'Motivo': motivo, 'Solicitado por': S.usuario.usuario }));
   });
 }
 function formBaja(cod) {
@@ -740,9 +816,10 @@ function formBaja(cod) {
     <div class="f" style="margin-top:10px"><label>Motivo de la baja *</label>${inpMin('baja-mot', 5, 'Ej.: duplicada con …, culminada y liquidada, transferida a …')}</div>`,
     `<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn r" id="baja-ok">Enviar solicitud de baja</button>`);
   $('#baja-ok').onclick = () => conCarga(async () => {
-    const res = await api('solicitar', { tipo: 'Baja', cod, motivo: $('#baja-mot').value });
-    if (!res.ok) return mostrarErrores('#modal-err', [res.mensaje]);
-    cerrarModal(); toast(res.mensaje); await recargar();
+    const motivo = $('#baja-mot').value;
+    if (motivo.trim().length < 5) return mostrarErrores('#modal-err', ['Indica el motivo de la baja']);
+    accionEnSegundoPlano('Baja ' + cod, 'solicitar', { tipo: 'Baja', cod, motivo }, 'Solicitud de baja enviada a OMEI', () =>
+      S.solicitudes.push({ 'ID solicitud': '…', 'Tipo': 'Baja', 'COD INTERNO': cod, 'Unidad reportante': r['Unidad reportante'], 'Estado': 'Pendiente', 'Motivo': motivo, 'Solicitado por': S.usuario.usuario }));
   });
 }
 
@@ -773,7 +850,10 @@ const letra = n => { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s 
 async function descargarMatriz() {
   if (!(await cargarExcelJS())) return;
   const cat = S.catalogos; const mods = cat.ordenModalidades;
-  const filas = S.universo.filter(enModulo).map(r => {
+  // Solo lo que la unidad aún puede editar: lo enviado o validado no se descarga
+  const porReportar = S.universo.filter(enModulo).filter(r => !['Enviado', 'Validado'].includes(estadoDe(r['COD INTERNO'])));
+  if (!porReportar.length) return toast('No tienes intervenciones por reportar: todas están enviadas o validadas', true);
+  const filas = porReportar.map(r => {
     const cod = r['COD INTERNO']; const b = S.rep[cod] || S.ult[cod] || {};
     const n = v => { const x = num(v); return isNaN(x) ? null : x; };
     return [cod, r['Nombre de la intervención'], r['Tipo de Código'], r['Código'], n(b['Monto reportado S/']), n(b['Beneficiarios']), b['Modalidad de ejecución'] || '', b['Fase'] || '', b['Financiamiento (SI/NO)'] || '', b['Estado situacional'] || ''];
@@ -785,7 +865,9 @@ async function descargarMatriz() {
     'Para cambiar el código, el crédito suplementario u otro dato de identificación, usa «Solicitar corrección» en el Hub (lo aprueba OMEI).',
     'Modalidad de ejecución, Fase y Financiamiento se eligen de la lista desplegable de cada celda.',
     'La lista de Fase muestra solo las fases de la modalidad elegida en la columna G: elige primero la modalidad.',
-    'Con CUI, el monto es informativo (se usa el costo del MEF). Sin CUI, el monto es obligatorio.',
+    'Solo aparecen las intervenciones por reportar (pendientes, borradores o devueltas). Lo ya enviado no se puede modificar mientras esté en validación.',
+    'Con CUI, el monto es informativo (se usa el costo del MEF). Sin CUI, el monto es el oficial: si falta, se avisa pero no impide el envío.',
+    'Beneficiarios: si aún no tienes el dato, déjalo vacío (se avisa pero no impide el envío).',
     'Estado situacional: mínimo 15 caracteres, con las últimas actividades a la fecha de corte.',
     'Guarda el archivo y súbelo en el Hub con «Cargar matriz»: verás una vista previa antes de guardar o enviar.']);
   const ws = wb.addWorksheet('Matriz', { views: [{ state: 'frozen', ySplit: 1, xSplit: 2 }] });
@@ -822,28 +904,38 @@ function cargarMatriz() {
     const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
     const ws = wb.Sheets['Matriz'] || wb.Sheets[wb.SheetNames[0]];
     const filas = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
-    const items = [], errores = [], avisos = [];
+    const items = [], errores = [], avisos = [], ignoradas = [];
     filas.forEach((x, i) => {
       const cod = String(x['COD INTERNO'] || '').trim(); if (!cod) return;
       const r = S.porCod[cod];
       if (!r || !enModulo(r)) { errores.push('Fila ' + (i + 2) + ': ' + cod + ' no es de tu unidad'); return; }
-      if (estadoDe(cod) === 'Validado') return;
+      const est = estadoDe(cod);
+      if (est === 'Enviado' || est === 'Validado') { ignoradas.push({ cod, nombre: r['Nombre de la intervención'], est }); return; }
+      const reemplaza = est === 'Borrador' || est === 'Devuelto';
       const campos = {}; CAMPOS_REP.forEach(k => { campos[k] = String(x[k] ?? '').trim(); });
       campos['Financiamiento (SI/NO)'] = clave(campos['Financiamiento (SI/NO)']);
       // El código no se carga desde la matriz: si cambió, se avisa que debe pedirse con «Solicitar corrección»
       const tc = String(x['Tipo de Código'] || '').trim(); const cd = partir(x['Código']).join(', ');
       if ((tc && tc !== r['Tipo de Código']) || cd !== partir(r['Código']).join(', ')) avisos.push(cod + ': el cambio de código no se carga; pídelo con «Solicitar corrección»');
-      const errs = erroresReporte(campos, r['Tipo'], r['Tipo de Código']);
-      if (errs.length) errores.push(cod + ': ' + errs.join('; '));
-      items.push({ cod, campos, completo: !errs.length });
+      const fz = faltantesReporte(campos, r['Tipo'], r['Tipo de Código']);
+      items.push({ cod, nombre: r['Nombre de la intervención'], campos, bloquea: fz.bloquea, avisa: fz.avisa, completo: !fz.bloquea.length, reemplaza });
     });
-    const completos = items.filter(i => i.completo);
-    modal('Cargar matriz · vista previa', `<div class="kpis"><div class="kpi"><div class="v">${items.length}</div><div class="l">Filas leídas de tu unidad</div></div>
-      <div class="kpi"><div class="v" style="color:var(--green-dk)">${completos.length}</div><div class="l">Completas (se pueden enviar)</div></div>
-      <div class="kpi"><div class="v" style="color:var(--red)">${errores.length}</div><div class="l">Con observaciones</div></div></div>
-      ${errores.length ? '<div class="errores" style="max-height:220px;overflow:auto"><ul>' + errores.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : ''}
+    const completos = items.filter(i => i.completo), incompletos = items.filter(i => !i.completo);
+    const conAviso = k => completos.filter(i => i.avisa.includes(k));
+    const lista = xs => '<div style="max-height:150px;overflow:auto;margin-top:4px"><table class="tabla-mini"><tbody>' + xs.map(i => `<tr><td style="white-space:nowrap"><b>${esc(i.cod)}</b></td><td>${esc((i.nombre || '').slice(0, 90))}</td>${i.bloquea ? `<td class="err" style="white-space:nowrap">Falta: ${esc(i.bloquea.join(', '))}</td>` : ''}</tr>`).join('') + '</tbody></table></div>';
+    const sinB = conAviso('Beneficiarios'), sinM = conAviso('Monto');
+    modal('Cargar matriz · vista previa', `<div class="kpis"><div class="kpi"><div class="v">${items.length}</div><div class="l">Filas por reportar</div></div>
+      <div class="kpi"><div class="v" style="color:var(--green-dk)">${completos.length}</div><div class="l">Se cargarán y enviarán</div></div>
+      <div class="kpi"><div class="v" style="color:var(--red)">${incompletos.length}</div><div class="l">No se podrán enviar</div></div></div>
+      ${(sinB.length || sinM.length) ? `<div class="nota" style="margin-top:8px;background:#FFF6D9;border-color:#F0D37A"><b>⚠ Se están cargando con datos faltantes</b> (no impide la carga; complétalos cuando tengas el dato)
+        ${sinB.length ? `<details style="margin-top:6px"><summary>Se registrarán <b>${sinB.length}</b> intervenciones <b>sin beneficiarios</b></summary>${lista(sinB.map(i => ({ cod: i.cod, nombre: i.nombre })))}</details>` : ''}
+        ${sinM.length ? `<details style="margin-top:6px"><summary>Se registrarán <b>${sinM.length}</b> intervenciones <b>sin monto</b> (sin CUI, el monto es el oficial)</summary>${lista(sinM.map(i => ({ cod: i.cod, nombre: i.nombre })))}</details>` : ''}</div>` : ''}
+      ${incompletos.length ? `<div class="errores" style="margin-top:8px"><b>✕ No se podrán enviar ${incompletos.length} intervenciones por ausencia de datos</b> (modalidad, fase, financiamiento o estado situacional de al menos 15 caracteres)${lista(incompletos)}</div>` : ''}
+      ${items.some(i => i.reemplaza) ? `<div class="nota" style="margin-top:8px"><details><summary><b>${items.filter(i => i.reemplaza).length}</b> borradores o devueltas se reemplazarán con lo de la matriz</summary>${lista(items.filter(i => i.reemplaza).map(i => ({ cod: i.cod, nombre: i.nombre })))}</details></div>` : ''}
+      ${ignoradas.length ? `<div class="nota" style="margin-top:8px;background:#EEF2F7"><details><summary><b>${ignoradas.length}</b> filas no se tomarán en cuenta: ya fueron enviadas o validadas (no se modifican mientras estén en validación)</summary>${lista(ignoradas.map(i => ({ cod: i.cod, nombre: i.nombre })))}</details></div>` : ''}
+      ${errores.length ? '<div class="errores" style="margin-top:8px;max-height:140px;overflow:auto"><b>Filas no leídas:</b><ul>' + errores.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : ''}
       ${avisos.length ? '<div class="nota" style="margin-top:8px;background:#FFF6D9;max-height:140px;overflow:auto"><b>Cambios de código no cargados (' + avisos.length + '):</b><ul style="margin-left:18px">' + avisos.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : ''}
-      <p class="sub" style="margin-top:10px">«Guardar como borrador» guarda todas las filas (también las incompletas) para que las termines en el Hub. «Guardar y enviar» envía a OMEI solo las completas.</p>`,
+      <p class="sub" style="margin-top:10px">«Guardar y enviar» envía a validación solo las que tienen los datos obligatorios. «Guardar como borrador» guarda todas las filas (también las incompletas) para que las termines en el Hub.</p>`,
       `<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn" id="mx-b">Guardar como borrador (${items.length})</button><button class="btn g" id="mx-e" ${completos.length ? '' : 'disabled'}>Guardar y enviar (${completos.length})</button>`);
     const ir = enviar => conCarga(async () => {
       const lote = (enviar ? completos : items).map(i => ({ cod: i.cod, campos: i.campos, enviar }));
@@ -942,7 +1034,8 @@ function vistaRevision() {
   $('#rv-lote').onclick = () => {
     if (!VISTA.marcados.size) return toast('Marca las intervenciones a validar', true);
     if (!confirmar('Se validarán ' + VISTA.marcados.size + ' reportes tal como los envió la unidad.')) return;
-    conCarga(async () => { const r = await api('revisarReportes', { items: [...VISTA.marcados].map(cod => ({ cod, accion: 'validar' })) }); toast(r.mensaje, !r.ok); VISTA.marcados = new Set(); VISTA.sel = null; await recargar(); });
+    const items = [...VISTA.marcados].map(cod => ({ cod, accion: 'validar' })); VISTA.marcados = new Set(); VISTA.sel = null;
+    revisarEnSegundoPlano(items, 'Validadas: ' + items.length);
   };
   if (VISTA.sel) rvAbrir(VISTA.sel);
 }
@@ -962,7 +1055,7 @@ function rvAbrir(cod) {
     const edit = st._editar; const tc = st['Tipo de Código'];
     let h = `<div style="display:flex;justify-content:space-between;gap:8px"><div class="tit">${esc(cod)} · ${esc(r['Nombre de la intervención'])}</div>${chip(e)}</div>
       <div class="meta">Registró ${esc(rep['Registrado por'])} · ${esc(rep['Fecha de registro'])}${rep['Revisado por'] ? ' · Revisó ' + esc(rep['Revisado por']) + ' ' + esc(rep['Fecha de revisión']) : ''}</div>`;
-    h += `<h2>Cambios frente al último corte publicado</h2><table><thead><tr><th>Campo</th><th>Último validado</th><th>Reportó la unidad</th>${edit ? '<th>Corregido por OMEI</th>' : ''}</tr></thead><tbody>`;
+    h += `<h2>Cambios frente al último corte publicado</h2><table><thead><tr><th>Campo</th><th>Último validado</th><th>Reportó la unidad</th>${edit ? '<th>Corregido en la validación</th>' : ''}</tr></thead><tbody>`;
     (t.datos ? CAMPOS_REP : ['Estado situacional']).forEach(k => { h += fila(k, String(ult[k] || ''), String(orig[k] || ''), edit ? String(st[k] || '') : undefined); });
     h += '</tbody></table>';
     if (solPend) h += `<div class="nota" style="margin-top:8px;background:#FFF6D9">Esta intervención tiene una <b>solicitud de corrección</b> pendiente (código, crédito u otro dato). Se revisa aparte, en <a href="#" onclick="VISTA.tab='solicitudes';render();setTimeout(()=>abrirSolicitud('${esc(solPend['ID solicitud'])}'),50);return false">Solicitudes</a>.</div>`;
@@ -977,7 +1070,7 @@ function rvAbrir(cod) {
     if (sinFin && sinFin.length) h += '<div class="warn">⚠ CUI sin dato en la financiera cargada: ' + esc(sinFin.join(', ')) + ' (tomará costo 0 hasta la próxima consulta)</div>';
     if (e === 'Enviado') {
       if (edit) {
-        h += '<span class="blk n">CORRECCIÓN DE OMEI</span><div class="fg">';
+        h += '<span class="blk n">CORRECCIÓN EN LA VALIDACIÓN</span><div class="fg">';
         if (t.datos) {
           const fases = (S.catalogos.modalidades[st['Modalidad de ejecución']] || []).map(f => f.fase);
           h += campo('Monto reportado S/', fInp('Monto reportado S/', st['Monto reportado S/'])) + campo('Beneficiarios', fInp('Beneficiarios', st['Beneficiarios']));
@@ -999,7 +1092,7 @@ function rvAbrir(cod) {
     if (e !== 'Enviado') { acc.innerHTML = e === 'Validado' ? '<span class="muted">Validado.</span>' : '<span class="muted">Esperando el envío de la unidad.</span>'; return; }
     acc.innerHTML = `<button class="btn a" id="rv-dev">Devolver a la unidad</button>${st._editar ? '' : '<button class="btn" id="rv-ed">✎ Editar</button>'}<button class="btn g" id="rv-val">${st._editar ? 'Validar con corrección' : 'Validar'}</button>`;
     const ed = $('#rv-ed'); if (ed) ed.onclick = () => { st._editar = true; F.repintar(); pintarAcc(); };
-    $('#rv-val').onclick = () => conCarga(async () => {
+    $('#rv-val').onclick = () => {
       const it = { cod, accion: 'validar' };
       if (st._editar) {
         it.campos = pick(st, CAMPOS_REP);
@@ -1009,19 +1102,18 @@ function rvAbrir(cod) {
         if (hayCorr && (it.sustento || '').trim().length < 5) errs.push('Indica el sustento de la corrección');
         if (errs.length) return mostrarErrores('#rv-err', errs);
       }
-      const res = await api('revisarReportes', { items: [it] });
-      if (!res.ok) return mostrarErrores('#rv-err', res.errores && res.errores.length ? res.errores : [res.mensaje]);
-      toast('Validado' + (st._editar ? ' con corrección' : ''));
-      siguienteRevision(cod); await recargar();
-    });
+      siguienteRevision(cod);
+      revisarEnSegundoPlano([it], 'Validado' + (st._editar ? ' con corrección' : ''), errs => { VISTA.sel = cod; render(); mostrarErrores('#rv-err', errs); });
+    };
     $('#rv-dev').onclick = () => {
       modal('Devolver a la unidad · ' + esc(cod), `<div class="nota">Úsalo solo si la corrección no se puede coordinar directamente con el punto focal. La unidad corrige y vuelve a enviar.</div><div class="f" style="margin-top:10px"><label>Observación para la unidad *</label>${inpMin('dev-obs', 5, '', true)}</div>`,
         `<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn a" id="dev-ok">Devolver</button>`);
-      $('#dev-ok').onclick = () => conCarga(async () => {
-        const res = await api('revisarReportes', { items: [{ cod, accion: 'devolver', observacion: $('#dev-obs').value }] });
-        if (!res.ok) return mostrarErrores('#modal-err', res.errores || [res.mensaje]);
-        cerrarModal(); toast('Devuelto a la unidad'); siguienteRevision(cod); await recargar();
-      });
+      $('#dev-ok').onclick = () => {
+        const obs = $('#dev-obs').value.trim();
+        if (obs.length < 5) return mostrarErrores('#modal-err', ['Escribe la observación para la unidad']);
+        cerrarModal(); siguienteRevision(cod);
+        revisarEnSegundoPlano([{ cod, accion: 'devolver', observacion: obs }], 'Devuelto a la unidad', errs => { VISTA.sel = cod; render(); mostrarErrores('#rv-err', errs); });
+      };
     };
   };
   pintarAcc();
@@ -1072,7 +1164,7 @@ function abrirSolicitud(id) {
   } else if (s['Tipo'] === 'Baja') {
     const r = S.porCod[s['COD INTERNO']] || {};
     cuerpo.innerHTML = cab + `<p><b>${esc(r['Nombre de la intervención'])}</b></p><div class="meta">${esc(textoCodigo(r))} · ${esc(r['Área de influencia'])}</div><div class="nota" style="margin-top:8px">Al aprobar, pasa a Vigente = NO en el universo y deja de exigirse en el corte.</div>`;
-    if (pendiente) $('#sol-ok').onclick = () => conCarga(async () => { const r2 = await api('resolverSolicitud', { id, decision: 'aprobar' }); if (!r2.ok) return mostrarErrores('#modal-err', [r2.mensaje]); cerrarModal(); toast(r2.mensaje); await recargar(); });
+    if (pendiente) $('#sol-ok').onclick = () => accionEnSegundoPlano('Solicitud ' + id, 'resolverSolicitud', { id, decision: 'aprobar' }, 'Baja aprobada', () => marcarSolicitud(id, 'Aprobada'));;
   } else {
     const r = S.porCod[s['COD INTERNO']] || {};
     st = Object.assign({}, r, d);
@@ -1087,13 +1179,14 @@ function abrirSolicitud(id) {
       const errs = erroresIdentidad(st); const dif = Object.keys(d).some(k => String(st[k] || '') !== String(d[k] || ''));
       if (dif && (($('#sol-sus') || {}).value || '').trim().length < 5) errs.push('Indica el sustento de la corrección');
       if (errs.length) return mostrarErrores('#modal-err', errs);
-      const r2 = await api('resolverSolicitud', { id, decision: 'aprobar', cambios, sustento: ($('#sol-sus') || {}).value || '' });
-      if (!r2.ok) return mostrarErrores('#modal-err', [r2.mensaje]); cerrarModal(); toast(r2.mensaje); await recargar();
+      accionEnSegundoPlano('Solicitud ' + id, 'resolverSolicitud', { id, decision: 'aprobar', cambios, sustento: ($('#sol-sus') || {}).value || '' }, 'Corrección aprobada', () => {
+        marcarSolicitud(id, 'Aprobada'); const u0 = S.porCod[s['COD INTERNO']]; if (u0) Object.assign(u0, cambios);
+      });
     });
   }
   if (pendiente) $('#sol-rech').onclick = () => {
     const mot = window.prompt('Motivo del rechazo (se muestra a la unidad):'); if (!mot) return;
-    conCarga(async () => { const r = await api('resolverSolicitud', { id, decision: 'rechazar', sustento: mot }); if (!r.ok) return mostrarErrores('#modal-err', [r.mensaje]); cerrarModal(); toast(r.mensaje); await recargar(); });
+    accionEnSegundoPlano('Solicitud ' + id, 'resolverSolicitud', { id, decision: 'rechazar', sustento: mot }, 'Solicitud rechazada', () => marcarSolicitud(id, 'Rechazada'));
   };
 }
 
@@ -1168,7 +1261,7 @@ function vistaSeguimiento() {
   let h = panelAlertas() + `<div class="toolbar"><b style="font-size:16px;color:var(--blue-dk)">Corte al ${esc(c['Corte'])}</b>${chip('Enviado', 'Abierto')}<span class="muted">plazo ${esc(c['Plazo'])} · ${plazo}</span></div>
     <div class="kpis"><div class="kpi"><div class="v">${t.n}</div><div class="l">Intervenciones del corte</div></div>
     <div class="kpi"><div class="v">${reg}</div><div class="l">Registradas por las unidades (${pReg} %)</div><div class="bar"><i style="width:${pReg}%;background:var(--blue)"></i></div></div>
-    <div class="kpi"><div class="v">${t.Validado}</div><div class="l">Validadas por OMEI (${pVal} %)</div><div class="bar"><i style="width:${pVal}%"></i></div></div>
+    <div class="kpi"><div class="v">${t.Validado}</div><div class="l">Validadas (${pVal} %)</div><div class="bar"><i style="width:${pVal}%"></i></div></div>
     <div class="kpi"><div class="v">${t.Enviado}</div><div class="l">Por revisar</div></div>
     <div class="kpi"><div class="v" style="color:#D93B1F">${t.Devuelto}</div><div class="l">Devueltas a la unidad</div></div>
     <div class="kpi"><div class="v" style="color:#5B2DA8">${t.sol}</div><div class="l">Solicitudes pendientes</div></div></div>
