@@ -1884,21 +1884,11 @@ let vistaHitos  = estadoHitos;
 function ajustarFiltroValidacion() {
   const sel = document.getElementById('f-estado-val');
   if (!sel) return;
-  const modo = esOgame() ? 'ogame' : 'normal';
-  if (sel.dataset.modo === modo) return;
-  sel.dataset.modo = modo;
-  sel.innerHTML = modo === 'ogame'
-    ? `<option value="">Todos</option>
-       <option value="pendiente">🟡 Pendiente OGAME</option>
-       <option value="espera">⏳ Espera validación del órgano</option>
-       <option value="corregir">🔁 Observado: pendiente de corrección de la unidad</option>
-       <option value="validado">✓ OGAME validado</option>
-       <option value="publicado">🟢 Publicado</option>
-       <option value="anterior">🕓 Pendiente de la unidad (sin registro del corte)</option>`
-    : `<option value="">Todos</option>
-       <option value="Pendiente">🟡 Pendiente</option>
-       <option value="Observado">🔴 Observado</option>
-       <option value="Validado">🟢 Validado</option>`;
+  // Mismas opciones en edición, validación y OGAME, en el orden del flujo
+  if (sel.dataset.modo === 'flujo') return;
+  sel.dataset.modo = 'flujo';
+  sel.innerHTML = `<option value="">Todos</option>` +
+    ESTADOS_REGISTRO.map(e => `<option value="${e.k}">${e.filtro}</option>`).join('');
 }
 
 function activarVistaSegunModo() {
@@ -2352,20 +2342,10 @@ function aplicarFiltros() {
         : tags.some(p => priorizadasSeleccion.has(p));
       if (!ok) return false;
     }
-    // Filtro Estado de validación en modo OGAME: usa los estados de la vista OGAME
-    if (esOgame()) {
+    // Filtro Estado de validación (edición, validación y OGAME): estado del registro en el flujo
+    if (esEdicion() || esValidacion() || esOgame()) {
       const vVal = document.getElementById('f-estado-val')?.value;
-      if (vVal && estadoOgame(i.codigo, vistaInterv[i.codigo] || {}) !== vVal) return false;
-    }
-    // Filtro Estado de validación (en modo validación y edición)
-    if (esValidacion() || esEdicion()) {
-      const vVal = document.getElementById('f-estado-val')?.value;
-      if (vVal) {
-        const estV = vistaInterv[i.codigo] || {};
-        const tieneReg = !!estV.fechaReg && !registroAnteriorAlCorte(i.codigo, estV);
-        const ev = tieneReg ? (estV.estadoVal || 'Pendiente') : null;
-        if (!tieneReg || ev !== vVal) return false;
-      }
+      if (vVal && estadoRegistro(i) !== vVal) return false;
     }
     if (vBuscar && !i.nombre.toLowerCase().includes(vBuscar)) return false;
     if (vArea && !(i.area || '').toLowerCase().includes(vArea)) return false;
@@ -2426,15 +2406,28 @@ function fechaRegADate(s) {
   const m = String(s || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
 }
-function estadoRevision(i) {
+// Estado del registro en el flujo, con el mismo nombre en todas las vistas (orden del flujo):
+const ESTADOS_REGISTRO = [
+  { k: 'unidad',    texto: 'Pendiente de la unidad',             filtro: '🕓 Pendiente de la unidad' },
+  { k: 'observado', texto: 'Observado: pendiente de corrección', filtro: '🔴 Observado: pendiente de corrección' },
+  { k: 'organo',    texto: 'Pendiente del órgano',               filtro: '🟡 Pendiente del órgano' },
+  { k: 'ogame',     texto: 'Pendiente OGAME',                    filtro: '🟡 Pendiente OGAME' },
+  { k: 'validado',  texto: 'Validado por OGAME',                 filtro: '🟢 Validado por OGAME' }
+];
+function textoEstadoRegistro(k) { return (ESTADOS_REGISTRO.find(e => e.k === k) || {}).texto || ''; }
+function estadoRegistro(i) {
   const est = prevInterv[i.codigo] || {};
   const f = fechaRegADate(est.fechaReg);
-  if (!f || f < inicioPeriodo(i.periodicidad)) return 'unidad';
-  // Observada por el órgano: vuelve a la unidad para que la corrija
-  if (!i.sinOrgano && est.estadoVal === 'Observado') return 'unidad';
-  if (est.validadoOgame || estadoOgame(i.codigo, est) === 'publicado') return 'validada';
+  if (!f || f < inicioPeriodo(i.periodicidad)) return 'unidad';          // sin registro del corte
+  if (!i.sinOrgano && est.estadoVal === 'Observado') return 'observado';  // devuelto a la unidad
+  if (est.validadoOgame || estadoOgame(i.codigo, est) === 'publicado') return 'validado';
   if (!i.sinOrgano && (est.estadoVal || 'Pendiente') !== 'Validado') return 'organo';
   return 'ogame';
+}
+// Tramo del indicador (observadas y pendientes de la unidad van juntas)
+function estadoRevision(i) {
+  const e = estadoRegistro(i);
+  return e === 'observado' ? 'unidad' : e === 'validado' ? 'validada' : e;
 }
 function renderIndicadorRevision(lista) {
   const box = document.getElementById('indicador-revision');
@@ -2628,10 +2621,11 @@ function renderTabla() {
     const regCorte = tieneRegistro && !anterior;
     const htmlAnterior = `<span style="font-size:11px;color:var(--gris-texto)">🕓 Pendiente de la unidad<br><span style="font-size:10.5px">Sin registro del corte · último: ${esc(est.fechaReg || '')} (${est.validadoOgame ? 'validado' : 'no validado'})</span></span>`;
     const nIncoh = (regCorte && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
+    const eReg = (esEdicion() || esValidacion() || esOgame()) ? estadoRegistro(interv) : '';
     const colValidacion = esValidacion()
       ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
           ${regCorte && est.validadoOgame
-            ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado<br><span style="font-weight:600;font-size:10.5px">✓ Validado por OGAME</span></span>`
+            ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
             : regCorte && !corteCerrado(cicloDe(interv))
             ? `<div class="val-selector">
                  <select class="val-select ${estadoValActual.toLowerCase()}${cambiosPendientes[interv.codigo] ? ' sin-guardar' : ''}"
@@ -2645,11 +2639,11 @@ function renderTabla() {
                    ✎ Registrar observación
                  </button>
                  ${obsActual ? `<div class="val-obs-texto">${esc(obsActual)}</div>` : ''}
-                 ${(estadoValActual === 'Observado' && !cambiosPendientes[interv.codigo]) ? `<div style="font-size:11px;color:var(--gris-texto);font-style:italic;margin-top:4px">Devuelto a la unidad: pendiente de corrección</div>` : ''}
+                 ${!cambiosPendientes[interv.codigo] && (eReg === 'observado' || eReg === 'ogame') ? `<div style="font-size:11px;color:var(--gris-texto);font-style:italic;margin-top:4px">${eReg === 'observado' ? 'Devuelto a la unidad: pendiente de corrección' : 'Pendiente OGAME'}</div>` : ''}
                  ${cambiosPendientes[interv.codigo] ? `<div class="val-sin-guardar">● Sin guardar</div>` : ''}
                </div>`
             : anterior ? htmlAnterior
-            : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin registro</span>`}
+            : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
         </td>`
       : '';
 
@@ -2668,19 +2662,19 @@ function renderTabla() {
                    <input type="checkbox" ${validadoOgame?'checked':''}
                           onchange="toggleValidacionOgame('${esc(interv.codigo)}', this)"
                           style="width:15px;height:15px;accent-color:var(--verde);cursor:pointer">
-                   ${validadoOgame ? (corteAbierto(cicloDe(interv)) ? '✓ OGAME validado · por publicar' : '✓ OGAME validado') : 'Pendiente OGAME'}
+                   ${validadoOgame ? '✓ Validado por OGAME' : 'Pendiente OGAME'}
                  </label>
                  ${(nIncoh && !validadoOgame) ? `<div class="val-bloqueo">⚠ Corrige ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'} para validar</div>` : ''}`
                    : estOgame === 'publicado'
-                     ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">Publicado</span>`
+                     ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
                      : estOgame === 'validado'
-                       ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">✓ OGAME validado</span>`
+                       ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
                        : estOgame === 'corregir'
                          ? `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Devuelto a la unidad: pendiente de corrección</span>`
-                         : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Espera validación del órgano</span>`}
+                         : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente del órgano</span>`}
                </div>`
             : anterior ? htmlAnterior
-            : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin registro</span>`}
+            : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
         </td>`
       : '';
 
@@ -2708,11 +2702,10 @@ function renderTabla() {
       ${colValidacion}
       ${colOgame}
       ${esEdicion() ? `<td class="col-val-edicion" rowspan="${nHitos}" style="display:none;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;text-align:center">
-        ${tieneRegistro && est.estadoVal
-          ? `<div style="font-size:13px;margin-bottom:6px">${est.estadoVal === 'Validado' ? '🟢' : est.estadoVal === 'Observado' ? '🔴' : '🟡'} <strong>${esc(est.estadoVal)}</strong></div>
-             ${est.estadoVal === 'Observado' ? `<div style="font-size:11px;color:var(--gris-texto);font-style:italic;margin-bottom:6px">Pendiente de tu corrección</div>` : ''}
-             ${est.observacion ? `<div style="font-size:11px;color:#6B7280;font-style:italic;text-align:left;border-left:2px solid #D97706;padding-left:6px;line-height:1.4">${esc(est.observacion)}</div>` : ''}`
-          : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin revisión</span>`}
+        ${eReg !== 'unidad'
+          ? `<div style="font-size:13px;margin-bottom:6px">${eReg === 'validado' ? '🟢' : eReg === 'observado' ? '🔴' : '🟡'} <strong>${esc(textoEstadoRegistro(eReg))}</strong></div>
+             ${(eReg === 'observado' && est.observacion) ? `<div style="font-size:11px;color:#6B7280;font-style:italic;text-align:left;border-left:2px solid #D97706;padding-left:6px;line-height:1.4">${esc(est.observacion)}</div>` : ''}`
+          : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
       </td>` : ''}
       ${(esValidacion() || esEdicion() || esOgame()) ? '' : `<td class="col-responsable" rowspan="${nHitos}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.organo)}</td>`}
       <td rowspan="${nHitos}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.area) || "—"}</td>
@@ -3427,7 +3420,7 @@ function bloqueoLapiz(interv, est) {
   }
   if (!tiene || registroAnteriorAlCorte(interv.codigo, est)) return 'Pendiente de la unidad: no tiene registro del corte; la unidad debe registrarlo primero.';
   if (esOgame() && !interv.sinOrgano && est.estadoVal === 'Observado') return 'Observado por el órgano: devuelto a la unidad, pendiente de corrección.';
-  if (esOgame() && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Espera validación del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
+  if (esOgame() && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Pendiente del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
   if (esValidacion() && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
   return '';
 }
@@ -3626,7 +3619,7 @@ async function toggleValidacionOgame(codigo, chk) {
       vistaInterv[codigo] = prevInterv[codigo];
       if (nuevoValor && data.publicado !== false) publicarLocal(codigo);
       renderTabla();
-      mostrarToast(nuevoValor ? 'OGAME validado ✓' : 'Validación OGAME removida', 'exito');
+      mostrarToast(nuevoValor ? 'Validado por OGAME ✓' : 'Visto bueno OGAME retirado', 'exito');
     } else {
       chk.checked = !nuevoValor;
       mostrarToast('Error: ' + (data.mensaje || 'intenta de nuevo'), 'error');
