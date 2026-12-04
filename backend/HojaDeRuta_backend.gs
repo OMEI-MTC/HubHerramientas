@@ -18,6 +18,22 @@
  *   especialista OGAME. El script exige que el órgano haya validado antes del visto
  *   bueno OGAME (salvo sin órgano).
  *
+ * CORTES (desde dic-2026), uno por ciclo: Mensual (periodicidad MENSUAL u otra) y
+ *   Quincenal (SEMANAL en el Maestro = Cartera Priorizada). Pestaña "Cortes".
+ *   · OGAME abre el corte (fecha de apertura + plazo informativo). Solo cuentan los
+ *     registros con fecha ≥ apertura; los anteriores no se validan (su texto queda como
+ *     base para la unidad). No se borra ni modifica ningún registro.
+ *   · Con un corte abierto, el visto bueno OGAME YA NO publica: deja Validado OGAME = Sí.
+ *   · OGAME publica el corte solo si TODAS las intervenciones vigentes del ciclo tienen
+ *     registro del corte validado por el órgano (o sin órgano) y por OGAME. Publicar copia
+ *     todo a Estado Actual de una vez y CIERRA el corte: no se registra ni valida hasta
+ *     que OGAME abra el siguiente.
+ *   · Si un ciclo nunca tuvo corte, funciona como antes (el visto bueno OGAME publica).
+ *   · Edición por etapa: la unidad edita mientras el registro del corte no esté validado
+ *     por el siguiente nivel (órgano; OGAME en los adscritos sin órgano); el órgano edita,
+ *     valida u observa mientras OGAME no haya dado su visto bueno; OGAME edita y valida
+ *     desde que el órgano valida hasta que se publica el corte.
+ *
  * FECHAS DE LOS HITOS (desde dic-2026): al registrar, validar (órgano, también en lote)
  *   o dar el visto bueno OGAME, la fecha de cada hito vigente debe ser coherente con su
  *   estado respecto del mes en curso (ver errorFechaHito). Si no, se rechaza con mensaje.
@@ -54,6 +70,7 @@ var HOJA_ESTADO_HITOS  = 'Estado Actual - Hitos';
 var HOJA_PREV_INTERV   = 'Prev - Interv';
 var HOJA_PREV_HITOS    = 'Prev - Hitos';
 var HOJA_ACCESOS       = 'Accesos';
+var HOJA_CORTES        = 'Cortes';   // la crea el script al abrir el primer corte
 
 // Maestro de intervenciones: se ubica por su gid (el mismo que usa el TSV publicado),
 // así no depende del nombre de la pestaña. De aquí se leen Periodicidad y Responsable OGAME.
@@ -221,6 +238,236 @@ function hitosEfectivos(hitosPrev, enviados, vigentes) {
 }
 
 
+// ── CORTES ─────────────────────────────────────────────────────────────────
+var CICLOS = ['Mensual', 'Quincenal'];
+var ENC_CORTES = ['Ciclo', 'Fecha de apertura', 'Plazo de actualización', 'Abierto por',
+                  'Abierto el', 'Estado', 'Publicado por', 'Publicado el'];
+
+// Periodicidad del Maestro → ciclo del corte
+function cicloDePer(per) {
+  return String(per || '').trim().toUpperCase() === 'SEMANAL' ? 'Quincenal' : 'Mensual';
+}
+
+// Fecha de una celda o texto ('dd/MM/yyyy', 'yyyy-MM-dd' o Date) → Date a las 00:00; null si no.
+function aFecha(v) {
+  if (esFecha(v)) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
+  var t = String(v || '').trim(), m;
+  if ((m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return new Date(+m[3], +m[2] - 1, +m[1]);
+  if ((m = t.match(/^(\d{4})-(\d{2})-(\d{2})/)))     return new Date(+m[1], +m[2] - 1, +m[3]);
+  return null;
+}
+function fmtFecha(d) { return d ? Utilities.formatDate(d, TZ, 'dd/MM/yyyy') : ''; }
+function hoySinHora() {
+  var p = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  return aFecha(p);
+}
+
+function obtenerHojaCortes(ss, crear) {
+  var hoja = ss.getSheetByName(HOJA_CORTES);
+  if (!hoja && crear) {
+    hoja = ss.insertSheet(HOJA_CORTES);
+    hoja.getRange(1, 1, 1, ENC_CORTES.length).setValues([ENC_CORTES]);
+  }
+  return hoja;
+}
+
+// Corte vigente (última fila) y último publicado de cada ciclo.
+// → { Mensual: { actual: {...} | null, ultimoPublicado: {...} | null }, Quincenal: {...} }
+function leerCortes(ss) {
+  var r = {};
+  CICLOS.forEach(function(c) { r[c] = { actual: null, ultimoPublicado: null }; });
+  var hoja = obtenerHojaCortes(ss, false);
+  if (!hoja || hoja.getLastRow() < 2) return r;
+  var datos = hoja.getRange(2, 1, hoja.getLastRow() - 1, ENC_CORTES.length).getValues();
+  datos.forEach(function(f, i) {
+    var ciclo = String(f[0]).trim();
+    if (!r[ciclo]) return;
+    var c = { fila: i + 2, ciclo: ciclo, apertura: aFecha(f[1]), plazo: aFecha(f[2]),
+              abiertoPor: String(f[3] || ''), abiertoEl: f[4], estado: String(f[5] || '').trim(),
+              publicadoPor: String(f[6] || ''), publicadoEl: f[7] };
+    r[ciclo].actual = c;
+    if (c.estado === 'Publicado') r[ciclo].ultimoPublicado = c;
+  });
+  return r;
+}
+
+function corteParaJSON(c) {
+  if (!c) return null;
+  var txt = function(v) { return esFecha(v) ? Utilities.formatDate(v, TZ, 'dd/MM/yyyy HH:mm') : String(v || ''); };
+  return { ciclo: c.ciclo, apertura: fmtFecha(c.apertura), plazo: fmtFecha(c.plazo), estado: c.estado,
+           abiertoPor: c.abiertoPor, abiertoEl: txt(c.abiertoEl),
+           publicadoPor: c.publicadoPor, publicadoEl: txt(c.publicadoEl) };
+}
+
+function accionLeerCortes() {
+  var cortes = leerCortes(SpreadsheetApp.openById(SPREADSHEET_ID));
+  var out = {};
+  CICLOS.forEach(function(c) {
+    out[c] = { actual: corteParaJSON(cortes[c].actual), ultimoPublicado: corteParaJSON(cortes[c].ultimoPublicado) };
+  });
+  return { ok: true, cortes: out };
+}
+
+// ¿Se puede registrar o validar este registro en el corte de su ciclo? '' si sí.
+//   corte: cortes[ciclo].actual · fechaReg: fecha del registro en Prev (o null al registrar)
+function errorCorte(corte, fechaReg, ciclo) {
+  if (!corte) return '';   // ciclo sin cortes: funcionamiento anterior
+  if (corte.estado === 'Publicado') {
+    return 'El corte ' + ciclo.toLowerCase() + ' está publicado y cerrado: el registro y la validación ' +
+           'se habilitan cuando OGAME abra el siguiente corte.';
+  }
+  if (fechaReg !== undefined) {
+    var f = aFecha(fechaReg);
+    if (!f || (corte.apertura && f < corte.apertura)) {
+      return 'Este registro (' + (f ? fmtFecha(f) : 'sin fecha') + ') es anterior al corte ' + ciclo.toLowerCase() +
+             ' abierto el ' + fmtFecha(corte.apertura) + ': la unidad debe registrarlo para el corte actual.';
+    }
+  }
+  return '';
+}
+
+// Abre (o corrige, si ya está abierto) el corte de un ciclo. Solo usuarios OGAME.
+function abrirCorte(datos) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var usuario = String(datos.registradoPor || '').trim();
+    if (!leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
+    var ciclo = String(datos.ciclo || '').trim();
+    if (CICLOS.indexOf(ciclo) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + ciclo };
+    var apertura = aFecha(datos.apertura), plazo = aFecha(datos.plazo), hoy = hoySinHora();
+    if (!apertura) return { ok: false, mensaje: 'Indica la fecha de apertura del corte.' };
+    if (!plazo)    return { ok: false, mensaje: 'Indica el plazo de actualización.' };
+    if (apertura > hoy) return { ok: false, mensaje: 'La fecha de apertura no puede ser posterior a hoy.' };
+    if (plazo < apertura) return { ok: false, mensaje: 'El plazo no puede ser anterior a la fecha de apertura.' };
+
+    var cortes = leerCortes(ss)[ciclo];
+    var pub = cortes.ultimoPublicado;
+    if (pub && aFecha(pub.publicadoEl) && apertura <= aFecha(pub.publicadoEl)) {
+      return { ok: false, mensaje: 'La apertura debe ser posterior a la publicación del corte anterior (' +
+                                   fmtFecha(aFecha(pub.publicadoEl)) + ').' };
+    }
+    var hoja = obtenerHojaCortes(ss, true);
+    var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+    var fila = [ciclo, fmtFecha(apertura), fmtFecha(plazo), usuario, ahora, 'Abierto', '', ''];
+    if (cortes.actual && cortes.actual.estado !== 'Publicado') {
+      hoja.getRange(cortes.actual.fila, 1, 1, fila.length).setValues([fila]);   // corrección
+    } else {
+      hoja.getRange(siguienteFilaLibre(hoja), 1, 1, fila.length).setValues([fila]);
+    }
+    return { ok: true, corte: { ciclo: ciclo, apertura: fmtFecha(apertura), plazo: fmtFecha(plazo),
+                                estado: 'Abierto', abiertoPor: usuario, abiertoEl: ahora } };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Revisa si el corte puede publicarse (opción B: todas las vigentes del ciclo con registro
+// del corte validado por el órgano —o sin órgano— y por OGAME).
+function revisarCorte(ss, ciclo, corte) {
+  var info = leerInfoMaestro(ss);
+  var prev = leerTabla(ss.getSheetByName(HOJA_PREV_INTERV), 9);
+  var porCod = {};
+  prev.forEach(function(f) { var c = String(f[1]).trim(); if (c) porCod[c] = f; });
+  var faltan = { unidad: [], organo: [], ogame: [] }, listas = [];
+  Object.keys(info.per).forEach(function(cod) {
+    if (info.vig[cod] === false) return;
+    if (cicloDePer(info.per[cod]) !== ciclo) return;
+    var f = porCod[cod];
+    var fecha = f ? aFecha(f[0]) : null;
+    // Pendiente de la unidad: sin registro del corte, u observada por el órgano (debe corregir)
+    if (!f || !fecha || fecha < corte.apertura) { faltan.unidad.push(cod); return; }
+    var estVal = String(f[6]).trim();
+    if (!sinOrgano(info.org[cod]) && estVal === 'Observado') { faltan.unidad.push(cod); return; }
+    if (!sinOrgano(info.org[cod]) && estVal !== 'Validado') { faltan.organo.push(cod); return; }
+    var i = String(f[8]).trim().toLowerCase();
+    if (i !== 'sí' && i !== 'si') { faltan.ogame.push(cod); return; }
+    listas.push(f);
+  });
+  return { faltan: faltan, listas: listas,
+           total: faltan.unidad.length + faltan.organo.length + faltan.ogame.length };
+}
+
+// Publica el corte: copia de una vez Prev → Estado Actual (intervenciones e hitos) y lo cierra.
+function publicarCorte(datos) {
+  var marca = crearCronometro('publicar corte ' + datos.ciclo);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var usuario = String(datos.registradoPor || '').trim();
+    if (!leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede publicar el corte.' };
+    var ciclo = String(datos.ciclo || '').trim();
+    if (CICLOS.indexOf(ciclo) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + ciclo };
+    var corte = leerCortes(ss)[ciclo].actual;
+    if (!corte || corte.estado === 'Publicado') return { ok: false, mensaje: 'No hay un corte ' + ciclo.toLowerCase() + ' abierto.' };
+
+    var rev = revisarCorte(ss, ciclo, corte);
+    if (rev.total > 0) {
+      var muestra = function(l) { return l.slice(0, 15).join(', ') + (l.length > 15 ? '…' : ''); };
+      return { ok: false, faltan: { unidad: rev.faltan.unidad.length, organo: rev.faltan.organo.length,
+                                    ogame: rev.faltan.ogame.length },
+               mensaje: 'Aún no se puede publicar: faltan ' + rev.total + ' intervenciones' +
+                 (rev.faltan.unidad.length ? ' · pendientes de la unidad (sin registro u observadas): ' + muestra(rev.faltan.unidad) : '') +
+                 (rev.faltan.organo.length ? ' · pendientes del órgano: ' + muestra(rev.faltan.organo) : '') +
+                 (rev.faltan.ogame.length ? ' · pendientes de OGAME: ' + muestra(rev.faltan.ogame) : '') };
+    }
+    marca('revisión terminada: ' + rev.listas.length + ' listas');
+
+    // Estado Actual - Interv: se lee completo, se actualiza en memoria y se escribe una vez
+    var hojaEst = ss.getSheetByName(HOJA_ESTADO_INTERV);
+    var anchoEst = Math.max(7, hojaEst.getLastColumn());
+    var est = hojaEst.getLastRow() > 1 ? hojaEst.getRange(2, 1, hojaEst.getLastRow() - 1, anchoEst).getValues() : [];
+    var filaEst = {};
+    est.forEach(function(f, i) { var c = String(f[1]).trim(); if (c) filaEst[c] = i; });
+    var codigos = {};
+    rev.listas.forEach(function(f) {
+      var cod = String(f[1]).trim();
+      codigos[cod] = { nombre: f[2], fecha: f[0] };
+      if (filaEst[cod] !== undefined) {
+        var e = est[filaEst[cod]];
+        e[0] = f[0]; e[2] = f[2]; e[3] = f[3]; e[4] = f[4];
+      } else {
+        var nueva = [f[0], cod, f[2], f[3], f[4], 'No', 'Sí'];
+        while (nueva.length < anchoEst) nueva.push('');
+        filaEst[cod] = est.length;
+        est.push(nueva);
+      }
+    });
+    if (est.length) hojaEst.getRange(2, 1, est.length, anchoEst).setValues(est);
+    marca('estado actual interv escrito');
+
+    // Estado Actual - Hitos: hitos de Prev de las intervenciones publicadas
+    var hojaEstH = prepararHojaHitos(ss.getSheetByName(HOJA_ESTADO_HITOS));
+    var estH = hojaEstH.getLastRow() > 1 ? hojaEstH.getRange(2, 1, hojaEstH.getLastRow() - 1, NCOL_HITOS).getValues() : [];
+    var filaEstH = {};
+    estH.forEach(function(f, i) { var c = String(f[3]).trim(); if (c) filaEstH[c] = i; });
+    var prevH = leerTabla(prepararHojaHitos(ss.getSheetByName(HOJA_PREV_HITOS)), NCOL_HITOS);
+    var nHitos = 0;
+    prevH.forEach(function(f) {
+      var cod = String(f[1]).trim(), ch = String(f[3]).trim();
+      if (!ch || !codigos[cod]) return;
+      var vals = filaHito(codigos[cod].fecha, cod, codigos[cod].nombre,
+        { codhito: ch, nombre: f[4], fechaCumplimiento: f[5], estadoCumplimiento: f[6], motivo: f[7] });
+      if (filaEstH[ch] !== undefined) estH[filaEstH[ch]] = vals;
+      else { filaEstH[ch] = estH.length; estH.push(vals); }
+      nHitos++;
+    });
+    if (estH.length) hojaEstH.getRange(2, 1, estH.length, NCOL_HITOS).setValues(estH);
+    marca('estado actual hitos escrito');
+
+    // Cerrar el corte
+    var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+    obtenerHojaCortes(ss, true).getRange(corte.fila, 6, 1, 3).setValues([['Publicado', usuario, ahora]]);
+    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, publicadoEl: ahora };
+  } finally {
+    lock.releaseLock();
+    marca('fin');
+  }
+}
+
+
 // ── PUNTO DE ENTRADA ───────────────────────────────────────────────────────
 function doPost(e) {
   try {
@@ -232,6 +479,9 @@ function doPost(e) {
       case 'validarOgame':             return responder(validarOgame(datos));
       case 'actualizarPriorizacion':   return responder(actualizarPriorizacion(datos));
       case 'actualizarHitosHabilitados': return responder(actualizarHitosHabilitados(datos));
+      case 'leerCortes':               return responder(accionLeerCortes());
+      case 'abrirCorte':               return responder(abrirCorte(datos));
+      case 'publicarCorte':            return responder(publicarCorte(datos));
       default: return responder({ ok: false, mensaje: 'Acción no reconocida: ' + datos.accion });
     }
   } catch (error) {
@@ -274,6 +524,33 @@ function registrarHojaRuta(datos) {
 
   try {
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    // Corte cerrado (publicado): no se registra hasta que OGAME abra el siguiente
+    var infoReg = leerInfoMaestro(ss);
+    var codReg = String(datos.codigo).trim();
+    var cicloReg = cicloDePer(infoReg.per[codReg] || datos.periodicidad);
+    var corteReg = leerCortes(ss)[cicloReg].actual;
+    var errCorteReg = errorCorte(corteReg, undefined, cicloReg);
+    if (errCorteReg) return { ok: false, mensaje: errCorteReg };
+    // Etapa: con corte abierto, la unidad ya no edita un registro del corte validado por el
+    // siguiente nivel (órgano; OGAME si no tiene órgano)
+    if (corteReg) {
+      var hojaPrevReg = ss.getSheetByName(HOJA_PREV_INTERV);
+      var filaReg = buscarFilaPorValor(hojaPrevReg, 2, codReg);
+      if (filaReg > 0) {
+        var fr = hojaPrevReg.getRange(filaReg, 1, 1, 9).getValues()[0];
+        var fReg = aFecha(fr[0]);
+        if (fReg && corteReg.apertura && fReg >= corteReg.apertura) {
+          var sinOrgReg = sinOrgano(infoReg.org[codReg]);
+          var ogameSi = ['sí', 'si'].indexOf(String(fr[8]).trim().toLowerCase()) >= 0;
+          if (!sinOrgReg && String(fr[6]).trim() === 'Validado') {
+            return { ok: false, mensaje: 'Este registro ya fue validado por el órgano: para corregirlo, el órgano debe observarlo.' };
+          }
+          if (sinOrgReg && ogameSi) {
+            return { ok: false, mensaje: 'Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.' };
+          }
+        }
+      }
+    }
     var ahora         = new Date();
     var fechaCorte    = Utilities.formatDate(ahora, TZ, 'dd/MM/yyyy');
     var fechaHora     = Utilities.formatDate(ahora, TZ, 'dd/MM/yyyy HH:mm');
@@ -404,6 +681,8 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
   var filaPrev = indexarFilas(prev, 1);    // COD INTERNO → fila
   var filaPrevH = indexarFilas(prevH, 3);  // CODHITO → fila
   var vigentes  = leerHitosVigentes(ss);   // para la coherencia de fechas
+  var infoM     = leerInfoMaestro(ss);
+  var cortes    = leerCortes(ss);
   var hitosPorCod = {};
   prevH.forEach(function(f) {
     var c = String(f[1]).trim();
@@ -434,6 +713,20 @@ function procesarValidaciones(ss, lista, registradoPor, marca) {
       return;
     }
     var f = prev[fila - 2];
+    // Corte: no se valida un registro anterior a la apertura ni en un corte cerrado
+    var cicloV = cicloDePer(infoM.per[codigo]);
+    var errCorteV = errorCorte(cortes[cicloV].actual, f[0], cicloV);
+    if (errCorteV) {
+      resultados.push({ codigo: codigo, ok: false, mensaje: errCorteV });
+      return;
+    }
+    // Etapa: el órgano ya no edita, valida ni observa lo que OGAME validó
+    var ogSi = String(f[8]).trim().toLowerCase();
+    if (ogSi === 'sí' || ogSi === 'si') {
+      resultados.push({ codigo: codigo, ok: false,
+        mensaje: 'Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.' });
+      return;
+    }
     var vTxt = (item.validado || '').toString().toLowerCase();
     // Fechas: se revisan los hitos editados y, si valida, todos los que quedarían vigentes
     var errFechas = errorFechas((vTxt === 'sí' || vTxt === 'si')
@@ -502,7 +795,9 @@ function indexarFilas(tabla, columna) {
 // Puede editar contenido Y/O marcar como validado.
 // · Editar: actualiza estado situacional, avance e hitos en Prev. No cambia el corte
 //   ni la validación del órgano (cols F/G/H). Deja Validado OGAME = No si no valida.
-// · Validar (Validado OGAME = Sí): además copia Prev → Estado Actual.
+// · Validar (Validado OGAME = Sí): con corte abierto solo marca Validado OGAME = Sí
+//   (se publica con publicarCorte); sin cortes en el ciclo, copia Prev → Estado Actual.
+// · En ambos casos exige que el órgano haya validado (salvo sin órgano).
 function validarOgame(datos) {
   var errMotivo = errorMotivos(datos.hitos);
   if (errMotivo) return { ok: false, mensaje: errMotivo };
@@ -530,14 +825,20 @@ function validarOgame(datos) {
 
     var filaData = hojaPrev.getRange(filaPrev, 1, 1, 9).getValues()[0];
     var fechaCorteExistente = filaData[0];
+    var infoM = leerInfoMaestro(ss);
+    var codTxt = String(datos.codigo).trim();
 
-    // Nivel 1 antes del nivel 2: el visto bueno OGAME exige que el órgano haya validado,
+    // Nivel 1 antes del nivel 2: OGAME solo edita o valida cuando el órgano ya validó,
     // salvo que la intervención no tenga órgano ("-" o vacío en el Maestro).
-    if (esValidado && !sinOrgano(leerInfoMaestro(ss).org[String(datos.codigo).trim()]) &&
-        String(filaData[6]).trim() !== 'Validado') {
-      return { ok: false, mensaje: 'El órgano aún no valida este registro: el visto bueno OGAME ' +
-                                   'se habilita cuando el órgano lo valide.' };
+    if (!sinOrgano(infoM.org[codTxt]) && String(filaData[6]).trim() !== 'Validado') {
+      return { ok: false, mensaje: 'El órgano aún no valida este registro: OGAME puede editarlo ' +
+                                   'y validarlo cuando el órgano lo valide.' };
     }
+    // Corte: registro del corte abierto
+    var cicloO = cicloDePer(infoM.per[codTxt]);
+    var corteO = leerCortes(ss)[cicloO].actual;
+    var errCorteO = errorCorte(corteO, fechaCorteExistente, cicloO);
+    if (errCorteO) return { ok: false, mensaje: errCorteO };
     // Fechas coherentes en todos los hitos vigentes que se publicarían
     if (esValidado) {
       var errFechas = errorFechas(hitosEfectivos(
@@ -591,14 +892,15 @@ function validarOgame(datos) {
       marca('hitos guardados');
     }
 
-    // Si OGAME validó: copiar Prev → Estado Actual
-    if (esValidado) {
+    // Si OGAME validó: con corte abierto NO se publica (se publica al publicar el corte);
+    // en un ciclo que nunca tuvo corte se mantiene el funcionamiento anterior.
+    if (esValidado && !corteO) {
       if (!hitosData) hitosData = leerHitosPorCodigo(hojaPrevH, datos.codigo);
       copiarPrevAEstadoActual(ss, datos.codigo, nombre, hitosData, fechaCorteExistente, estado, avance);
       marca('publicado en Estado Actual');
     }
 
-    return { ok: true };
+    return { ok: true, publicado: esValidado && !corteO };
 
   } finally {
     lock.releaseLock();
@@ -682,7 +984,7 @@ function obtenerHojaMaestro(ss) {
 // Devuelve { per: { 'COD-1': 'MENSUAL', ... }, resp: { 'COD-1': 'OGAME-2', ... },
 //            org: { 'COD-1': 'VMT', 'APN-1': '-', ... } }
 function leerInfoMaestro(ss) {
-  var info = { per: {}, resp: {}, org: {} };
+  var info = { per: {}, resp: {}, org: {}, vig: {} };
   var hoja = obtenerHojaMaestro(ss);
   if (!hoja) {
     console.log('No se encontró el maestro con gid ' + GID_MAESTRO_INTERV);
@@ -696,6 +998,7 @@ function leerInfoMaestro(ss) {
     var cPer = enc.indexOf('Periodicidad');
     var cRes = enc.indexOf('Responsable OGAME');
     var cOrg = enc.indexOf('Órgano');
+    var cVig = enc.indexOf('Vigente');
     if (cCod >= 0 && cPer >= 0) {
       for (var r = h + 1; r < datos.length; r++) {
         var cod = String(datos[r][cCod]).trim();
@@ -703,6 +1006,9 @@ function leerInfoMaestro(ss) {
         info.per[cod] = String(datos[r][cPer]).trim().toUpperCase();
         info.resp[cod] = cRes >= 0 ? String(datos[r][cRes]).trim() : '';
         if (cOrg >= 0) info.org[cod] = String(datos[r][cOrg]).trim();
+        // Vigente: una fila con NO no cuenta; si el código está repetido, basta una vigente
+        var vig = cVig < 0 || String(datos[r][cVig]).trim().toUpperCase() !== 'NO';
+        info.vig[cod] = info.vig[cod] === true || vig;
       }
       if (cOrg < 0) console.log('El maestro no tiene la columna "Órgano": se exigirá siempre la validación del órgano');
       return info;

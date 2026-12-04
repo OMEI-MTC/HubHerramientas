@@ -243,6 +243,38 @@
   .irev-item b { color:var(--texto); font-weight:700; }
   .irev-dot { width:9px; height:9px; border-radius:2px; flex-shrink:0; }
   #indicador-revision.filtrando .irev-barra span:not(.on) { opacity:.35; }
+  /* Corte: barra, botones y ventanas */
+  .irev-corte { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;
+    padding-bottom:8px; margin-bottom:8px; border-bottom:1px solid #EEF0F3; font-size:12.5px; color:var(--texto-2); }
+  .irev-corte strong { color:var(--texto); }
+  .irev-plazo.cerca { color:#8a6200; font-weight:700; } .irev-plazo.vencido { color:#B42318; font-weight:700; }
+  .irev-acciones { display:flex; gap:6px; align-items:center; }
+  .btn-corte { border:1px solid #B9C6D8; background:#fff; color:var(--azul); border-radius:7px; padding:5px 11px;
+    font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  .btn-corte:hover { background:#F3F6FA; }
+  .btn-corte.primario { background:var(--azul); border-color:var(--azul); color:#fff; }
+  .btn-corte[disabled] { opacity:.45; cursor:not-allowed; background:#fff; color:var(--gris-texto); border-color:#E5E7EB; }
+  .irev-falta { font-size:11.5px; color:var(--gris-texto); }
+  .btn-lapiz.bloqueado { opacity:.3; cursor:not-allowed; }
+  .btn-lapiz.bloqueado:hover { background:transparent; }
+  #aviso-corte-publico { display:none; margin:0 0 14px; padding:9px 14px; border-radius:10px; background:#EEF7F1;
+    color:#1F5135; font-size:12.5px; }
+  #aviso-corte-publico.visible { display:block; }
+  .corte-overlay { position:fixed; inset:0; background:rgba(15,23,42,.45); display:flex; align-items:center;
+    justify-content:center; z-index:3000; }
+  .corte-dialogo { background:#fff; border-radius:12px; padding:20px 22px; width:min(480px,92vw); font-size:13px;
+    box-shadow:0 12px 40px rgba(0,0,0,.2); }
+  .corte-dialogo h3 { margin:0 0 12px; font-size:16px; color:var(--azul); }
+  .corte-dialogo label { display:block; font-size:12px; color:var(--texto-2); margin-bottom:3px; }
+  .corte-dialogo input[type=date] { width:100%; padding:6px 8px; border:1px solid #CBD5E1; border-radius:7px; font:inherit; }
+  .corte-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
+  .corte-nota { font-size:11.5px; color:var(--gris-texto); margin-bottom:12px; line-height:1.4; }
+  .corte-resumen { display:grid; grid-template-columns:minmax(0,1fr) 54px; gap:5px 10px; border-top:1px solid #EEF0F3;
+    padding-top:10px; }
+  .corte-resumen b { text-align:right; }
+  .corte-error { color:#B42318; font-size:12px; margin-top:8px; min-height:16px; }
+  .corte-botones { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+
   /* Hito con fecha incoherente */
   .badge-incoh { display:inline-block; margin-top:4px; padding:1px 7px; border-radius:6px; font-size:10.5px;
     font-weight:700; background:#FDECEC; color:#B42318; cursor:help; white-space:nowrap; }
@@ -1003,6 +1035,9 @@
       </div>
     </div>
 
+    <!-- Vista pública: corte publicado que se está mostrando -->
+    <div id="aviso-corte-publico"></div>
+
     <!-- INDICADOR DE REVISIÓN (solo en edición, validación y OGAME) -->
     <div id="indicador-revision" aria-live="polite"></div>
 
@@ -1129,6 +1164,9 @@
       <button class="modal-close" onclick="cerrarModal()">✕</button>
     </div>
     <div class="modal-body">
+
+      <!-- Aviso: el texto viene de un registro anterior al corte (base para el nuevo registro) -->
+      <div id="m-aviso-base" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:8px;background:#FFF7E6;color:#6B4A00;font-size:12.5px;line-height:1.45"></div>
 
       <!-- Aviso: intervención sin órgano (adscritos) — pasa directo a OGAME -->
       <div id="m-aviso-organo" style="display:none;margin-bottom:14px;padding:9px 12px;border-radius:8px;background:#EEF4FB;color:#1F3B63;font-size:12.5px;line-height:1.45">
@@ -1352,6 +1390,7 @@ function parseTSV(txt) {
 
 // ── CARGA INICIAL ──────────────────────────────────────────────────────────────
 async function cargarDatos() {
+  cargarCortes();   // en paralelo: no retrasa la carga del panel
   try {
     const [tsvMaestroInterv, tsvMaestroHitos, tsvInterv, tsvHitos, tsvAccesos,
            tsvPrevInterv, tsvPrevHitos, csvActual] = await Promise.all([
@@ -1853,7 +1892,8 @@ function ajustarFiltroValidacion() {
        <option value="pendiente">🟡 Pendiente OGAME</option>
        <option value="espera">⏳ Espera validación del órgano</option>
        <option value="validado">✓ OGAME validado</option>
-       <option value="publicado">🟢 Publicado</option>`
+       <option value="publicado">🟢 Publicado</option>
+       <option value="anterior">🕓 Pendiente de la unidad (sin registro del corte)</option>`
     : `<option value="">Todos</option>
        <option value="Pendiente">🟡 Pendiente</option>
        <option value="Observado">🔴 Observado</option>
@@ -2321,7 +2361,7 @@ function aplicarFiltros() {
       const vVal = document.getElementById('f-estado-val')?.value;
       if (vVal) {
         const estV = vistaInterv[i.codigo] || {};
-        const tieneReg = !!estV.fechaReg;
+        const tieneReg = !!estV.fechaReg && !registroAnteriorAlCorte(i.codigo, estV);
         const ev = tieneReg ? (estV.estadoVal || 'Pendiente') : null;
         if (!tieneReg || ev !== vVal) return false;
       }
@@ -2350,6 +2390,7 @@ function aplicarFiltros() {
   });
 
   // Indicador de revisión: cuenta sobre la lista filtrada y, si hay un tramo elegido, filtra por él
+  renderAvisoCortePublico();
   renderIndicadorRevision(filtradas);
   if (filtroRevision && (esEdicion() || esValidacion() || esOgame())) {
     filtradas = filtradas.filter(i => estadoRevision(i) === filtroRevision);
@@ -2361,17 +2402,24 @@ function aplicarFiltros() {
 
 // ── INDICADOR DE REVISIÓN ──────────────────────────────────────────────────────
 // Periodo en curso: mensual = mes calendario; quincenal (SEMANAL en el Maestro) = 1–15 o 16–fin de mes.
-let filtroRevision = '';   // '' | 'sin' | 'organo' | 'ogame' | 'validada'
+let filtroRevision = '';   // '' | 'unidad' | 'organo' | 'ogame' | 'validada'
 const TRAMOS_REVISION = [
-  { k: 'sin',      label: 'Sin reporte',      color: '#B4B2A9', ayuda: 'Sin registro en el periodo en curso' },
-  { k: 'organo',   label: 'Pendiente órgano', color: '#EF9F27', ayuda: 'Registradas; el órgano aún no valida (incluye observadas)' },
+  { k: 'unidad',   label: 'Pendiente unidad', color: '#B4B2A9', ayuda: 'Sin registro del corte u observadas por el órgano: la unidad debe registrar o corregir' },
+  { k: 'organo',   label: 'Pendiente órgano', color: '#EF9F27', ayuda: 'Registradas; el órgano aún no las revisa' },
   { k: 'ogame',    label: 'Pendiente OGAME',  color: '#378ADD', ayuda: 'Validadas por el órgano o sin órgano; falta el visto bueno OGAME' },
   { k: 'validada', label: 'Validadas',        color: '#639922', ayuda: 'Con visto bueno OGAME (publicadas)' }
 ];
-function inicioPeriodo(per) {
+function inicioPeriodoCalendario(per) {
   const d = new Date();
   const quincenal = String(per || '').trim().toUpperCase() === 'SEMANAL';
   return new Date(d.getFullYear(), d.getMonth(), quincenal && d.getDate() > 15 ? 16 : 1);
+}
+// Inicio del periodo: la apertura del corte del ciclo si existe; si no, el mes o la quincena calendario
+function inicioPeriodo(per) {
+  const ciclo = String(per || '').trim().toUpperCase() === 'SEMANAL' ? 'Quincenal' : 'Mensual';
+  const c = corteActual(ciclo);
+  const a = c ? fechaRegADate(c.apertura) : null;
+  return a || inicioPeriodoCalendario(per);
 }
 function fechaRegADate(s) {
   const m = String(s || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -2380,7 +2428,9 @@ function fechaRegADate(s) {
 function estadoRevision(i) {
   const est = prevInterv[i.codigo] || {};
   const f = fechaRegADate(est.fechaReg);
-  if (!f || f < inicioPeriodo(periodicidadActiva || i.periodicidad)) return 'sin';
+  if (!f || f < inicioPeriodo(i.periodicidad)) return 'unidad';
+  // Observada por el órgano: vuelve a la unidad para que la corrija
+  if (!i.sinOrgano && est.estadoVal === 'Observado') return 'unidad';
   if (est.validadoOgame || estadoOgame(i.codigo, est) === 'publicado') return 'validada';
   if (!i.sinOrgano && (est.estadoVal || 'Pendiente') !== 'Validado') return 'organo';
   return 'ogame';
@@ -2389,14 +2439,15 @@ function renderIndicadorRevision(lista) {
   const box = document.getElementById('indicador-revision');
   if (!box) return;
   if (!(esEdicion() || esValidacion() || esOgame())) { box.classList.remove('visible'); box.innerHTML = ''; return; }
-  const n = { sin: 0, organo: 0, ogame: 0, validada: 0 };
+  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0 };
   lista.forEach(i => { n[estadoRevision(i)]++; });
   const total = lista.length;
-  const desde = inicioPeriodo(periodicidadActiva || 'MENSUAL').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const perAct = periodicidadActiva === 'Semanal' ? 'SEMANAL' : 'MENSUAL';
+  const desde = inicioPeriodo(perAct).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const per = periodicidadActiva ? etiquetaPeriodicidad(periodicidadActiva) : 'Todas';
   box.classList.add('visible');
   box.classList.toggle('filtrando', !!filtroRevision);
-  box.innerHTML = `
+  box.innerHTML = barraCorteHTML() + `
     <div class="irev-cab">
       <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · periodo desde ${desde} · ${total} ${total === 1 ? 'intervención' : 'intervenciones'}</span>
       <span>${filtroRevision ? `<button class="irev-item" style="display:inline;padding:0 4px;color:var(--azul)" onclick="setFiltroRevision('')">Quitar filtro ✕</button>` : 'Clic en un tramo para filtrar'}</span>
@@ -2411,6 +2462,40 @@ function renderIndicadorRevision(lista) {
            <span class="irev-dot" style="background:${t.color}"></span>${t.label} <b>${n[t.k]}</b></button>`).join('')}
     </div>`;
 }
+// Barra del corte del ciclo activo: apertura, plazo, estado y (OGAME) abrir / publicar
+function barraCorteHTML() {
+  const ciclo = cicloActivo();
+  if (!ciclo) return '';
+  const c = corteActual(ciclo);
+  let txt;
+  if (!cortes) {
+    txt = `<span>No se pudo leer el corte ${ciclo.toLowerCase()}: se usa el periodo calendario.</span>`;
+  } else if (!c) {
+    txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · sin corte abierto (se usa el periodo calendario)</span>`;
+  } else if (c.estado === 'Publicado') {
+    txt = `<span><strong>Corte ${ciclo.toLowerCase()} del ${esc(c.apertura)}</strong> · publicado el ${esc(String(c.publicadoEl).split(' ')[0])} por ${esc(c.publicadoPor)} · registro cerrado hasta la apertura del siguiente corte</span>`;
+  } else {
+    const p = c.plazo ? fechaRegADate(c.plazo) : null;
+    const d = p ? diasHasta(p) : null;
+    const clase = d === null ? '' : d < 0 ? 'vencido' : d <= 3 ? 'cerca' : '';
+    const resto = d === null ? '' : d < 0 ? `venció hace ${-d} ${-d === 1 ? 'día' : 'días'}` : d === 0 ? 'vence hoy' : `faltan ${d} ${d === 1 ? 'día' : 'días'}`;
+    txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · abierto el ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">plazo ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
+  }
+  let acciones = '';
+  if (esOgame() && cortes) {
+    const abierto = corteAbierto(ciclo);
+    let pubBtn = '';
+    if (abierto) {
+      const n = resumenCiclo(ciclo);
+      const faltan = n.unidad + n.organo + n.ogame;
+      pubBtn = `<span class="irev-falta">${faltan ? `Faltan ${faltan}: unidad ${n.unidad} · órgano ${n.organo} · OGAME ${n.ogame}` : 'Todo validado: listo para publicar'}</span>
+        <button class="btn-corte primario" id="btn-publicar-corte" ${faltan ? 'disabled title="Se habilita cuando todas las intervenciones del ciclo estén registradas y validadas"' : ''} onclick="publicarCorte()">${faltan ? '🔒 ' : ''}Publicar corte</button>`;
+    }
+    acciones = `<span class="irev-acciones">${pubBtn}<button class="btn-corte" onclick="abrirDialogoCorte()">${abierto ? 'Corregir corte' : 'Abrir corte'}</button></span>`;
+  }
+  return `<div class="irev-corte">${txt}${acciones}</div>`;
+}
+
 function setFiltroRevision(k) {
   filtroRevision = (filtroRevision === k) ? '' : k;
   aplicarFiltros();
@@ -2509,6 +2594,7 @@ function renderTabla() {
 
     // El lápiz de edición aparece en modo edición y validación
     const mostrarLapiz = esEdicion() || esValidacion() || esOgame();
+    const motivoLapiz = mostrarLapiz ? bloqueoLapiz(interv, est) : '';
 
     const hitosMostrar = hitosVisibles(interv);
     const nHitos = hitosMostrar.length;
@@ -2522,7 +2608,7 @@ function renderTabla() {
         ${esCarteraPriorizada(interv) ? `<button class="btn-am" onclick="descargarAM('${esc(interv.codigo)}', this)" title="Descargar ayuda memoria (Word)">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3 3 3-3"/></svg>AM
         </button>` : ''}
-        ${mostrarLapiz ? `<button class="btn-lapiz" onclick="abrirModal('${esc(interv.codigo)}')" title="${esValidacion() ? 'Revisar y validar' : 'Registrar actualización'}">
+        ${mostrarLapiz ? `<button class="btn-lapiz${motivoLapiz ? ' bloqueado' : ''}" onclick="abrirModal('${esc(interv.codigo)}')" title="${esc(motivoLapiz || (esValidacion() ? 'Revisar y validar' : 'Registrar actualización'))}">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
             <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -2536,10 +2622,16 @@ function renderTabla() {
     const validadoOgame   = est.validadoOgame || false;
 
     // Hitos con fecha incoherente: bloquean la validación del órgano y el visto bueno OGAME
-    const nIncoh = (tieneRegistro && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
+    // Registro de un corte anterior: no se valida; la unidad debe registrarlo para el corte actual
+    const anterior = tieneRegistro && registroAnteriorAlCorte(interv.codigo, est);
+    const regCorte = tieneRegistro && !anterior;
+    const htmlAnterior = `<span style="font-size:11px;color:var(--gris-texto)">🕓 Pendiente de la unidad<br><span style="font-size:10.5px">Sin registro del corte · último: ${esc(est.fechaReg || '')} (${est.validadoOgame ? 'validado' : 'no validado'})</span></span>`;
+    const nIncoh = (regCorte && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
     const colValidacion = esValidacion()
       ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
-          ${tieneRegistro
+          ${regCorte && est.validadoOgame
+            ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado<br><span style="font-weight:600;font-size:10.5px">✓ Validado por OGAME</span></span>`
+            : regCorte && !corteCerrado(cicloDe(interv))
             ? `<div class="val-selector">
                  <select class="val-select ${estadoValActual.toLowerCase()}${cambiosPendientes[interv.codigo] ? ' sin-guardar' : ''}"
                          onchange="cambiarEstadoVal('${esc(interv.codigo)}', this)">
@@ -2554,6 +2646,7 @@ function renderTabla() {
                  ${obsActual ? `<div class="val-obs-texto">${esc(obsActual)}</div>` : ''}
                  ${cambiosPendientes[interv.codigo] ? `<div class="val-sin-guardar">● Sin guardar</div>` : ''}
                </div>`
+            : anterior ? htmlAnterior
             : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin registro</span>`}
         </td>`
       : '';
@@ -2562,29 +2655,32 @@ function renderTabla() {
     const estOgame = esOgame() ? estadoOgame(interv.codigo, est) : '';
     const colOgame = esOgame()
       ? `<td class="col-val-filtro" rowspan="${nHitos}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
-          ${tieneRegistro
+          ${regCorte
             ? `<div class="val-selector">
                  <div style="margin-bottom:6px;font-size:11px;color:var(--gris-texto)">Órgano: ${interv.sinOrgano
                    ? `<strong style="color:var(--gris-texto);font-weight:600">no aplica</strong>`
                    : `<strong style="color:${estadoValActual==='Validado'?'var(--verde)':estadoValActual==='Observado'?'var(--rojo)':'#8a6200'}">${estadoValActual==='Validado'?'🟢':estadoValActual==='Observado'?'🔴':'🟡'} ${estadoValActual}</strong>`}</div>
                  ${obsActual ? `<div class="val-obs-texto" style="margin-bottom:8px">${esc(obsActual)}</div>` : ''}
-                 ${(estOgame === 'validado' || estOgame === 'pendiente')
+                 ${((estOgame === 'validado' || estOgame === 'pendiente') && !corteCerrado(cicloDe(interv)))
                    ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:700;color:${validadoOgame?'var(--verde)':'#8a6200'}">
                    <input type="checkbox" ${validadoOgame?'checked':''}
                           onchange="toggleValidacionOgame('${esc(interv.codigo)}', this)"
                           style="width:15px;height:15px;accent-color:var(--verde);cursor:pointer">
-                   ${validadoOgame ? '✓ OGAME validado' : 'Pendiente OGAME'}
+                   ${validadoOgame ? (corteAbierto(cicloDe(interv)) ? '✓ OGAME validado · por publicar' : '✓ OGAME validado') : 'Pendiente OGAME'}
                  </label>
                  ${(nIncoh && !validadoOgame) ? `<div class="val-bloqueo">⚠ Corrige ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'} para validar</div>` : ''}`
                    : estOgame === 'publicado'
                      ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">Publicado</span>`
-                     : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Espera validación del órgano</span>`}
+                     : estOgame === 'validado'
+                       ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">✓ OGAME validado</span>`
+                       : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Espera validación del órgano</span>`}
                </div>`
+            : anterior ? htmlAnterior
             : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin registro</span>`}
         </td>`
       : '';
 
-    const esPendienteVal  = tieneRegistro && estadoValActual !== 'Validado';
+    const esPendienteVal  = regCorte && estadoValActual !== 'Validado';
     const esPendienteOgame= estOgame === 'pendiente';
     const esPendiente     = (esValidacion() && esPendienteVal) || (esOgame() && esPendienteOgame);
 
@@ -2964,6 +3060,12 @@ function abrirModal(codigo) {
     mostrarToast('No tienes permiso para editar esta intervención', 'error');
     return;
   }
+  // Corte cerrado, registro de un corte anterior u OGAME sin validación del órgano
+  const motivoBloqueo = bloqueoLapiz(intervModal, vistaInterv[codigo]);
+  if (motivoBloqueo) {
+    mostrarToast(motivoBloqueo, 'error');
+    return;
+  }
 
   // Sección de validación: visible solo en modo validación
   const secVal = document.getElementById('seccion-validacion');
@@ -2984,7 +3086,9 @@ function abrirModal(codigo) {
     chkVal.disabled = (st === 'sin' || st === 'espera');
     lblVal.textContent = chkVal.disabled
       ? 'Visto bueno OGAME (disponible cuando el órgano valide este registro)'
-      : 'Visto bueno OGAME: validar y publicar en la vista principal';
+      : (corteAbierto(cicloDe(intervModal))
+          ? 'Visto bueno OGAME (se publica al publicar el corte)'
+          : 'Visto bueno OGAME: validar y publicar en la vista principal');
   } else {
     secVal.style.display = 'none';
     chkVal.checked = false;
@@ -2998,6 +3102,13 @@ function abrirModal(codigo) {
   // Aviso solo para la unidad que registra una intervención sin órgano
   document.getElementById('m-aviso-organo').style.display =
     (esEdicion() && intervModal.sinOrgano) ? 'block' : 'none';
+  // Texto base: la unidad parte de un registro de un corte anterior
+  const avisoBase = document.getElementById('m-aviso-base');
+  const esBase = esEdicion() && registroAnteriorAlCorte(codigo, est);
+  avisoBase.style.display = esBase ? 'block' : 'none';
+  avisoBase.textContent = esBase
+    ? `Texto base: registro del ${est.fechaReg} (${est.validadoOgame ? 'validado' : 'no validado'}). Actualízalo y guárdalo para el corte actual.`
+    : '';
 
   document.getElementById('m-estado').value   = est.estado   || '';
 
@@ -3233,6 +3344,11 @@ window.addEventListener('beforeunload', e => {
 
 // Acceso rápido: solo marca el cambio (se guarda con "Guardar cambios")
 function cambiarEstadoVal(codigo, sel) {
+  if ((vistaInterv[codigo] || {}).validadoOgame) {
+    sel.value = (vistaInterv[codigo] || {}).estadoVal || 'Validado';
+    mostrarToast('Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.', 'error');
+    return;
+  }
   if (sel.value === 'Validado') {
     const aviso = avisoIncoherentes(intervenciones.find(i => i.codigo === codigo));
     if (aviso) {
@@ -3273,6 +3389,177 @@ function guardarObservacion() {
   renderTabla();
 }
 
+// ── CORTES (desde dic-2026; misma regla en el Apps Script) ──────────────────────
+// Un corte por ciclo: Mensual (periodicidad MENSUAL u otra) y Quincenal (SEMANAL = Cartera
+// Priorizada). Solo cuentan los registros con fecha ≥ apertura. Con corte abierto, el visto
+// bueno OGAME no publica: se publica todo junto con «Publicar corte», que cierra el registro.
+let cortes = null;   // { Mensual: { actual, ultimoPublicado }, Quincenal: {...} } · null = no se pudo leer
+const CICLO_DE_PER = { Mensual: 'Mensual', Semanal: 'Quincenal' };
+function cicloDe(i) { return String(i?.periodicidad || '').trim().toUpperCase() === 'SEMANAL' ? 'Quincenal' : 'Mensual'; }
+function cicloActivo() { return CICLO_DE_PER[periodicidadActiva] || ''; }
+function corteActual(ciclo) { return (cortes && cortes[ciclo] && cortes[ciclo].actual) || null; }
+function corteAbierto(ciclo) { const c = corteActual(ciclo); return c && c.estado !== 'Publicado' ? c : null; }
+function corteCerrado(ciclo) { const c = corteActual(ciclo); return !!(c && c.estado === 'Publicado'); }
+// Registro (Prev) anterior a la apertura del corte abierto de su ciclo
+function registroAnteriorAlCorte(codigo, est) {
+  const i = intervenciones.find(x => x.codigo === codigo);
+  const c = i ? corteAbierto(cicloDe(i)) : null;
+  if (!c || !est || !est.fechaReg) return false;
+  const f = fechaRegADate(est.fechaReg), a = fechaRegADate(c.apertura);
+  return !f || (a && f < a);
+}
+// Motivo por el que el lápiz no se puede usar en esta fila ('' si se puede)
+function bloqueoLapiz(interv, est) {
+  const ciclo = cicloDe(interv);
+  if (corteCerrado(ciclo)) return `El corte ${ciclo.toLowerCase()} está publicado: el registro se habilita cuando OGAME abra el siguiente corte.`;
+  const tiene = !!(est && est.fechaReg);
+  // Edición por etapa (con corte abierto): cada nivel edita mientras el siguiente no haya validado
+  const delCorte = tiene && !!corteAbierto(ciclo) && !registroAnteriorAlCorte(interv.codigo, est);
+  if (esEdicion()) {
+    if (delCorte && !interv.sinOrgano && est.estadoVal === 'Validado') return 'Validado por el órgano: para corregirlo, el órgano debe observarlo.';
+    if (delCorte && interv.sinOrgano && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
+    return '';
+  }
+  if (!tiene || registroAnteriorAlCorte(interv.codigo, est)) return 'Pendiente de la unidad: no tiene registro del corte; la unidad debe registrarlo primero.';
+  if (esOgame() && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Espera validación del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
+  if (esValidacion() && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
+  return '';
+}
+async function cargarCortes() {
+  try {
+    const data = await postBackend({ accion: 'leerCortes' });
+    cortes = data && data.ok ? data.cortes : null;
+  } catch (e) {
+    console.warn('No se pudieron leer los cortes:', e.message);
+    cortes = null;
+  }
+  aplicarFiltros();
+}
+function fechaISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function fechaDMY(d) { return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
+function diasHasta(d) { const h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((d - h) / 86400000); }
+
+// Intervenciones vigentes del ciclo (todas, sin filtros del usuario) por estado de revisión
+function resumenCiclo(ciclo) {
+  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0, total: 0 };
+  intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => { n[estadoRevision(i)]++; n.total++; });
+  return n;
+}
+
+function abrirDialogoCorte() {
+  const ciclo = cicloActivo();
+  if (!ciclo) return;
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  let def = inicioPeriodoCalendario(ciclo === 'Quincenal' ? 'SEMANAL' : 'MENSUAL');
+  const pub = cortes?.[ciclo]?.ultimoPublicado;
+  const fPub = pub ? fechaRegADate(pub.publicadoEl) : null;
+  if (fPub && def <= fPub) def = hoy;
+  const act = corteAbierto(ciclo);
+  const apertura0 = act ? fechaRegADate(act.apertura) : def;
+  const plazo0 = act && act.plazo ? fechaRegADate(act.plazo) : null;
+  const ov = document.createElement('div');
+  ov.className = 'corte-overlay';
+  ov.id = 'dialogo-corte';
+  ov.innerHTML = `
+    <div class="corte-dialogo" role="dialog" aria-modal="true" aria-labelledby="dc-titulo">
+      <h3 id="dc-titulo">${act ? 'Corregir corte' : 'Abrir corte'} · ${ciclo}</h3>
+      <div class="corte-grid">
+        <div><label for="dc-apertura">Fecha de apertura</label><input type="date" id="dc-apertura" max="${fechaISO(hoy)}" value="${fechaISO(apertura0)}"></div>
+        <div><label for="dc-plazo">Plazo de actualización</label><input type="date" id="dc-plazo" value="${plazo0 ? fechaISO(plazo0) : ''}"></div>
+      </div>
+      <div class="corte-nota">Lo registrado desde la fecha de apertura se mantiene y sigue su flujo. Lo anterior pasa a «Pendiente de la unidad»; si no estaba validado, su texto queda como base para la unidad. El plazo es informativo. No se borra ningún registro.</div>
+      <div class="corte-resumen" id="dc-resumen"></div>
+      <div class="corte-error" id="dc-error"></div>
+      <div class="corte-botones">
+        <button class="btn-corte" onclick="document.getElementById('dialogo-corte').remove()">Cancelar</button>
+        <button class="btn-corte primario" id="dc-ok" onclick="confirmarAbrirCorte('${ciclo}')">${act ? 'Guardar' : 'Abrir corte'}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  const actualizar = () => {
+    const a = new Date(document.getElementById('dc-apertura').value + 'T00:00:00');
+    let desde = 0, antesPub = 0, antesNo = 0;
+    intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => {
+      const est = prevInterv[i.codigo];
+      const f = est ? fechaRegADate(est.fechaReg) : null;
+      if (f && f >= a) desde++;
+      else if (f && est.validadoOgame) antesPub++;
+      else if (f) antesNo++;
+    });
+    document.getElementById('dc-resumen').innerHTML = isNaN(a) ? '' : `
+      <span>Registrados desde el ${fechaDMY(a)} (siguen su flujo)</span><b>${desde}</b>
+      <span>Anteriores validados por OGAME → Pendiente de la unidad</span><b>${antesPub}</b>
+      <span>Anteriores sin validar → Pendiente de la unidad; su texto queda como base</span><b>${antesNo}</b>`;
+  };
+  document.getElementById('dc-apertura').addEventListener('change', actualizar);
+  actualizar();
+}
+
+async function confirmarAbrirCorte(ciclo) {
+  const ap = document.getElementById('dc-apertura').value, pl = document.getElementById('dc-plazo').value;
+  const err = document.getElementById('dc-error');
+  if (!ap) { err.textContent = 'Indica la fecha de apertura.'; return; }
+  if (!pl) { err.textContent = 'Indica el plazo de actualización.'; return; }
+  if (pl < ap) { err.textContent = 'El plazo no puede ser anterior a la apertura.'; return; }
+  const btn = document.getElementById('dc-ok');
+  btn.disabled = true; err.textContent = '';
+  try {
+    const data = await postBackend({ accion: 'abrirCorte', ciclo, apertura: ap, plazo: pl, registradoPor: usuarioActivo });
+    if (!data.ok) { err.textContent = data.mensaje || 'No se pudo abrir el corte.'; btn.disabled = false; return; }
+    if (!cortes) cortes = { Mensual: { actual: null, ultimoPublicado: null }, Quincenal: { actual: null, ultimoPublicado: null } };
+    cortes[ciclo].actual = data.corte;
+    document.getElementById('dialogo-corte').remove();
+    filtroRevision = '';
+    aplicarFiltros();
+    mostrarToast(`Corte ${ciclo.toLowerCase()} abierto desde el ${data.corte.apertura} · plazo ${data.corte.plazo}`, 'exito');
+  } catch (e) {
+    err.textContent = 'Error de conexión: ' + e.message;
+    btn.disabled = false;
+  }
+}
+
+async function publicarCorte() {
+  const ciclo = cicloActivo();
+  const c = corteAbierto(ciclo);
+  if (!c) return;
+  const n = resumenCiclo(ciclo);
+  if (n.unidad || n.organo || n.ogame) {
+    mostrarToast(`Aún no se puede publicar: faltan ${n.unidad + n.organo + n.ogame} (unidad ${n.unidad} · órgano ${n.organo} · OGAME ${n.ogame}).`, 'error');
+    return;
+  }
+  if (!confirm(`¿Publicar el corte ${ciclo.toLowerCase()} abierto el ${c.apertura}?\n\n` +
+               `Se publicarán ${n.validada} intervenciones en la vista pública y el registro quedará cerrado hasta que OGAME abra el siguiente corte.`)) return;
+  const btn = document.getElementById('btn-publicar-corte');
+  if (btn) btn.disabled = true;
+  try {
+    const data = await postBackend({ accion: 'publicarCorte', ciclo, registradoPor: usuarioActivo });
+    if (!data.ok) { mostrarToast(data.mensaje || 'No se pudo publicar el corte.', 'error'); if (btn) btn.disabled = false; return; }
+    intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => { if (prevInterv[i.codigo]) publicarLocal(i.codigo); });
+    const pubC = Object.assign({}, c, { estado: 'Publicado', publicadoPor: usuarioActivo, publicadoEl: data.publicadoEl });
+    cortes[ciclo].actual = pubC;
+    cortes[ciclo].ultimoPublicado = pubC;
+    aplicarFiltros();
+    mostrarToast(`Corte ${ciclo.toLowerCase()} publicado: ${data.publicadas} intervenciones y ${data.hitos} hitos.`, 'exito');
+  } catch (e) {
+    mostrarToast('Error de conexión: ' + e.message, 'error');
+    if (btn) btn.disabled = false;
+  }
+}
+
+// Vista pública: qué corte se está mostrando
+function renderAvisoCortePublico() {
+  const box = document.getElementById('aviso-corte-publico');
+  if (!box) return;
+  const partes = [];
+  [['Mensual', 'Hoja de Ruta (mensual)'], ['Quincenal', 'Cartera Priorizada']].forEach(([c, nom]) => {
+    const p = cortes?.[c]?.ultimoPublicado;
+    if (p) partes.push(`${nom}: corte del ${esc(p.apertura)} publicado el ${esc(String(p.publicadoEl).split(' ')[0])}`);
+  });
+  const ver = modoApp === 'general' && partes.length;
+  box.classList.toggle('visible', !!ver);
+  box.innerHTML = ver ? '✓ Información publicada · ' + partes.join(' · ') : '';
+}
+
 // Validación OGAME directa desde la tabla
 // ¿La intervención no tiene validador de nivel 1? (Órgano "-" o vacío en el Maestro)
 function intervSinOrgano(codigo) {
@@ -3293,12 +3580,14 @@ function visibleParaOgame(i) {
 //   'pendiente' → validado por el órgano, no publicado y sin visto bueno OGAME
 function estadoOgame(codigo, est) {
   if (!est || !est.fechaReg) return 'sin';
-  if (est.validadoOgame) return 'validado';
-  // Sin órgano (adscritos): no hay nivel 1, el registro llega directo a OGAME
-  if ((est.estadoVal || '') !== 'Validado' && !intervSinOrgano(codigo)) return 'espera';
+  if (registroAnteriorAlCorte(codigo, est)) return 'anterior';   // registro de un corte anterior
   const pub = estadoInterv[codigo];
   const t = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
-  if (pub && t(pub.fechaReg) === t(est.fechaReg) && t(pub.estado) === t(est.estado)) return 'publicado';
+  const publicado = !!(pub && t(pub.fechaReg) === t(est.fechaReg) && t(pub.estado) === t(est.estado));
+  if (est.validadoOgame) return publicado ? 'publicado' : 'validado';
+  // Sin órgano (adscritos): no hay nivel 1, el registro llega directo a OGAME
+  if ((est.estadoVal || '') !== 'Validado' && !intervSinOrgano(codigo)) return 'espera';
+  if (publicado) return 'publicado';
   return 'pendiente';
 }
 
@@ -3327,7 +3616,7 @@ async function toggleValidacionOgame(codigo, chk) {
       prevInterv[codigo] = prevInterv[codigo] || {};
       prevInterv[codigo].validadoOgame = nuevoValor;
       vistaInterv[codigo] = prevInterv[codigo];
-      if (nuevoValor) publicarLocal(codigo);
+      if (nuevoValor && data.publicado !== false) publicarLocal(codigo);
       renderTabla();
       mostrarToast(nuevoValor ? 'OGAME validado ✓' : 'Validación OGAME removida', 'exito');
     } else {
@@ -3550,7 +3839,9 @@ async function guardarRegistro() {
       vistaInterv[intervModal.codigo] = nuevoEst;
       // Publicación: desde dic-2026 solo con el visto bueno OGAME (mensuales y quincenales).
       // La validación del órgano deja el registro listo para OGAME, sin publicarlo.
-      if (esOgame() && payload.validadoOgame === 'Sí') estadoInterv[intervModal.codigo] = Object.assign({}, nuevoEst);
+      // Con corte abierto el visto bueno OGAME no publica (se publica con «Publicar corte»)
+      const publicaYa = esOgame() && payload.validadoOgame === 'Sí' && data.publicado !== false;
+      if (publicaYa) estadoInterv[intervModal.codigo] = Object.assign({}, nuevoEst);
 
       hitos.forEach(h => {
         const hitEst = {
@@ -3561,7 +3852,7 @@ async function guardarRegistro() {
         };
         prevHitos[h.codhito]  = hitEst;
         vistaHitos[h.codhito] = hitEst;
-        if (esOgame() && payload.validadoOgame === 'Sí') estadoHitos[h.codhito] = Object.assign({}, hitEst);
+        if (publicaYa) estadoHitos[h.codhito] = Object.assign({}, hitEst);
       });
 
       // El lápiz ya guardó estado y observación de esta intervención
