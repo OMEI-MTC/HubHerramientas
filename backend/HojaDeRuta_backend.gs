@@ -672,7 +672,7 @@ function registrarHojaRuta(datos) {
       var hpc = ss.getSheetByName(HOJA_PREV_INTERV), fpc = buscarFilaPorValor(hpc, 2, codReg);
       var fRegC = fpc > 0 ? hpc.getRange(fpc, 1).getValue() : '';
       if (fueraPorConcluida({ x: true }, 'x', corteReg, fRegC)) {
-        return { ok: false, mensaje: 'Intervención concluida: todos sus hitos están cumplidos, no se reporta en este corte.' };
+        return { ok: false, mensaje: 'Hitos concluidos: todos los hitos de seguimiento de esta intervención están cumplidos, no se reporta en este corte.' };
       }
     }
     // Fecha de corte del registro (apertura del corte) y coherencia de los hitos contra ella

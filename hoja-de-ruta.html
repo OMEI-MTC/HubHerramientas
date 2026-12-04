@@ -2429,7 +2429,7 @@ const ESTADOS_REGISTRO = [
   { k: 'organo',    texto: 'Pendiente del órgano',               filtro: '🟡 Pendiente del órgano' },
   { k: 'ogame',     texto: 'Pendiente OGAME',                    filtro: '🟡 Pendiente OGAME' },
   { k: 'validado',  texto: 'Validado por OGAME',                 filtro: '🟢 Validado por OGAME' },
-  { k: 'concluida', texto: 'Concluida: hitos cumplidos',         filtro: '✅ Concluida (hitos cumplidos)' }
+  { k: 'concluida', texto: 'Hitos concluidos',                   filtro: '✅ Hitos concluidos' }
 ];
 function textoEstadoRegistro(k) { return (ESTADOS_REGISTRO.find(e => e.k === k) || {}).texto || ''; }
 // Todos los hitos vigentes de la intervención figuran «Cumplido» en lo publicado
@@ -2476,7 +2476,7 @@ function renderIndicadorRevision(lista) {
   box.classList.toggle('filtrando', !!filtroRevision);
   box.innerHTML = barraCorteHTML() + `
     <div class="irev-cab">
-      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · periodo desde ${desde} · ${total - n.concluida} ${total - n.concluida === 1 ? 'intervención' : 'intervenciones'}${n.concluida ? ` <span title="Todos sus hitos están cumplidos: no se reportan y quedan con lo publicado">· ✅ ${n.concluida} ${n.concluida === 1 ? 'concluida' : 'concluidas'} (no se reportan)</span>` : ''}</span>
+      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · periodo desde ${desde} · ${total - n.concluida} ${total - n.concluida === 1 ? 'intervención' : 'intervenciones'}${n.concluida ? ` <span title="Todos sus hitos de seguimiento están cumplidos: no se reportan y quedan con lo publicado">· ✅ ${n.concluida} con hitos concluidos (no se reportan)</span>` : ''}</span>
       <span>${filtroRevision ? `<button class="irev-item" style="display:inline;padding:0 4px;color:var(--azul)" onclick="setFiltroRevision('')">Quitar filtro ✕</button>` : 'Clic en un tramo para filtrar'}</span>
     </div>
     <div class="irev-barra">
@@ -2635,7 +2635,7 @@ function renderTabla() {
     // Concluida: se mantiene lo que está (su registro y su fecha); no toma la fecha del corte abierto
     const fechaPpal = fcVig || est.fechaCorte || (tieneRegistro ? est.fechaReg : '');
     const regDelCorte = tieneRegistro && !(fcVig && registroAnteriorAlCorte(interv.codigo, est));
-    const pieConcl = concl ? `<span style="font-size:10px;color:var(--verde);white-space:nowrap" title="Todos sus hitos están cumplidos: no se reporta y queda con la información publicada">✅ Concluida</span>` : '';
+    const pieConcl = concl ? `<span style="font-size:10px;color:var(--verde);white-space:nowrap" title="Todos sus hitos de seguimiento están cumplidos: no se reporta y queda con la información publicada">✅ Hitos concluidos</span>` : '';
     const pieFecha = pieConcl + ((!concl && (fcVig || est.fechaCorte))
       ? (regDelCorte
           ? `<span style="font-size:10px;color:var(--gris-texto);white-space:nowrap" title="Fecha en que la unidad registró">Registrado: ${esc(ddmm(est.fechaReg))}</span>`
@@ -2670,7 +2670,7 @@ function renderTabla() {
     const htmlAnterior = `<span style="font-size:11px;color:var(--gris-texto)">🕓 Pendiente de la unidad<br><span style="font-size:10.5px">Sin registro del corte · último: ${esc(est.fechaReg || '')} (${est.validadoOgame ? 'validado' : 'no validado'})</span></span>`;
     const nIncoh = (regCorte && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
     const eReg = (esEdicion() || esValidacion() || esOgame()) ? estadoRegistro(interv) : '';
-    const htmlConcluida = `<span style="font-size:11px;color:var(--gris-texto)">✅ Concluida<br><span style="font-size:10.5px;font-style:italic">Todos sus hitos están cumplidos: no se reporta</span></span>`;
+    const htmlConcluida = `<span style="font-size:11px;color:var(--gris-texto)">✅ Hitos concluidos<br><span style="font-size:10.5px;font-style:italic">Todos sus hitos de seguimiento están cumplidos: no se reporta</span></span>`;
     const colValidacion = esValidacion()
       ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
           ${concl ? htmlConcluida
@@ -3467,7 +3467,7 @@ function registroAnteriorAlCorte(codigo, est) {
 function bloqueoLapiz(interv, est) {
   const ciclo = cicloDe(interv);
   if (corteCerrado(ciclo)) return `El corte ${ciclo.toLowerCase()} está publicado: el registro se habilita cuando OGAME abra el siguiente corte.`;
-  if (esConcluida(interv)) return 'Concluida: todos sus hitos están cumplidos. No se reporta; queda con lo publicado.';
+  if (esConcluida(interv)) return 'Hitos concluidos: todos sus hitos de seguimiento están cumplidos. No se reporta; queda con lo que está.';
   const tiene = !!(est && est.fechaReg);
   // Edición por etapa (con corte abierto): cada nivel edita mientras el siguiente no haya validado
   const delCorte = tiene && !!corteAbierto(ciclo) && !registroAnteriorAlCorte(interv.codigo, est);
