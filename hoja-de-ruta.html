@@ -1891,6 +1891,7 @@ function ajustarFiltroValidacion() {
     ? `<option value="">Todos</option>
        <option value="pendiente">🟡 Pendiente OGAME</option>
        <option value="espera">⏳ Espera validación del órgano</option>
+       <option value="corregir">🔁 Observado: pendiente de corrección de la unidad</option>
        <option value="validado">✓ OGAME validado</option>
        <option value="publicado">🟢 Publicado</option>
        <option value="anterior">🕓 Pendiente de la unidad (sin registro del corte)</option>`
@@ -2644,6 +2645,7 @@ function renderTabla() {
                    ✎ Registrar observación
                  </button>
                  ${obsActual ? `<div class="val-obs-texto">${esc(obsActual)}</div>` : ''}
+                 ${(estadoValActual === 'Observado' && !cambiosPendientes[interv.codigo]) ? `<div style="font-size:11px;color:var(--gris-texto);font-style:italic;margin-top:4px">Devuelto a la unidad: pendiente de corrección</div>` : ''}
                  ${cambiosPendientes[interv.codigo] ? `<div class="val-sin-guardar">● Sin guardar</div>` : ''}
                </div>`
             : anterior ? htmlAnterior
@@ -2673,7 +2675,9 @@ function renderTabla() {
                      ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">Publicado</span>`
                      : estOgame === 'validado'
                        ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">✓ OGAME validado</span>`
-                       : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Espera validación del órgano</span>`}
+                       : estOgame === 'corregir'
+                         ? `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Devuelto a la unidad: pendiente de corrección</span>`
+                         : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Espera validación del órgano</span>`}
                </div>`
             : anterior ? htmlAnterior
             : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin registro</span>`}
@@ -2706,6 +2710,7 @@ function renderTabla() {
       ${esEdicion() ? `<td class="col-val-edicion" rowspan="${nHitos}" style="display:none;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;text-align:center">
         ${tieneRegistro && est.estadoVal
           ? `<div style="font-size:13px;margin-bottom:6px">${est.estadoVal === 'Validado' ? '🟢' : est.estadoVal === 'Observado' ? '🔴' : '🟡'} <strong>${esc(est.estadoVal)}</strong></div>
+             ${est.estadoVal === 'Observado' ? `<div style="font-size:11px;color:var(--gris-texto);font-style:italic;margin-bottom:6px">Pendiente de tu corrección</div>` : ''}
              ${est.observacion ? `<div style="font-size:11px;color:#6B7280;font-style:italic;text-align:left;border-left:2px solid #D97706;padding-left:6px;line-height:1.4">${esc(est.observacion)}</div>` : ''}`
           : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Sin revisión</span>`}
       </td>` : ''}
@@ -3083,7 +3088,7 @@ function abrirModal(codigo) {
     const est0 = vistaInterv[codigo] || {};
     const st = estadoOgame(codigo, est0);
     chkVal.checked = est0.validadoOgame === true;
-    chkVal.disabled = (st === 'sin' || st === 'espera');
+    chkVal.disabled = (st === 'sin' || st === 'espera' || st === 'corregir');
     lblVal.textContent = chkVal.disabled
       ? 'Visto bueno OGAME (disponible cuando el órgano valide este registro)'
       : (corteAbierto(cicloDe(intervModal))
@@ -3421,6 +3426,7 @@ function bloqueoLapiz(interv, est) {
     return '';
   }
   if (!tiene || registroAnteriorAlCorte(interv.codigo, est)) return 'Pendiente de la unidad: no tiene registro del corte; la unidad debe registrarlo primero.';
+  if (esOgame() && !interv.sinOrgano && est.estadoVal === 'Observado') return 'Observado por el órgano: devuelto a la unidad, pendiente de corrección.';
   if (esOgame() && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Espera validación del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
   if (esValidacion() && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
   return '';
@@ -3575,6 +3581,7 @@ function visibleParaOgame(i) {
 //   'sin'       → no tiene registro
 //   'validado'  → OGAME ya dio el visto bueno (Prev col I = Sí)
 //   'espera'    → el órgano (Vice/SG/Despacho) aún no valida: no le toca a OGAME
+//   'corregir'  → el órgano lo observó: está devuelto a la unidad, pendiente de corrección
 //   'publicado' → lo que está en Prev ya está en la vista principal (mismo corte y mismo
 //                 estado situacional): no requiere acción
 //   'pendiente' → validado por el órgano, no publicado y sin visto bueno OGAME
@@ -3586,6 +3593,7 @@ function estadoOgame(codigo, est) {
   const publicado = !!(pub && t(pub.fechaReg) === t(est.fechaReg) && t(pub.estado) === t(est.estado));
   if (est.validadoOgame) return publicado ? 'publicado' : 'validado';
   // Sin órgano (adscritos): no hay nivel 1, el registro llega directo a OGAME
+  if (est.estadoVal === 'Observado' && !intervSinOrgano(codigo)) return 'corregir';
   if ((est.estadoVal || '') !== 'Validado' && !intervSinOrgano(codigo)) return 'espera';
   if (publicado) return 'publicado';
   return 'pendiente';
