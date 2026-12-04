@@ -36,7 +36,8 @@
  *
  * FECHAS DE LOS HITOS (desde dic-2026): al registrar, validar (órgano, también en lote)
  *   o dar el visto bueno OGAME, la fecha de cada hito vigente debe ser coherente con su
- *   estado respecto del mes en curso (ver errorFechaHito). Si no, se rechaza con mensaje.
+ *   estado respecto del mes de la fecha de corte del registro (sin fecha de corte, del mes
+ *   en curso; ver errorFechaHito y refMesCorte). Si no, se rechaza con mensaje.
  *
  * COLUMNAS Histórico de Intervenciones:
  *   A: Fecha de registro   B: COD INTERNO   C: Intervención Estratégica
@@ -49,6 +50,13 @@
  *   D: Estado situacional  E: Avance
  *   F: Validado (Sí/No)    G: Estado de Validación (Pendiente/Observado/Validado)
  *   H: Observación         I: Validado OGAME (Sí/No)
+ *   J: Fecha de corte (apertura del corte del registro; vacía en cortes de transición)
+ *
+ * COLUMNAS Estado Actual - Interv:
+ *   A: Fecha de registro   B: COD INTERNO   C: Intervención Estratégica
+ *   D: Estado situacional  E: Avance        F: Riesgos de continuidad (directo en Sheets)
+ *   G: Priorizado          H: HitosHabilitados   I: Fecha de corte
+ *   (G, H e I se ubican por encabezado; F no la escribe el script)
  *
  * COLUMNAS de las tres pestañas de hitos (Histórico de Hitos, Prev - Hitos,
  * Estado Actual - Hitos):
@@ -300,6 +308,26 @@ function prepararColumnasFechaCorte() {
   return r;
 }
 
+// ── Columnas de Estado Actual - Interv por nombre ──────────────────────────
+// A–E son fijas (Fecha de registro, COD INTERNO, Intervención Estratégica, Estado situacional,
+// Avance). «Priorizado» y «HitosHabilitados» se ubican por encabezado: entre E y ellas está
+// «Riesgos de continuidad», que se llena directo en Sheets y el script no toca.
+function columnaPorNombre(hoja, nombre) {
+  var ancho = Math.max(1, hoja.getLastColumn());
+  var enc = hoja.getRange(1, 1, 1, ancho).getValues()[0];
+  for (var i = 0; i < enc.length; i++) if (String(enc[i]).trim() === nombre) return i + 1;
+  return 0;
+}
+// Fila nueva de Estado Actual - Interv: A–E por posición; Priorizado y HitosHabilitados por nombre
+function filaNuevaEstado(hoja, ancho, fecha, codigo, nombre, estado, avance, priorizado, habilitados) {
+  var fila = [fecha, codigo, nombre, estado, avance];
+  while (fila.length < ancho) fila.push('');
+  var cP = columnaPorNombre(hoja, 'Priorizado'), cH = columnaPorNombre(hoja, 'HitosHabilitados');
+  if (cP) fila[cP - 1] = priorizado;
+  if (cH) fila[cH - 1] = habilitados;
+  return fila;
+}
+
 // { COD INTERNO → fecha de corte } de «Prev - Interv»
 function leerFechasCortePrev(hojaPrev) {
   var col = columnaFechaCorte(hojaPrev, false), r = {};
@@ -495,8 +523,7 @@ function publicarCorte(datos) {
         e[0] = f[0]; e[2] = f[2]; e[3] = f[3]; e[4] = f[4];
         e[colCorte - 1] = fcPrev[cod] || '';
       } else {
-        var nueva = [f[0], cod, f[2], f[3], f[4], 'No', 'Sí'];
-        while (nueva.length < anchoEst) nueva.push('');
+        var nueva = filaNuevaEstado(hojaEst, anchoEst, f[0], cod, f[2], f[3], f[4], 'No', 'Sí');
         nueva[colCorte - 1] = fcPrev[cod] || '';
         filaEst[cod] = est.length;
         est.push(nueva);
@@ -1000,12 +1027,11 @@ function copiarPrevAEstadoActual(ss, codigo, nombre, hitos, fechaReg, estado, av
     var colCorte = columnaFechaCorte(hojaEstInterv, false);
     if (colCorte) hojaEstInterv.getRange(filaEst, colCorte).setValue('');
   } else {
-    escribirFila(hojaEstInterv, [
+    escribirFila(hojaEstInterv, filaNuevaEstado(hojaEstInterv, Math.max(7, hojaEstInterv.getLastColumn()),
       fechaReg, codigo, nombre,
       estado !== undefined ? estado : '',
       avance  !== undefined ? avance  : '',
-      'No', 'Sí'
-    ]);
+      'No', 'Sí'));
   }
 
   if (hitos && hitos.length > 0) {
@@ -1147,11 +1173,13 @@ function actualizarPriorizacion(datos) {
     var ss   = SpreadsheetApp.openById(SPREADSHEET_ID);
     var hoja = ss.getSheetByName(HOJA_ESTADO_INTERV);
     var fila = buscarFilaPorValor(hoja, 2, datos.codigo);
+    var col = columnaPorNombre(hoja, 'Priorizado');
+    if (!col) return { ok: false, mensaje: 'No se encontró la columna «Priorizado» en ' + HOJA_ESTADO_INTERV + '.' };
     if (fila > 0) {
-      hoja.getRange(fila, 6).setValue(datos.priorizado);
+      hoja.getRange(fila, col).setValue(datos.priorizado);
     } else {
       var f = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy');
-      escribirFila(hoja, [f, datos.codigo, '', '', '', datos.priorizado, 'Sí']);
+      escribirFila(hoja, filaNuevaEstado(hoja, Math.max(7, hoja.getLastColumn()), f, datos.codigo, '', '', '', datos.priorizado, 'Sí'));
     }
     return { ok: true };
   } finally {
@@ -1168,11 +1196,13 @@ function actualizarHitosHabilitados(datos) {
     var ss   = SpreadsheetApp.openById(SPREADSHEET_ID);
     var hoja = ss.getSheetByName(HOJA_ESTADO_INTERV);
     var fila = buscarFilaPorValor(hoja, 2, datos.codigo);
+    var col = columnaPorNombre(hoja, 'HitosHabilitados');
+    if (!col) return { ok: false, mensaje: 'No se encontró la columna «HitosHabilitados» en ' + HOJA_ESTADO_INTERV + '.' };
     if (fila > 0) {
-      hoja.getRange(fila, 7).setValue(datos.habilitados);
+      hoja.getRange(fila, col).setValue(datos.habilitados);
     } else {
       var f = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy');
-      escribirFila(hoja, [f, datos.codigo, '', '', '', 'No', datos.habilitados]);
+      escribirFila(hoja, filaNuevaEstado(hoja, Math.max(7, hoja.getLastColumn()), f, datos.codigo, '', '', '', 'No', datos.habilitados));
     }
     return { ok: true };
   } finally {
