@@ -171,7 +171,7 @@ const CAMPOS_ID = ['Tipo', 'Nombre de la intervención', 'Área de influencia', 
 // ── API ──────────────────────────────────────────────────────────────────────
 async function api(accion, datos = {}) {
   const payload = Object.assign({ accion, token: sessionStorage.getItem('intmtc_token') || '' }, datos);
-  if (accion !== 'datos' && accion !== 'salir' && !datos.soloVerificar) payload.conDatos = true;   // la respuesta trae los datos actualizados
+  if (accion !== 'datos' && accion !== 'salir' && !datos.soloVerificar && !datos.ligero) payload.conDatos = true;   // la respuesta trae los datos actualizados
   let r, t = '';
   if (MODO_DEMO) { await new Promise(x => setTimeout(x, 120)); r = window.DEMO.api(payload); }
   else {
@@ -642,18 +642,52 @@ function pfAbrir(cod) {
   };
   montarForm($('#pf-form'), st, dibujar);
   if (!editable) return;
-  const guardar = enviar => conCarga(async () => {
+  // Respuesta inmediata: la pantalla se actualiza al instante y el guardado sigue por detrás
+  const guardar = enviar => {
     if (enviar) { const errs = erroresReporte(st, r['Tipo'], r['Tipo de Código']); if (errs.length) return mostrarErrores('#pf-err', errs); }
-    const res = await api('guardarReportes', { items: [{ cod, campos: pick(st, CAMPOS_REP), enviar }] });
-    if (!res.ok) return mostrarErrores('#pf-err', res.errores && res.errores.length ? res.errores : [res.mensaje]);
+    const previo = S.rep[cod] ? Object.assign({}, S.rep[cod]) : null;
+    const local = Object.assign({ 'Corte': S.corte['Corte'], 'COD INTERNO': cod, 'Unidad reportante': r['Unidad reportante'] }, previo || {}, pick(st, CAMPOS_REP),
+      { 'Estado': enviar ? 'Enviado' : 'Borrador', 'Registrado por': S.usuario.usuario });
+    ponerReporte(local);
     toast(enviar ? 'Enviado a OMEI' : 'Borrador guardado');
     const filas = S.universo.filter(enModulo); const i = filas.findIndex(x => x['COD INTERNO'] === cod);
     const sig = enviar ? filas.slice(i + 1).concat(filas.slice(0, i)).find(x => !['Enviado', 'Validado'].includes(estadoDe(x['COD INTERNO'])) && x['COD INTERNO'] !== cod) : null;
     VISTA.sel = sig ? sig['COD INTERNO'] : cod;
-    await recargar();
-  });
+    render();
+    enCola(cod, async () => {
+      let res;
+      try { res = await api('guardarReportes', { ligero: true, items: [{ cod, campos: pick(st, CAMPOS_REP), enviar }] }); }
+      catch (e) { res = { ok: false, mensaje: 'no hubo respuesta del servidor (' + (e.message || e) + '). Revisa tu conexión y vuelve a intentarlo' }; }
+      if (res.ok) { (res.filas || []).forEach(ponerReporte); return; }
+      // No se pudo: se deshace en pantalla y se muestra el error en esa intervención
+      if (previo) ponerReporte(previo); else { delete S.rep[cod]; S.reportes = S.reportes.filter(x => x['COD INTERNO'] !== cod); }
+      VISTA.sel = cod; render();
+      toast('No se guardó ' + cod + ': ' + (res.errores && res.errores.length ? res.errores.join('; ') : res.mensaje), true);
+      mostrarErrores('#pf-err', res.errores && res.errores.length ? res.errores : [res.mensaje]);
+    });
+  };
   $('#pf-borr').onclick = () => guardar(false); $('#pf-env').onclick = () => guardar(true);
 }
+// Guardados en segundo plano: van en orden, uno tras otro; la barra superior indica cuántos faltan
+let COLA = Promise.resolve(), PENDIENTES = 0;
+function ponerReporte(x) {
+  S.rep[x['COD INTERNO']] = x;
+  const i = S.reportes.findIndex(y => y['COD INTERNO'] === x['COD INTERNO']);
+  if (i >= 0) S.reportes[i] = x; else S.reportes.push(x);
+}
+function indicadorCola() {
+  let el = $('#tb-cola');
+  if (!el) { el = document.createElement('span'); el.id = 'tb-cola'; el.className = 'chip-user'; $('#tb-user').before(el); }
+  el.style.display = PENDIENTES ? '' : 'none';
+  el.textContent = '⟳ Guardando' + (PENDIENTES > 1 ? ' (' + PENDIENTES + ')' : '') + '…';
+}
+function enCola(cod, fn) {
+  PENDIENTES++; indicadorCola();
+  COLA = COLA.then(fn).catch(e => { console.error(e); toast('No se pudo guardar ' + cod + ': ' + (e.message || e) + '. Revisa tu conexión y vuelve a intentarlo.', true); })
+    .finally(() => { PENDIENTES--; indicadorCola(); });
+  return COLA;
+}
+window.addEventListener('beforeunload', e => { if (PENDIENTES) { e.preventDefault(); e.returnValue = ''; } });
 const pick = (o, ks) => { const r = {}; ks.forEach(k => { r[k] = o[k] ?? ''; }); return r; };
 async function enviarBorradores() {
   const filas = S.universo.filter(enModulo).filter(r => ['Borrador', 'Devuelto'].includes(estadoDe(r['COD INTERNO'])));

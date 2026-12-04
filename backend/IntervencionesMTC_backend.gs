@@ -360,13 +360,14 @@ function leer(nombre) {
 }
 function olvidar(nombre) {
   if (MEMO.hojas) delete MEMO.hojas[nombre];
+  if (MEMO.posiciones) delete MEMO.posiciones[nombre];
   if (/^Cat_/.test(nombre)) { MEMO.cat = null; try { CacheService.getScriptCache().remove(CACHE_CAT); } catch (e) {} }
 }
 function leerSinMemo(nombre) {
   var t0 = Date.now();
   var h = hoja(nombre); var v = h.getDataRange().getValues();
   if (MEMO.tiempos) { MEMO.tiempos.lecturas = (MEMO.tiempos.lecturas || 0) + 1; MEMO.tiempos.msLecturas = (MEMO.tiempos.msLecturas || 0) + Date.now() - t0; }
-  return filasDe(v);
+  return filasDe(v, nombre);
 }
 // Lee varias pestañas en UNA sola llamada (servicio avanzado «Google Sheets API»).
 // Si el servicio no está activado, no hace nada y cada pestaña se lee como antes.
@@ -380,21 +381,38 @@ function precargar() {
       ranges: nombres.map(function (n) { return "'" + n.replace(/'/g, "''") + "'"; }),
       valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' });
     MEMO.hojas = MEMO.hojas || {};
-    (res.valueRanges || []).forEach(function (vr, i) { MEMO.hojas[nombres[i]] = filasDe(vr.values || []); });
+    (res.valueRanges || []).forEach(function (vr, i) { MEMO.hojas[nombres[i]] = filasDe(vr.values || [], nombres[i]); });
     MEMO.tiempos.lote = Date.now() - t0;
   } catch (e) { console.warn('Lectura en lote no disponible: ' + (e && e.message || e)); }
 }
-function filasDe(v) {
+// Convierte la matriz de una pestaña en filas; recuerda en qué fila del Sheet está cada una
+// (para poder actualizar solo las filas que cambian)
+function filasDe(v, nombre) {
   if (!v.length) return [];
   var enc = v[0].map(txt);
-  var filas = [];
+  var filas = [], pos = [];
   for (var i = 1; i < v.length; i++) {
     var f = v[i] || [];
     if (!f.some(function (c) { return txt(c) !== ''; })) continue;
     var o = {}; for (var j = 0; j < enc.length; j++) if (enc[j]) o[enc[j]] = txt(f[j]);
-    filas.push(o);
+    filas.push(o); pos.push(i + 1);
   }
+  if (nombre) { MEMO.posiciones = MEMO.posiciones || {}; MEMO.posiciones[nombre] = { enc: enc, filas: pos }; }
   return filas;
+}
+// Escribe solo las filas indicadas (por su posición en lo leído) y agrega las nuevas al final.
+// Si la pestaña no tiene el formato esperado o son muchas filas, la reescribe completa.
+function actualizarFilas(nombre, todas, indices) {
+  var p = (MEMO.posiciones || {})[nombre]; var enc = ENC[nombre];
+  var encHoja = p ? p.enc.slice(0, enc.length).join('|') : '';
+  if (!p || encHoja !== enc.join('|') || indices.length > 15) return escribir(nombre, todas);
+  var h = hoja(nombre); var nuevos = [];
+  indices.forEach(function (i) {
+    if (i < p.filas.length) { var r = h.getRange(p.filas[i], 1, 1, enc.length); r.setNumberFormat('@'); r.setValues(aMatriz(nombre, [todas[i]])); }
+    else nuevos.push(todas[i]);
+  });
+  olvidar(nombre);
+  if (nuevos.length) agregar(nombre, nuevos);
 }
 function aMatriz(nombre, filas) {
   var enc = ENC[nombre];
@@ -793,7 +811,7 @@ function accGuardarReportes(u, d) {
   var universo = leer(H.UNIVERSO); var porCod = {}; universo.forEach(function (r) { porCod[r['COD INTERNO']] = r; });
   var reportes = leer(H.REPORTES); var idx = {};
   reportes.forEach(function (r, i) { if (r['Corte'] === corte['Corte'] && r['COD INTERNO']) idx[r['COD INTERNO']] = i; });
-  var errores = [], guardados = 0;
+  var errores = [], guardados = 0, cambiados = [], salida = [];
   (d.items || []).forEach(function (it) {
     var fila = porCod[it.cod];
     if (!fila) { errores.push(it.cod + ': no existe en el universo'); return; }
@@ -824,10 +842,11 @@ function accGuardarReportes(u, d) {
     o['Validaciones'] = ''; o['Nivel pendiente'] = '';   // un reenvío empieza la validación desde el primer nivel
     o['Registrado por'] = u.usuario; o['Fecha de registro'] = ahora();
     if (previo) reportes[idx[it.cod]] = o; else { idx[it.cod] = reportes.length; reportes.push(o); }
-    guardados++;
+    if (cambiados.indexOf(idx[it.cod]) < 0) cambiados.push(idx[it.cod]);
+    salida.push(o); guardados++;
   });
-  if (guardados) { escribir(H.REPORTES, reportes); anotar(u.usuario, 'Guardar reportes', guardados + ' reportes del corte ' + corte['Corte']); }
-  return { ok: errores.length === 0, guardados: guardados, errores: errores,
+  if (guardados) { actualizarFilas(H.REPORTES, reportes, cambiados); anotar(u.usuario, 'Guardar reportes', guardados + ' reportes del corte ' + corte['Corte']); }
+  return { ok: errores.length === 0, guardados: guardados, errores: errores, filas: salida,
     mensaje: errores.length ? 'Se guardaron ' + guardados + '. Revisa: ' + errores.slice(0, 5).join(' | ') + (errores.length > 5 ? ' …' : '') : 'Se guardaron ' + guardados };
 }
 
