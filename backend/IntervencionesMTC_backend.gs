@@ -234,16 +234,23 @@ function responder(obj) {
 }
 
 // Punto único de entrada (también lo usa el modo demo)
+// Registro por etapas (se ve en Apps Script → Ejecuciones → clic en la fila): si una ejecución
+// se traba, la última etapa registrada indica dónde se quedó.
+var T0 = 0;
+function marca(etapa) { if (!T0 || typeof window !== 'undefined') return; console.log('[' + (Date.now() - T0) + ' ms] ' + etapa); }
 function procesar(d) {
-  var t0 = Date.now(); MEMO = { tiempos: {} };
-  if (d && ['datos', 'verComo'].indexOf(d.accion) >= 0 || (d && d.accion === 'login' && d.conDatos)) precargar();   // las que escriben leen dentro de su turno
+  var t0 = Date.now(); T0 = t0; MEMO = { tiempos: {} };
+  marca('inicio · ' + (d && d.accion) + (d && d.items ? ' · ' + d.items.length + ' ítems' : ''));
+  if (d && ['datos', 'verComo'].indexOf(d.accion) >= 0 || (d && d.accion === 'login' && d.conDatos)) { precargar(); marca('lectura en lote'); }   // las que escriben leen dentro de su turno
   var r = procesarAccion(d);
+  marca('acción terminada · ok=' + (r && r.ok));
   // 2) La acción devuelve los datos ya actualizados: el navegador no hace un segundo viaje al servidor
   try {
     if (r && r.ok && d && d.conDatos && r.token !== undefined) r.datos = accDatos(r.usuario, { token: r.token });
     else if (r && r.ok && d && d.conDatos && d.accion !== 'datos' && d.accion !== 'salir' && !d.soloVerificar) { var u2 = sesion(d.token); if (u2) r.datos = accDatos(u2, d); }
   } catch (e) { console.error(e && e.stack || e); }
   var tm = MEMO.tiempos || {};
+  marca('fin');
   if (r && typeof r === 'object') { compactar(r, 0); r._ms = { total: Date.now() - t0, lote: tm.lote === undefined ? 'no' : tm.lote, lecturas: tm.lecturas || 0, msLecturas: tm.msLecturas || 0 }; }
   return r;
 }
@@ -281,9 +288,11 @@ function procesarAccion(d) {
     // Acciones que escriben: una a la vez. Lo que se leyó antes de obtener el turno se descarta y se
     // vuelve a leer, para no trabajar sobre datos que otro usuario acaba de cambiar.
     var lock = LockService.getScriptLock();
-    lock.waitLock(30000);
-    try { MEMO.hojas = {}; MEMO.posiciones = {}; precargar(); return fn(u, d); }
-    finally { try { SpreadsheetApp.flush(); } catch (e) {} lock.releaseLock(); }
+    marca('esperando turno');
+    if (!lock.tryLock(30000)) return { ok: false, mensaje: 'El sistema está ocupado con otra operación. Intenta de nuevo en unos segundos.' };
+    marca('turno obtenido');
+    try { MEMO.hojas = {}; MEMO.posiciones = {}; precargar(); marca('lectura en lote'); var res = fn(u, d); marca('acción ejecutada'); return res; }
+    finally { try { SpreadsheetApp.flush(); marca('escritura confirmada'); } catch (e) { marca('flush falló: ' + e); } lock.releaseLock(); }
   } catch (err) {
     console.error(err && err.stack || err);
     return { ok: false, mensaje: 'Error: ' + (err && err.message || err) };
@@ -406,6 +415,7 @@ function filasDe(v, nombre) {
 // Escribe solo las filas indicadas (por su posición en lo leído) y agrega las nuevas al final.
 // Si la pestaña no tiene el formato esperado o son muchas filas, la reescribe completa.
 function actualizarFilas(nombre, todas, indices) {
+  marca('actualizar filas · ' + nombre + ' · ' + indices.length);
   var p = (MEMO.posiciones || {})[nombre]; var enc = ENC[nombre];
   var encHoja = p ? p.enc.slice(0, enc.length).join('|') : '';
   if (!p || encHoja !== enc.join('|') || indices.length > 15) return escribir(nombre, todas);
@@ -423,6 +433,7 @@ function aMatriz(nombre, filas) {
 }
 // Reescribe la tabla completa (solo pestañas chicas)
 function escribir(nombre, filas) {
+  marca('reescribir pestaña · ' + nombre + ' · ' + filas.length + ' filas');
   olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
   h.clearContents();

@@ -83,7 +83,7 @@
     remove: k => cache.delete(k),
     removeAll: ks => ks.forEach(k => cache.delete(k))
   }) };
-  global.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
+  global.LockService = { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) };
   global.Utilities = {
     getUuid: () => (global.crypto && global.crypto.randomUUID) ? global.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)) + '-' + Date.now().toString(16),
     formatDate: (d, tz, fmt) => fmt.replace('yyyy', d.getFullYear()).replace('MM', pad(d.getMonth() + 1)).replace('dd', pad(d.getDate()))
