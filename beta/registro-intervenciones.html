@@ -58,6 +58,8 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f7faff}tr.sel td{backgroun
 .c-Enviado{background:#E8F1FC;color:#0055A5;border:1px solid #C3D8F2}
 .c-Devuelto{background:#FDEDE9;color:#B3261E;border:1px solid #F4C9BE}
 .tabla-mini{width:100%;border-collapse:collapse;font-size:12px}.tabla-mini td{padding:3px 6px;border-top:1px solid #eee;vertical-align:top}
+.al-a{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#5B6573}.al-a i{width:9px;height:9px;border-radius:50%;border:1px solid;display:inline-block}
+.seg-al{flex-wrap:wrap}.seg-al button{border-left:4px solid var(--al)!important}.seg-al button.on{background:var(--al)!important;color:var(--alt)!important;border-color:var(--al)!important;font-weight:700}
 .ver-como{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 24px;background:#F4F1FB;border-bottom:1px solid #DDD5F3;font-size:12.5px;color:#4B3B8F}
 .ver-como button,.ver-como select{border:1px solid #CFC5EE;background:#fff;color:#4B3B8F;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:inherit}
 .ver-como button.on{background:#5B2DA8;color:#fff;border-color:#5B2DA8}
@@ -161,7 +163,31 @@ const fmt = v => { const n = num(v); return isNaN(n) ? '' : n.toLocaleString('es
 const fmtMM = v => 'S/ ' + (v / 1e6).toLocaleString('es-PE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MM';
 const partir = v => String(v ?? '').split(/[,;\/\n]+/).map(p => p.trim().replace(/\.0+$/, '')).filter(p => p && !['NO APLICA', 'PENDIENTE'].includes(clave(p)));
 const FINANCIAMIENTO = ['SI', 'NO', 'NO REQUIERE'];   // financiamiento del año
-const CAMPOS_REP = ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Estado situacional'];
+const CAMPOS_REP = ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Estado situacional', 'Nivel de alerta'];
+// Nivel de alerta (hoja «Niveles de alerta» de la matriz): reporte libre de la unidad, obligatorio para enviar
+const NIVELES_ALERTA = [
+  { v: 'POR INICIAR', c: 'EDEDED', t: '#555', def: 'Idea o perfil sin actividades en curso, o programada para más adelante.' },
+  { v: 'NORMAL', c: 'C6EFCE', t: '#1E6B34', def: 'Avanza según lo programado; sin problemas identificados.' },
+  { v: 'EN OBSERVACIÓN', c: 'FFEB9C', t: '#7A5B00', def: 'Retraso leve o riesgo identificado que aún no afecta plazo ni costo.' },
+  { v: 'EN ALERTA', c: 'FFC99A', t: '#8A3F00', def: 'Retraso importante o problema que requiere la acción de otra entidad (predios, interferencias, permisos, opinión MEF/CGR, etc.).' },
+  { v: 'CRÍTICO', c: 'F8696B', t: '#5E0B0D', def: 'Paralizada o suspendida, en controversia o arbitraje, contrato resuelto, sin financiamiento estando en ejecución o con riesgo de perder recursos.' },
+  { v: 'CONCLUIDO / EN OPERACIÓN', c: 'BDD7EE', t: '#1F4E79', def: 'En operación, funcionamiento, liquidación o concluido.' }];
+const nivelAlerta = v => NIVELES_ALERTA.find(n => clave(n.v) === clave(v));
+// En las listas el nivel va discreto (punto de color + texto gris): no debe confundirse con el estado de revisión
+const chipAlerta = v => {
+  const n = nivelAlerta(v); if (!n) return '';
+  return `<span class="al-a" title="${esc(n.def)}"><i style="background:#${n.c};border-color:${n.t}55"></i>${esc(n.v.charAt(0) + n.v.slice(1).toLowerCase())}</span>`;
+};
+// Selector del nivel: botones con el color de cada nivel y la definición del elegido debajo
+// Filtro por nivel de alerta (del reporte del corte; si aún no hay, del último reporte)
+const alertaDe = cod => ((S.rep[cod] || S.ult[cod] || {})['Nivel de alerta'] || '');
+const pasaAlerta = cod => !VISTA.alerta || (VISTA.alerta === '—' ? !nivelAlerta(alertaDe(cod)) : clave(alertaDe(cod)) === clave(VISTA.alerta));
+const selAlerta = id => `<select class="inp filtro" id="${id}"><option value="">Nivel de alerta: todos</option>${NIVELES_ALERTA.map(n => `<option ${VISTA.alerta === n.v ? 'selected' : ''}>${esc(n.v)}</option>`).join('')}<option value="—" ${VISTA.alerta === '—' ? 'selected' : ''}>Sin nivel de alerta</option></select>`;
+function fAlerta(v, dis) {
+  const sel = nivelAlerta(v);
+  return '<div class="seg seg-al">' + NIVELES_ALERTA.map(n => `<button type="button" data-seg="Nivel de alerta" data-v="${esc(n.v)}" title="${esc(n.def)}" class="${sel && sel.v === n.v ? 'on' : ''}" style="--al:#${n.c};--alt:${n.t}" ${dis ? 'disabled' : ''}>${esc(n.v)}</button>`).join('') + '</div>' +
+    `<div class="meta" style="margin-top:4px">${sel ? esc(sel.def) : 'Elige el nivel que mejor describe la situación actual (pasa el cursor sobre cada uno para ver su definición).'}</div>`;
+}
 const CAMPOS_COR = () => CAMPOS_ID.filter(k => k !== 'Nombre de la intervención').concat(['Unidad reportante']);   // lo que se cambia por solicitud de corrección
 const esTraspaso = s => s && s['Tipo'] === 'Corrección' && 'Unidad reportante' in JSON.parse(s['Datos'] || '{}');
 const chipSol = s => esTraspaso(s) ? chip('Traspaso', '⇄ Cambio de unidad') : chip(s['Tipo'] === 'Alta' ? 'Nueva' : s['Tipo'] === 'Baja' ? 'Rechazada' : 'Devuelto', s['Tipo']);
@@ -258,6 +284,7 @@ function erroresReporte(r, tipo, tipoCodigo) {
   if (!fases) e.push('Elige la modalidad de ejecución');
   else if (!fases.some(f => f.fase === r['Fase'])) e.push('Elige la fase (de la modalidad ' + r['Modalidad de ejecución'] + ')');
   if (!FINANCIAMIENTO.includes(r['Financiamiento (SI/NO)'])) e.push('Indica el financiamiento del año (SI, NO o NO REQUIERE)');
+  if (!nivelAlerta(r['Nivel de alerta'])) e.push('Elige el nivel de alerta');
   // Monto y beneficiarios: si faltan se avisa, pero no impiden el envío; solo se rechaza un valor inválido
   const b = num(r['Beneficiarios']); if (String(r['Beneficiarios'] ?? '').trim() !== '' && (isNaN(b) || b < 0)) e.push('Beneficiarios: número no válido');
   const m = num(r['Monto reportado S/']); if (String(r['Monto reportado S/'] ?? '').trim() !== '' && (isNaN(m) || m < 0)) e.push('Monto: número no válido');
@@ -272,6 +299,7 @@ function faltantesReporte(r, tipo, tipoCodigo) {
   if (!fases) bloquea.push('Modalidad'); 
   if (!fases || !fases.some(f => f.fase === r['Fase'])) bloquea.push(r['Fase'] && fases ? 'Fase (no corresponde a la modalidad)' : 'Fase');
   if (!FINANCIAMIENTO.includes(r['Financiamiento (SI/NO)'])) bloquea.push('Financiamiento');
+  if (!nivelAlerta(r['Nivel de alerta'])) bloquea.push('Nivel de alerta');
   if (String(r['Beneficiarios'] ?? '').trim() === '') avisa.push('Beneficiarios'); else if (isNaN(num(r['Beneficiarios'])) || num(r['Beneficiarios']) < 0) bloquea.push('Beneficiarios (no válido)');
   const vm = String(r['Monto reportado S/'] ?? '').trim();
   if (vm === '') { if (tipoCodigo !== 'CUI') avisa.push('Monto'); } else if (isNaN(num(vm)) || num(vm) < 0) bloquea.push('Monto (no válido)');
@@ -452,6 +480,7 @@ function dibujarIntervencion(st, op) {
         st['Modalidad de ejecución'] ? fSel('Fase', fases, st['Fase'], 'Elige la fase…', dis('Fase')) : '<select class="inp" disabled><option>🔒 Elige primero la modalidad</option></select>');
       h += campo('Financiamiento del año *', fSeg('Financiamiento (SI/NO)', FINANCIAMIENTO, st['Financiamiento (SI/NO)'], dis('Financiamiento (SI/NO)')));
       h += '<div></div>';
+      h += campo('Nivel de alerta *', fAlerta(st['Nivel de alerta'], dis('Nivel de alerta')), 'full');
     }
     h += campo('Estado situacional * <span class="muted">(últimas actividades a la fecha de corte)</span>', fTxt('Estado situacional', st['Estado situacional'], '', dis('Estado situacional')), 'full');
     h += '</div>';
@@ -581,6 +610,7 @@ function vistaPuntoFocal() {
   }
   h += `<div class="toolbar"><input class="inp filtro busca-ancha" id="pf-busca" placeholder="🔍 Buscar por código interno, nombre, CUI o código IDEA" value="${esc(VISTA.busca)}">
     <select class="inp filtro" id="pf-estado"><option value="">Estado: todos</option>${['Pendiente', 'Borrador', 'Enviado', 'Devuelto', 'Validado'].map(e => `<option ${VISTA.filtroEstado === e ? 'selected' : ''}>${e}</option>`).join('')}</select>
+    ${selAlerta('pf-alerta')}
     <span class="sp"></span>
     <button class="btn" onclick="descargarMatriz()" ${S.corte ? '' : 'disabled'}>⬇ Descargar matriz</button>
     <button class="btn" onclick="cargarMatriz()" ${S.corte ? '' : 'disabled'}>⬆ Cargar matriz</button>
@@ -590,19 +620,20 @@ function vistaPuntoFocal() {
   $('#app').innerHTML = h;
   $('#pf-busca').oninput = e => { VISTA.busca = e.target.value; pfTabla(); };
   $('#pf-estado').onchange = e => { VISTA.filtroEstado = e.target.value; pfTabla(); };
+  $('#pf-alerta').onchange = e => { VISTA.alerta = e.target.value; pfTabla(); };
   pfTabla();
   if (VISTA.sel) pfAbrir(VISTA.sel); else $('#pf-panel').innerHTML = '<div class="panel"><div class="vacio">Elige una intervención de la lista para registrar su estado situacional.</div></div>';
 }
 function pfTabla() {
   const q = clave(VISTA.busca);
-  const filas = S.universo.filter(enModulo).filter(r => (!q || clave(r['Nombre de la intervención'] + ' ' + r['COD INTERNO'] + ' ' + r['Código']).includes(q)) && (!VISTA.filtroEstado || estadoDe(r['COD INTERNO']) === VISTA.filtroEstado));
+  const filas = S.universo.filter(enModulo).filter(r => (!q || clave(r['Nombre de la intervención'] + ' ' + r['COD INTERNO'] + ' ' + r['Código']).includes(q)) && (!VISTA.filtroEstado || estadoDe(r['COD INTERNO']) === VISTA.filtroEstado) && pasaAlerta(r['COD INTERNO']));
   const altas = (S.solicitudes || []).filter(s => s['Tipo'] === 'Alta' && s['Estado'] === 'Pendiente');
   const bajas = new Set((S.solicitudes || []).filter(s => s['Tipo'] === 'Baja' && s['Estado'] === 'Pendiente').map(s => s['COD INTERNO']));
   let h = filas.map(r => {
     const cod = r['COD INTERNO']; const rep = S.rep[cod] || S.ult[cod] || {}; const e = estadoDe(cod);
     return `<tr class="click e-${e} ${VISTA.sel === cod ? 'sel' : ''}" onclick="pfAbrir('${esc(cod)}')" style="${e === 'Devuelto' ? 'background:#FFF8F6' : ''}"><td>${esc(cod)}</td>
       <td>${esc(r['Nombre de la intervención'])}<div class="meta">${esc(textoCodigo(r))} · ${esc(r['Área de influencia'])}</div></td>
-      <td>${esc(rep['Fase'] || '')}</td><td><div class="trunc">${S.rep[cod] ? esc(rep['Estado situacional']) : '<span class="muted">(sin registrar en este corte)</span>'}</div>${e === 'Devuelto' ? '<div class="warn" style="font-size:11.5px">OMEI: ' + esc(S.rep[cod]['Observación']) + '</div>' : ''}</td>
+      <td>${esc(rep['Fase'] || '')}${S.rep[cod] && rep['Nivel de alerta'] ? '<div style="margin-top:3px">' + chipAlerta(rep['Nivel de alerta']) + '</div>' : ''}</td><td><div class="trunc">${S.rep[cod] ? esc(rep['Estado situacional']) : '<span class="muted">(sin registrar en este corte)</span>'}</div>${e === 'Devuelto' ? '<div class="warn" style="font-size:11.5px">OMEI: ' + esc(S.rep[cod]['Observación']) + '</div>' : ''}</td>
       <td>${chip(e)}${bajas.has(cod) ? '<div style="margin-top:3px">' + chip('Rechazada', 'Baja solicitada') + '</div>' : ''}</td></tr>`;
   }).join('');
   h += altas.map(s => { const d = JSON.parse(s['Datos'] || '{}').identidad || {}; return `<tr><td>${chip('Nueva')}</td><td>${esc(d['Nombre de la intervención'])}<div class="meta">sin COD INTERNO · lo asigna OMEI al validar</div></td><td>${esc((JSON.parse(s['Datos'] || '{}').reporte || {})['Fase'] || '')}</td><td class="muted">Alta enviada el ${esc(s['Fecha de solicitud'])}</td><td>${chip('Enviado')}</td></tr>`; }).join('');
@@ -662,6 +693,7 @@ function pfAbrir(cod) {
         st['Fase'] && fases.includes(st['Fase']) ? '<span class="ok">✓ La fase corresponde a la modalidad</span>' : (st['Fase'] ? '<span class="err">La fase no corresponde a la modalidad</span>' : ''));
       h += campo('Financiamiento del año *', fSeg('Financiamiento (SI/NO)', FINANCIAMIENTO, st['Financiamiento (SI/NO)'], !editable));
       h += '<div></div>';
+      h += campo('Nivel de alerta *', fAlerta(st['Nivel de alerta'], !editable), 'full');
     }
     h += campo('Estado situacional * <span class="muted">(últimas actividades al ' + esc(S.corte ? S.corte['Corte'] : '') + ')</span>', fTxt('Estado situacional', st['Estado situacional'], '', !editable), 'full') + '</div>';
     return h;
@@ -887,7 +919,7 @@ function formBaja(cod) {
 }
 
 // Matriz Excel del punto focal (descarga y carga masiva con vista previa)
-const COLS_MATRIZ = ['COD INTERNO', 'Nombre de la intervención', 'Tipo de Código', 'Código', 'Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Estado situacional'];
+const COLS_MATRIZ = ['COD INTERNO', 'Nombre de la intervención', 'Tipo de Código', 'Código', 'Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Nivel de alerta', 'Estado situacional'];
 function requiereXLSX() { if (!window.XLSX) { toast('No se pudo cargar la librería de Excel. Revisa la conexión a internet y recarga la página.', true); return false; } return true; }
 // Libro Excel con listas desplegables (ExcelJS, se carga solo al descargar)
 async function cargarExcelJS() {
@@ -919,14 +951,15 @@ async function descargarMatriz() {
   const filas = porReportar.map(r => {
     const cod = r['COD INTERNO']; const b = S.rep[cod] || S.ult[cod] || {};
     const n = v => { const x = num(v); return isNaN(x) ? null : x; };
-    return [cod, r['Nombre de la intervención'], r['Tipo de Código'], r['Código'], n(b['Monto reportado S/']), n(b['Beneficiarios']), b['Modalidad de ejecución'] || '', b['Fase'] || '', b['Financiamiento (SI/NO)'] || '', b['Estado situacional'] || ''];
+    return [cod, r['Nombre de la intervención'], r['Tipo de Código'], r['Código'], n(b['Monto reportado S/']), n(b['Beneficiarios']), b['Modalidad de ejecución'] || '', b['Fase'] || '', b['Financiamiento (SI/NO)'] || '', S.rep[cod] ? (b['Nivel de alerta'] || '') : ((S.ult[cod] || {})['Nivel de alerta'] || ''), b['Estado situacional'] || ''];
   });
   const wb = new ExcelJS.Workbook();
   hojaInstrucciones(wb, ['Matriz de reporte · ' + S.usuario.unidad + ' · corte al ' + S.corte['Corte'],
     'Completa una fila por intervención. No cambies el COD INTERNO, el nombre ni el orden de las columnas.',
     'Las columnas verdes (COD INTERNO, nombre, Tipo de Código y Código) son informativas: no se cargan.',
     'Para cambiar el código, el crédito suplementario u otro dato de identificación, usa «Solicitar corrección» en el Hub (lo aprueba OMEI).',
-    'Modalidad de ejecución, Fase y Financiamiento se eligen de la lista desplegable de cada celda.',
+    'Modalidad de ejecución, Fase, Financiamiento y Nivel de alerta se eligen de la lista desplegable de cada celda.',
+    'Nivel de alerta (obligatorio): elige el que mejor describe la situación actual; las definiciones están en la hoja «Niveles de alerta».',
     'La lista de Fase muestra solo las fases de la modalidad elegida en la columna G: elige primero la modalidad.',
     'Solo aparecen las intervenciones por reportar (pendientes, borradores o devueltas). Lo ya enviado no se puede modificar mientras esté en validación.',
     'Con CUI, el monto es informativo (se usa el costo del MEF). Sin CUI, el monto es el oficial: si falta, se avisa pero no impide el envío.',
@@ -934,7 +967,7 @@ async function descargarMatriz() {
     'Estado situacional: mínimo 15 caracteres, con las últimas actividades a la fecha de corte.',
     'Guarda el archivo y súbelo en el Hub con «Cargar matriz»: verás una vista previa antes de guardar o enviar.']);
   const ws = wb.addWorksheet('Matriz', { views: [{ state: 'frozen', ySplit: 1, xSplit: 2 }] });
-  ws.columns = COLS_MATRIZ.map((h, i) => ({ header: h, width: [14, 50, 13, 22, 17, 14, 32, 36, 15, 80][i] }));
+  ws.columns = COLS_MATRIZ.map((h, i) => ({ header: h, width: [14, 50, 13, 22, 17, 14, 32, 36, 15, 26, 80][i] }));
   filas.forEach(f => ws.addRow(f));
   encabezado(ws, j => j <= 4 ? '1D7A55' : '0055A5');
   // Listas para los desplegables: modalidades y, en una columna por modalidad, sus fases
@@ -951,11 +984,19 @@ async function descargarMatriz() {
     ws.getCell('G' + r).dataValidation = lista('Modalidades', 'Elige una modalidad de la lista');
     ws.getCell('H' + r).dataValidation = lista(`INDIRECT("F_"&MATCH($G${r},Modalidades,0))`, 'Elige una fase de la modalidad de la columna G (elige primero la modalidad)');
     ws.getCell('I' + r).dataValidation = lista('"SI,NO,NO REQUIERE"', 'Elige SI, NO o NO REQUIERE');
-    ws.getCell('J' + r).alignment = { wrapText: true, vertical: 'top' };
+    ws.getCell('J' + r).dataValidation = lista('NivelesAlerta', 'Elige un nivel de alerta de la lista (definiciones en la hoja «Niveles de alerta»)');
+    ws.getCell('K' + r).alignment = { wrapText: true, vertical: 'top' };
     ['E', 'F'].forEach(c => { ws.getCell(c + r).numFmt = '#,##0'; });
     ['A', 'B', 'C', 'D'].forEach(c => { ws.getCell(c + r).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F8F5' } }; });
   }
-  ws.autoFilter = { from: 'A1', to: 'J1' };
+  ws.autoFilter = { from: 'A1', to: 'K1' };
+  // Colores por nivel (como en la matriz de la OMEI) y hoja con las definiciones
+  if (filas.length) ws.addConditionalFormatting({ ref: `J2:J${filas.length + 1}`, rules: NIVELES_ALERTA.map((n, i) => ({ type: 'expression', priority: i + 1, formulae: [`$J2="${n.v}"`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FF' + n.c } } } })) });
+  const NA = wb.addWorksheet('Niveles de alerta');
+  NA.columns = [{ header: 'Nivel de alerta', width: 28 }, { header: 'Cuándo se usa', width: 110 }];
+  NIVELES_ALERTA.forEach(n => { const row = NA.addRow([n.v, n.def]); row.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + n.c } }; row.getCell(2).alignment = { wrapText: true, vertical: 'top' }; });
+  encabezado(NA, () => '0055A5');
+  wb.definedNames.add(`'Niveles de alerta'!$A$2:$A$${NIVELES_ALERTA.length + 1}`, 'NivelesAlerta');
   wb.views = [{ activeTab: 1 }];
   await bajarLibro(wb, 'Matriz_' + S.usuario.unidad + '_corte_' + S.corte['Corte'].replace(/\//g, '-') + '.xlsx');
 }
@@ -977,6 +1018,7 @@ function cargarMatriz() {
       const reemplaza = est === 'Borrador' || est === 'Devuelto';
       const campos = {}; CAMPOS_REP.forEach(k => { campos[k] = String(x[k] ?? '').trim(); });
       campos['Financiamiento (SI/NO)'] = clave(campos['Financiamiento (SI/NO)']);
+      campos['Nivel de alerta'] = (nivelAlerta(campos['Nivel de alerta']) || {}).v || campos['Nivel de alerta'];
       // El código no se carga desde la matriz: si cambió, se avisa que debe pedirse con «Solicitar corrección»
       const tc = String(x['Tipo de Código'] || '').trim(); const cd = partir(x['Código']).join(', ');
       if ((tc && tc !== r['Tipo de Código']) || cd !== partir(r['Código']).join(', ')) avisos.push(cod + ': el cambio de código no se carga; pídelo con «Solicitar corrección»');
@@ -1077,20 +1119,21 @@ function vistaRevision() {
   if (VISTA.unidad) {
     const filas = S.universo.filter(r => enModulo(r) && r['Unidad reportante'] === VISTA.unidad);
     const fe = VISTA.filtroEstado || 'Enviado';
-    const vis = filas.filter(r => fe === 'Todos' || estadoDe(r['COD INTERNO']) === fe || (fe === 'Sin registrar' && ['Pendiente', 'Borrador'].includes(estadoDe(r['COD INTERNO']))));
+    const vis = filas.filter(r => (fe === 'Todos' || estadoDe(r['COD INTERNO']) === fe || (fe === 'Sin registrar' && ['Pendiente', 'Borrador'].includes(estadoDe(r['COD INTERNO'])))) && pasaAlerta(r['COD INTERNO']));
     h += `<h2>${esc(VISTA.unidad)}</h2><div class="toolbar"><select class="inp filtro" id="rv-f">${[...((S.niveles || []).length > 1 ? ['Enviado', 'En validación'] : ['Enviado']), 'Devuelto', 'Validado', 'Sin registrar', 'Todos'].map(e => `<option ${fe === e ? 'selected' : ''} value="${e}">${e === 'Enviado' ? 'Por revisar (enviadas)' : e}</option>`).join('')}</select><span class="sp"></span>
-      <button class="btn g" id="rv-lote" ${fe === 'Enviado' ? '' : 'disabled'}>Validar seleccionadas sin cambios (<span id="rv-n">${VISTA.marcados.size}</span>)</button></div>
+      ${selAlerta('rv-alerta')}<button class="btn g" id="rv-lote" ${fe === 'Enviado' ? '' : 'disabled'}>Validar seleccionadas sin cambios (<span id="rv-n">${VISTA.marcados.size}</span>)</button></div>
       <div class="dos"><div class="tbl"><table><thead><tr><th>${fe === 'Enviado' ? '<input type="checkbox" class="chk" id="rv-todos">' : ''}</th><th>COD INTERNO</th><th>Intervención</th><th>Fase</th><th>Cambios</th><th>Estado</th></tr></thead><tbody>` +
       (vis.map(r => {
         const cod = r['COD INTERNO']; const rep = S.rep[cod]; const e = estadoDe(cod); const ult = S.ult[cod] || {};
         const cambios = rep ? CAMPOS_REP.filter(k => String(rep[k] || '') !== String(ult[k] || '')).length + (rep['Cambios de identificación'] ? 1 : 0) : 0;
         return `<tr class="click e-${e} ${VISTA.sel === cod ? 'sel' : ''}" data-cod="${esc(cod)}"><td>${e === 'Enviado' ? `<input type="checkbox" class="chk" data-m="${esc(cod)}" ${VISTA.marcados.has(cod) ? 'checked' : ''}>` : ''}</td><td>${esc(cod)}</td><td>${esc(r['Nombre de la intervención'])}<div class="meta">${esc(textoCodigo(r))}</div></td>
-          <td>${esc(rep ? rep['Fase'] : '')}</td><td>${rep ? (cambios ? '<span class="warn">' + cambios + ' campo' + (cambios > 1 ? 's' : '') + '</span>' : '<span class="muted">sin cambios</span>') + (rep['Cambios de identificación'] ? ' <span class="chip c-Devuelto">código</span>' : '') : ''}</td><td>${chip(e)}${nivelDe(cod) ? ' <span class="meta">' + esc(nivelDe(cod)) + '</span>' : ''}${rep && rep['Sin validador'] === 'SI' ? ' <span class="err" title="Nadie puede validar este nivel">sin validador</span>' : ''}</td></tr>`;
+          <td>${esc(rep ? rep['Fase'] : '')}${rep && rep['Nivel de alerta'] ? '<div style="margin-top:3px">' + chipAlerta(rep['Nivel de alerta']) + '</div>' : ''}</td><td>${rep ? (cambios ? '<span class="warn">' + cambios + ' campo' + (cambios > 1 ? 's' : '') + '</span>' : '<span class="muted">sin cambios</span>') + (rep['Cambios de identificación'] ? ' <span class="chip c-Devuelto">código</span>' : '') : ''}</td><td>${chip(e)}${nivelDe(cod) ? ' <span class="meta">' + esc(nivelDe(cod)) + '</span>' : ''}${rep && rep['Sin validador'] === 'SI' ? ' <span class="err" title="Nadie puede validar este nivel">sin validador</span>' : ''}</td></tr>`;
       }).join('') || '<tr><td colspan="6" class="vacio">Nada en este estado</td></tr>') + '</tbody></table></div><div id="rv-panel"><div class="panel"><div class="vacio">Elige una intervención para revisarla.</div></div></div></div>';
   }
   v.innerHTML = h;
   if (!VISTA.unidad) return;
   $('#rv-f').onchange = e => { VISTA.filtroEstado = e.target.value; VISTA.marcados = new Set(); vistaRevision(); };
+  $('#rv-alerta').onchange = e => { VISTA.alerta = e.target.value; VISTA.marcados = new Set(); vistaRevision(); };
   v.querySelectorAll('tr[data-cod]').forEach(tr => tr.onclick = e => { if (e.target.dataset.m) return; rvAbrir(tr.dataset.cod); });
   v.querySelectorAll('[data-m]').forEach(c => c.onchange = () => { c.checked ? VISTA.marcados.add(c.dataset.m) : VISTA.marcados.delete(c.dataset.m); $('#rv-n').textContent = VISTA.marcados.size; });
   const td = $('#rv-todos'); if (td) td.onchange = () => { v.querySelectorAll('[data-m]').forEach(c => { c.checked = td.checked; td.checked ? VISTA.marcados.add(c.dataset.m) : VISTA.marcados.delete(c.dataset.m); }); $('#rv-n').textContent = VISTA.marcados.size; };
@@ -1141,6 +1184,7 @@ function rvAbrir(cod) {
           h += campo('Fase', st['Modalidad de ejecución'] ? fSel('Fase', fases, st['Fase'], 'Elige la fase…') : '<select class="inp" disabled><option>🔒 Elige la modalidad</option></select>');
           h += campo('Financiamiento del año', fSeg('Financiamiento (SI/NO)', FINANCIAMIENTO, st['Financiamiento (SI/NO)']));
           h += '<div></div>';
+          h += campo('Nivel de alerta', fAlerta(st['Nivel de alerta']), 'full');
         }
         h += campo('Estado situacional', fTxt('Estado situacional', st['Estado situacional']), 'full');
         h += campo('Sustento de la corrección * <span class="muted">(p. ej. coordinado por teléfono con el punto focal)</span>', fInp('_sustento', st._sustento, 'Con quién y cómo se coordinó'), 'full') + '</div>';

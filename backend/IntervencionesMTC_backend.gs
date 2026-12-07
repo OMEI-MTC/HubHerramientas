@@ -54,7 +54,8 @@ var COLS_REPORTE = ['ID reporte', 'Corte', 'COD INTERNO', 'ID solicitud', 'Unida
   'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Estado situacional',
   'Cambios de identificación', 'Motivo de los cambios', 'Estado', 'Observación', 'Registrado por',
   'Fecha de registro', 'Revisado por', 'Fecha de revisión', 'Correcciones OMEI', 'Sustento OMEI',
-  'Nivel pendiente', 'Validaciones'];   // niveles de validación: salen de la matriz de Permisos
+  'Nivel pendiente', 'Validaciones',   // niveles de validación: salen de la matriz de Permisos
+  'Nivel de alerta'];   // al final: las pestañas existentes ganan la columna sin mover las demás
 
 var ENC = {};
 ENC[H.UNIVERSO] = ['COD INTERNO', 'Tipo', 'Vigente', 'Unidad reportante',   // Órgano y Grupo salen de la unidad (Cat_Unidades)
@@ -210,7 +211,10 @@ var CAMPOS_CORRECCION = CAMPOS_IDENTIDAD.filter(function (k) { return k !== 'Nom
 var FINANCIAMIENTO = ['SI', 'NO', 'NO REQUIERE'];   // financiamiento del año
 var ORGANOS_EJECUTORES = ['NACIONAL', 'REGIONAL', 'PROVINCIAL', 'DISTRITAL'];
 var CAMPOS_REPORTE = ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase',
-  'Financiamiento (SI/NO)', 'Estado situacional'];
+  'Financiamiento (SI/NO)', 'Estado situacional', 'Nivel de alerta'];
+// Nivel de alerta: reporte libre de la unidad (sin reglas de coherencia con fase ni financiamiento)
+var NIVELES_ALERTA = ['POR INICIAR', 'NORMAL', 'EN OBSERVACIÓN', 'EN ALERTA', 'CRÍTICO', 'CONCLUIDO / EN OPERACIÓN'];
+function nivelAlertaDe(v) { var c = clave(v); for (var i = 0; i < NIVELES_ALERTA.length; i++) if (clave(NIVELES_ALERTA[i]) === c) return NIVELES_ALERTA[i]; return ''; }
 var DEPARTAMENTOS = ['AMAZONAS', 'ÁNCASH', 'APURÍMAC', 'AREQUIPA', 'AYACUCHO', 'CAJAMARCA', 'CALLAO', 'CUSCO',
   'HUANCAVELICA', 'HUÁNUCO', 'ICA', 'JUNÍN', 'LA LIBERTAD', 'LAMBAYEQUE', 'LIMA', 'LORETO', 'MADRE DE DIOS',
   'MOQUEGUA', 'PASCO', 'PIURA', 'PUNO', 'SAN MARTÍN', 'TACNA', 'TUMBES', 'UCAYALI'];
@@ -423,6 +427,15 @@ function filasDe(v, nombre) {
 }
 // Escribe solo las filas indicadas (por su posición en lo leído) y agrega las nuevas al final.
 // Si la pestaña no tiene el formato esperado o son muchas filas, la reescribe completa.
+function completarEncabezado(nombre) {
+  var enc = ENC[nombre]; if (!enc) return;
+  var h = hoja(nombre, true); var n = h.getLastColumn();
+  var act = n ? h.getRange(1, 1, 1, n).getValues()[0].map(txt) : [];
+  while (act.length && !act[act.length - 1]) act.pop();
+  if (act.length >= enc.length) return;
+  if (act.join('|') !== enc.slice(0, act.length).join('|')) return;   // formato distinto: no se toca
+  h.getRange(1, act.length + 1, 1, enc.length - act.length).setValues([enc.slice(act.length)]);
+}
 function actualizarFilas(nombre, todas, indices) {
   antesDeEscribir();
   marca('actualizar filas · ' + nombre + ' · ' + indices.length);
@@ -458,6 +471,7 @@ function escribir(nombre, filas) {
 function agregar(nombre, filas) {
   if (!filas.length) return;
   antesDeEscribir();
+  completarEncabezado(nombre);
   olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
   if (h.getLastRow() === 0) h.getRange(1, 1, 1, enc.length).setValues([enc]);
@@ -597,6 +611,7 @@ function validarReporte(r, tipo, tipoCodigo, cat) {
   if (!fases) e.push('Modalidad de ejecución no válida');
   else if (!fases.some(function (f) { return f.fase === r['Fase']; })) e.push('La fase no corresponde a la modalidad ' + r['Modalidad de ejecución']);
   if (FINANCIAMIENTO.indexOf(clave(r['Financiamiento (SI/NO)'])) < 0) e.push('Financiamiento: SI, NO o NO REQUIERE');
+  if (!nivelAlertaDe(r['Nivel de alerta'])) e.push('Nivel de alerta: elige uno de la lista');
   // Monto y beneficiarios: pueden quedar vacíos (se avisa al registrar); solo se rechaza un valor inválido
   var b = num(r['Beneficiarios']); if (txt(r['Beneficiarios']) !== '' && (isNaN(b) || b < 0)) e.push('Beneficiarios: número no válido');
   var m = num(r['Monto reportado S/']); if (txt(r['Monto reportado S/']) !== '' && (isNaN(m) || m < 0)) e.push('Monto: número no válido');
@@ -605,7 +620,8 @@ function validarReporte(r, tipo, tipoCodigo, cat) {
 function normalizarReporte(r, tipo, cat) {
   var o = {}; CAMPOS_REPORTE.forEach(function (k) { o[k] = txt(r[k]); });
   var t = tipoDe(cat, tipo);
-  if (!t || !t.datos) { ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)'].forEach(function (k) { o[k] = ''; }); return o; }
+  if (!t || !t.datos) { ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Nivel de alerta'].forEach(function (k) { o[k] = ''; }); return o; }
+  o['Nivel de alerta'] = nivelAlertaDe(o['Nivel de alerta']);
   var m = num(o['Monto reportado S/']); o['Monto reportado S/'] = isNaN(m) ? '' : String(m);
   var b = num(o['Beneficiarios']); o['Beneficiarios'] = isNaN(b) ? '' : String(b);
   var fz = clave(o['Financiamiento (SI/NO)']); o['Financiamiento (SI/NO)'] = FINANCIAMIENTO.indexOf(fz) >= 0 ? fz : '';
@@ -1255,7 +1271,8 @@ function calcularActual(corte, alcance, enCorte, financiera, ultimos) {
       'Crédito suplementario': r['Crédito suplementario'], 'Monto del crédito S/': r['Monto del crédito S/'] === '' ? '' : num(r['Monto del crédito S/']),
       'Hoja de Ruta': r['Hoja de Ruta'], 'Cartera Priorizada': r['Cartera Priorizada'],
       'Estado Situacional': rep['Estado situacional'] || '',
-      'Grupo': (cat.unidades[r['Unidad reportante']] || {}).grupo || ''
+      'Grupo': (cat.unidades[r['Unidad reportante']] || {}).grupo || '',
+      'Nivel de alerta': rep['Nivel de alerta'] || ''
     };
     fila['Financiamiento ' + anio + ' (SI/NO)'] = rep['Financiamiento (SI/NO)'] || '';
     filas.push(fila);
@@ -1265,7 +1282,7 @@ function calcularActual(corte, alcance, enCorte, financiera, ultimos) {
     'Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Fuente del monto', 'CUI compartido',
     'Detalle del monto por CUI', 'Beneficiarios', 'Modalidad de ejecución', 'Fase (Depende de la Modalidad)',
     'Financiamiento ' + anio + ' (SI/NO)', 'Estado Situacional', 'Crédito suplementario', 'Monto del crédito S/',
-    'Hoja de Ruta', 'Cartera Priorizada', 'Grupo'];
+    'Hoja de Ruta', 'Cartera Priorizada', 'Grupo', 'Nivel de alerta'];
   var kpis = {
     intervenciones: filas.length,
     proyectos: filas.filter(function (f) { return f['Proyecto / Servicio'] === 'PROYECTO'; }).length,
@@ -1570,6 +1587,7 @@ function importarCargaInicial() {
         'Modalidad de ejecución': normModalidad(campo(a, ['Modalidad de ejecución']) || campo(r, ['Modalidad de ejecución'])),
         'Fase': campo(a, ['Fase (Depende de la Modalidad)', 'Fase']),
         'Financiamiento (SI/NO)': financiamientoDe(campo(a, ['Financiamiento 2026 (SI/NO)', 'Financiamiento 2025 (SI/NO)', 'Financiamiento (SI/NO)'])),
+        'Nivel de alerta': nivelAlertaDe(campo(a, ['Nivel de alerta'])),
         'Estado situacional': campo(a, ['Estado Situacional']), 'Estado': 'Validado',
         'Registrado por': 'Carga inicial', 'Fecha de registro': t
       });
