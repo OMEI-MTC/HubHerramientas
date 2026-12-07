@@ -29,7 +29,7 @@
  *     (p. ej. dos calzadas o una misma progresiva) y se cuentan por separado. Los valores no reconocidos
  *     se conservan y se avisan en Control.
  *
- * ESTADO SITUACIONAL (fase beta, registro abierto)
+ * ESTADO SITUACIONAL (fase beta, registro abierto) — solo para los puentes en condición Mala o Crítica
  *   La pestaña termina con Clave, Estado situacional, Fecha de actualización, Actualizado por y
  *   Estado situacional anterior. Se llenan desde el Hub (uno por uno o con la plantilla).
  *   Clave del puente = unidad reportante + departamento + nombre + longitud (con #2, #3 si se repite).
@@ -40,6 +40,14 @@
  *     · si coincide menos de la mitad de los puentes, la pestaña no se modifica.
  *   PRIMERA CARGA: si la pestaña "Inventario" no existe, se crea y todos los puentes empiezan sin estado
  *   situacional (no se recupera nada de versiones anteriores).
+ *
+ * INDICADORES DE LA PORTADA DEL HUB (automáticos)
+ *   Después de cada carga y de cada registro de estado situacional, el script escribe en la hoja
+ *   "Configuración Hub OMEI" › pestaña KPIS, sección "Puentes MTC": Puentes en operación, Malo o crítico,
+ *   En estudio o ejecución y Malo o crítico con estado situacional ("n de m"), y el corte (fecha del día).
+ *   Si la sección no existe, la agrega al final de la pestaña. Solo cambia las columnas Corte y Valor
+ *   de esas filas (Periodicidad, Unidad, Icono y Celda se pueden editar a mano).
+ *   La primera vez, Google pide autorizar el acceso a esa hoja.
  *
  * PUBLICACIÓN
  *   · El Hub lee las pestañas "Inventario" y "Control" publicadas en la web (CSV): Archivo →
@@ -60,6 +68,12 @@ var PESTANA_ELIMINADOS = 'Eliminados en la última carga';
 var UNIDADES = ['PVN', 'DGPPT', 'PVD'];
 var MIN_COINCIDENCIA = 0.5;   // protección: si coincide menos de la mitad, no se actualiza
 var TZ = 'America/Lima';
+var PRIORIDAD = ['Malo', 'Crítico'];   // condiciones con registro de estado situacional
+// Indicadores de la portada del Hub (hoja "Configuración Hub OMEI", pestaña KPIS)
+var CONFIG_HUB_ID = '1o9a-eKu8FqNb-OcsihkGDkBFQpnhXOgPXhpI61vadJA';
+var KPIS_PESTANA = 'KPIS';
+var KPIS_SECCION = 'Puentes MTC';
+var KPIS_PERIODICIDAD = 'Mensual';
 
 // Columnas de la pestaña Inventario (el Hub las lee por nombre)
 var CAB_INVENTARIO = ['N°', 'Unidad reportante', 'Responsable', 'Departamento', 'Nombre del puente',
@@ -105,6 +119,7 @@ function procesar_() {
     reg.porUnidad = mejor.r.porUnidad;
     reg.avisos = [res.resumen].concat(mejor.r.avisos).join(' · ');
     reg.resultado = 'Actualizado';
+    try { actualizarKpisHub_(ss); } catch (e) { reg.avisos += ' · Indicadores del Hub NO actualizados: ' + e.message; }
   } catch (e) {
     reg.resultado = 'NO actualizado: ' + e.message;
   }
@@ -247,7 +262,9 @@ function doPost(e) {
     var d = JSON.parse(e.postData.contents);
     var registros = d.accion === 'cargaMasiva' ? (d.registros || []) : (d.accion === 'guardarEstado' ? [{ clave: d.clave, estado: d.estado }] : null);
     if (!registros) return responder_({ ok: false, mensaje: 'Acción no reconocida: ' + d.accion });
-    return responder_(guardarEstados_(registros, d.autor));
+    var res = guardarEstados_(registros, d.autor);
+    if (res.ok && res.guardados) { try { actualizarKpisHub_(SpreadsheetApp.getActiveSpreadsheet()); } catch (x) { res.kpis = 'No se actualizaron los indicadores del Hub: ' + x.message; } }
+    return responder_(res);
   } catch (err) {
     return responder_({ ok: false, mensaje: 'Error: ' + err.message });
   } finally {
@@ -259,19 +276,20 @@ function guardarEstados_(registros, autor) {
   var h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PESTANA);
   if (!h) return { ok: false, mensaje: 'No existe la pestaña ' + PESTANA + '. Actualice primero el inventario desde Drive.' };
   var vals = h.getDataRange().getDisplayValues(), cab = vals[0];
-  var iC = cab.indexOf(COL_CLAVE), iE = cab.indexOf(COLS_ESTADO[0]), iA = cab.indexOf(COLS_ESTADO[3]);
+  var iC = cab.indexOf(COL_CLAVE), iE = cab.indexOf(COLS_ESTADO[0]), iA = cab.indexOf(COLS_ESTADO[3]), iK = cab.indexOf('Condición');
   if (iC < 0 || iE < 0) return { ok: false, mensaje: 'La pestaña ' + PESTANA + ' no tiene las columnas de estado situacional.' };
   var fila = {};
   for (var r = 1; r < vals.length; r++) fila[vals[r][iC]] = r + 1;
   var fecha = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
   var quien = String(autor || '').trim().slice(0, 80) || 'Sin indicar';
-  var guardados = 0, noEncontradas = [], repetidas = [];
+  var guardados = 0, noEncontradas = [], repetidas = [], noAplica = [];
   var veces = {};   // una clave repetida en el mismo envío no se guarda
   registros.forEach(function (x) { veces[x.clave] = (veces[x.clave] || 0) + 1; });
   registros.forEach(function (x) {
     if (veces[x.clave] > 1) { if (repetidas.indexOf(x.clave) < 0) repetidas.push(x.clave); return; }
     var n = fila[x.clave];
     if (!n) { noEncontradas.push(x.clave); return; }
+    if (iK >= 0 && PRIORIDAD.indexOf(vals[n - 1][iK]) < 0) { noAplica.push(x.clave); return; }   // solo malo o crítico
     var texto = String(x.estado == null ? '' : x.estado).trim().slice(0, 5000);
     // el estado que se reemplaza pasa a "Estado situacional anterior", con su fecha y autor
     var act = vals[n - 1], previo = String(act[iE] || '').trim();
@@ -282,7 +300,67 @@ function guardarEstados_(registros, autor) {
     vals[n - 1] = act.slice(0, iE).concat(valores).concat(act.slice(iE + valores.length));
     guardados++;
   });
-  return { ok: true, guardados: guardados, noEncontradas: noEncontradas, repetidas: repetidas, fecha: fecha, autor: quien };
+  return { ok: true, guardados: guardados, noEncontradas: noEncontradas, repetidas: repetidas, noAplica: noAplica, fecha: fecha, autor: quien };
+}
+
+// ── INDICADORES DE LA PORTADA DEL HUB ──────────────────────────────────────
+var MESES_ = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
+function corteHoy_() {
+  var d = new Date(), dia = Utilities.formatDate(d, TZ, 'dd'), mes = Number(Utilities.formatDate(d, TZ, 'M')) - 1;
+  return dia + '-' + MESES_[mes] + '-' + Utilities.formatDate(d, TZ, 'yy');
+}
+// Cuenta los indicadores en la pestaña Inventario
+function calcularKpis_(ss) {
+  var h = ss.getSheetByName(PESTANA);
+  if (!h || h.getLastRow() < 2) throw new Error('No hay inventario cargado');
+  var vals = h.getDataRange().getDisplayValues(), cab = vals[0];
+  var iK = cab.indexOf('Condición'), iS = cab.indexOf('Situación'), iE = cab.indexOf(COLS_ESTADO[0]);
+  var total = 0, prior = 0, interv = 0, conEstado = 0;
+  for (var r = 1; r < vals.length; r++) {
+    var f = vals[r];
+    if (!f.join('').trim()) continue;
+    total++;
+    if (PRIORIDAD.indexOf(f[iK]) >= 0) { prior++; if (String(f[iE] || '').trim()) conEstado++; }
+    if (f[iS] === 'En estudio' || f[iS] === 'En ejecución') interv++;
+  }
+  return [
+    { variable: 'Puentes en operación', valor: total, unidad: 'Número', icono: 'puente.png' },
+    { variable: 'Malo o crítico', valor: prior, unidad: 'Número', icono: 'ALERTA.png' },
+    { variable: 'En estudio o ejecución', valor: interv, unidad: 'Número', icono: 'proyectos1.png' },
+    { variable: 'Malo o crítico con estado situacional', valor: conEstado + ' de ' + prior, unidad: 'Texto', icono: 'estado-situacional.png' }
+  ];
+}
+// Escribe los indicadores en la sección "Puentes MTC" de la pestaña KPIS (Sección | Periodicidad | Corte | Variable | Valor | Unidad | Icono | Celda)
+function actualizarKpisHub_(ss) {
+  var kpis = calcularKpis_(ss), corte = corteHoy_();
+  var h = SpreadsheetApp.openById(CONFIG_HUB_ID).getSheetByName(KPIS_PESTANA);
+  if (!h) throw new Error('No existe la pestaña ' + KPIS_PESTANA + ' en la hoja de configuración del Hub');
+  var vals = h.getDataRange().getDisplayValues();
+  var ini = -1, fin = vals.length;   // filas (base 0) de la sección
+  for (var r = 0; r < vals.length; r++) {
+    var sec = String(vals[r][0] || '').trim();
+    if (ini < 0 && sec === KPIS_SECCION) { ini = r; continue; }
+    if (ini >= 0 && sec) { fin = r; break; }
+  }
+  if (ini < 0) {   // la sección no existe: se agrega al final
+    var filas = kpis.map(function (k, i) {
+      return [i === 0 ? KPIS_SECCION : '', i === 0 ? KPIS_PERIODICIDAD : '', i === 0 ? corte : '', k.variable, k.valor, k.unidad, k.icono, ''];
+    });
+    h.getRange(h.getLastRow() + 1, 1, filas.length, 8).setValues(filas);
+    return;
+  }
+  h.getRange(ini + 1, 3).setValue(corte);
+  var ultima = fin;   // fila (base 0) después de la última de la sección
+  for (var r2 = fin - 1; r2 > ini && !vals[r2].join('').trim(); r2--) ultima = r2;
+  kpis.forEach(function (k) {
+    var fila = -1;
+    for (var r3 = ini; r3 < ultima; r3++) if (String(vals[r3][3] || '').trim() === k.variable) { fila = r3; break; }
+    if (fila >= 0) { h.getRange(fila + 1, 5).setValue(k.valor); return; }
+    h.insertRowAfter(ultima);   // indicador nuevo dentro de la sección
+    h.getRange(ultima + 1, 1, 1, 8).setValues([['', '', '', k.variable, k.valor, k.unidad, k.icono, '']]);
+    vals.splice(ultima, 0, ['', '', '', k.variable, String(k.valor), k.unidad, k.icono, '']);
+    ultima++;
+  });
 }
 
 function responder_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

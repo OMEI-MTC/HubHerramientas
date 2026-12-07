@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Puentes del MTC · Hub de Herramientas OGAME</title>
+<title>Puentes MTC · Hub de Herramientas OGAME</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -98,6 +98,7 @@
   .es-txt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .es-meta { font-size:12px; color:var(--text-3); margin-top:3px; }
   .es-vacio { font-size:12px; color:var(--text-3); font-style:italic; }
+  .es-na { font-size:12px; color:var(--text-3); font-weight:700; }
   .btn-es { margin-top:6px; border:0; background:none; color:var(--blue); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; padding:2px 0; }
   .modal-fondo { position:fixed; inset:0; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
   .modal-caja { background:#fff; border-radius:14px; width:min(640px, 100%); max-height:90vh; overflow:auto; padding:24px; display:flex; flex-direction:column; gap:12px; box-shadow:0 20px 50px rgba(0,0,0,.25); }
@@ -156,7 +157,7 @@
   <div class="panel">
     <div class="head">
       <div>
-        <h1>Puentes del MTC</h1>
+        <h1>Puentes MTC</h1>
         <p class="sub">Inventario nacional unificado de puentes · PVN, DGPPT (concesiones) y PVD</p>
       </div>
       <button class="btn btn-excel" id="btn-excel" type="button">
@@ -219,6 +220,11 @@ const COLOR_COND = { 'Bueno':'#2E9E5B', 'Regular':'#E3B341', 'Malo':'#E07B39', '
 const CHIP = { 'Bueno':['#E6F4EC','#1B6B3A'], 'Regular':['#FBF3D9','#6B5300'], 'Malo':['#FDEEE2','#8A3D00'], 'Crítico':['#FDE8EA','#A50E26'], 'No corresponde':['#E9EEF6','#3D5A80'], 'Sin dato':['#EEF1F5','#374151'],
   'En estudio':['#F0EDF8','#4B3A8C'], 'En ejecución':['#E8F0FA','#0055A5'] };
 const EN_INTERVENCION = ['En estudio', 'En ejecución'];
+// El estado situacional solo se registra para los puentes en condición mala o crítica
+const PRIORIDAD = ['Malo', 'Crítico'];
+const esPrioridad = r => PRIORIDAD.includes(r[C.cond]);
+const MOTIVO_NA = { 'Bueno':'Puente en buen estado', 'Regular':'Puente en estado regular', 'No corresponde':'En estudio o ejecución', 'Sin dato':'Sin condición reportada' };
+const marcarRegistro = r => { r._reg = !esPrioridad(r) ? 'No aplica' : ((r[CAMPO_ESTADO] || '').trim() ? 'Con registro' : 'Sin registro'); };
 const chip = v => { const c = CHIP[v] || ['#EEF1F5','#374151']; return `<span class="chip" style="background:${c[0]};color:${c[1]}">${esc(v || '—')}</span>`; };
 const GRAVEDAD = { 'Crítico':0, 'Malo':1, 'Regular':2, 'No corresponde':3, 'Sin dato':3.5, 'Bueno':4 };
 const ordenTabla = (a, b) => (GRAVEDAD[a[C.cond]] ?? 2.5) - (GRAVEDAD[b[C.cond]] ?? 2.5) || (num(b[C.lon]) || 0) - (num(a[C.lon]) || 0);
@@ -231,7 +237,7 @@ const FILTROS = [
   { id:'c', lab:'Condición', campo:C.cond, conocidas:['Bueno','Regular','Malo o crítico','No corresponde','Sin dato'], grupos:{ 'Malo o crítico':['Malo','Crítico'] } },
   { id:'t', lab:'Tipo de puente', campo:C.tipo, conocidas:['Definitivo','Temporal','Modular','Obras de drenaje','Artesanal','Sin dato'] },
   { id:'s', lab:'Situación', campo:C.sit, conocidas:['En estudio','En ejecución','Sin dato'] },
-  { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro'] }
+  { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro','No aplica'] }
 ];
 // Listas desplegables con casillas
 const LISTAS = [ { id:'dep', lab:'Departamento', campo:C.dep, todos:'Todos los departamentos' }, { id:'resp', lab:'Responsable', campo:C.resp, todos:'Todos los responsables' } ];
@@ -266,14 +272,14 @@ function dibujar(){
   const c = k => contar(R, r => r[C.cond] === k), s = k => contar(R, r => r[C.sit] === k);
   const km = R.reduce((a, r) => a + (num(r[C.lon]) || 0), 0);
   const deps = new Set(R.map(r => r[C.dep]).filter(d => d && !sinZona(d))).size;
-  const conReg = contar(R, r => r._reg === 'Con registro');
+  const conReg = contar(R, r => r._reg === 'Con registro'), prior = contar(R, esPrioridad);
   const kpis = [
     { v:fmt(R.length), e:'Puentes', n:`En ${deps} ${deps === 1 ? 'departamento' : 'departamentos'} · ${(Math.round(km / 100) / 10).toLocaleString('es-PE')} km de longitud registrada` },
     { v:fmt(c('Bueno')), e:'Buen estado', n:pct(c('Bueno'), R.length) + (hayFiltros() ? ' de los filtrados' : ' del inventario') },
     { v:fmt(c('Regular')), e:'Estado regular', n:pct(c('Regular'), R.length) + (hayFiltros() ? ' de los filtrados' : ' del inventario'), k:'ambar' },
     { v:fmt(c('Malo') + c('Crítico')), e:'Malo o crítico', n:`${fmt(c('Malo'))} malo · ${fmt(c('Crítico'))} crítico`, k:'rojo' },
     { v:fmt(s('En estudio') + s('En ejecución')), e:'Con intervención en curso', n:`${fmt(s('En estudio'))} en estudio · ${fmt(s('En ejecución'))} en ejecución` },
-    { v:fmt(conReg), e:'Con estado situacional', n:`${pct(conReg, R.length)} · ${fmt(R.length - conReg)} sin registro` } ];
+    { v:`${fmt(conReg)} de ${fmt(prior)}`, e:'Malo o crítico con estado situacional', n:`${pct(conReg, prior)} · ${fmt(prior - conReg)} sin registro` } ];
   // filtros
   const botones = FILTROS.map(f => {
     const ops = opciones(f);
@@ -332,14 +338,14 @@ function dibujar(){
           <div class="barras-1">${barras || '<span class="nota">Sin puentes para los filtros elegidos.</span>'}</div>
           <span class="ayuda">Haz clic en un departamento para agregarlo o quitarlo del filtro.</span></div>
         <div class="caja"><h2>Resumen por unidad reportante <span>· con los filtros aplicados</span></h2>
-          <table class="mini"><thead><tr><th>Unidad</th><th>Puentes</th><th>Bueno</th><th>Regular</th><th>Malo / crítico</th><th>En intervención</th><th>Con estado sit.</th></tr></thead><tbody>${mini}</tbody></table>
+          <table class="mini"><thead><tr><th>Unidad</th><th>Puentes</th><th>Bueno</th><th>Regular</th><th>Malo / crítico</th><th>En intervención</th><th>Malo / crít. con estado sit.</th></tr></thead><tbody>${mini}</tbody></table>
           <p class="nota">PVN reporta Bueno, Regular o Malo; DGPPT agrega «Crítico». Los puentes en estudio o en ejecución (PVD) tienen condición «No corresponde»: se informan por su situación.</p>
           ${calidad.length ? `<div class="calidad"><b>Calidad de datos:</b> ${calidad.join(' · ')}.</div>` : ''}</div>
       </div>
       <div class="tabla-wrap">
-        <div class="tabla-head"><div><h2 style="font-size:16px">Puentes filtrados <span class="nota">· ${fmt(R.length)} puentes · ${fmt(conReg)} con estado situacional</span></h2><span class="nota">Primero los de condición crítica y mala, luego por longitud</span></div>
-          <div class="acciones-tabla"><button type="button" class="btn-sec" id="btn-plantilla">Descargar plantilla de estado situacional (${fmt(R.length)} puentes)</button><button type="button" class="btn-sec" id="btn-cargar">Cargar plantilla</button><input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden></div></div>
-        <div style="padding:0 20px 12px"><div class="beta"><b>Beta</b><span>El registro del estado situacional está abierto: cualquier persona con el enlace puede actualizarlo. Indica tu nombre u órgano al registrar.</span></div></div>
+        <div class="tabla-head"><div><h2 style="font-size:16px">Puentes filtrados <span class="nota">· ${fmt(R.length)} puentes · ${fmt(conReg)} de ${fmt(prior)} malos o críticos con estado situacional</span></h2><span class="nota">Primero los de condición crítica y mala, luego por longitud</span></div>
+          <div class="acciones-tabla"><button type="button" class="btn-sec" id="btn-plantilla" ${prior ? '' : 'disabled'}>Descargar plantilla de estado situacional (${fmt(prior)} malos o críticos)</button><button type="button" class="btn-sec" id="btn-cargar">Cargar plantilla</button><input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden></div></div>
+        <div style="padding:0 20px 12px"><div class="beta"><b>Beta</b><span>El estado situacional se registra solo para los puentes en condición mala o crítica. El registro está abierto: cualquier persona con el enlace puede actualizarlo; indica tu nombre u órgano al registrar.</span></div></div>
         <table><thead><tr><th>Puente</th><th>Departamento</th><th>Unidad · Responsable</th><th>Tipo</th><th>Long. (m)</th><th>Condición</th><th>Situación</th><th>Estado situacional</th></tr></thead><tbody>${filas || '<tr><td colspan="8" class="nota">Sin puentes para los filtros elegidos.</td></tr>'}</tbody></table>
         ${R.length > 10 ? `<div class="ver"><button type="button" class="link" id="ver-todo">${verTodo ? 'Mostrar solo los primeros 10' : 'Ver la lista completa (' + fmt(R.length) + ')'}</button></div>` : ''}
       </div>
@@ -376,7 +382,7 @@ document.getElementById('btn-excel').addEventListener('click', () => {
   if (!filas.length){ alert('No hay puentes para exportar con los filtros actuales.'); return; }
   const headers = COLS_EXCEL, nc = headers.length, ctrl = CONTROL || {};
   const rows = [
-    ['Puentes del MTC · Inventario nacional' + (ctrl.Cargado ? ' · información cargada el ' + ctrl.Cargado : '')].concat(Array(nc - 1).fill('')),
+    ['Puentes MTC · Inventario nacional' + (ctrl.Cargado ? ' · información cargada el ' + ctrl.Cargado : '')].concat(Array(nc - 1).fill('')),
     [resumenFiltros()].concat(Array(nc - 1).fill('')),
     headers
   ];
@@ -406,6 +412,7 @@ const recordarAutor = v => { try { localStorage.setItem('puentes_autor', v); } c
 const autorGuardado = () => { try { return localStorage.getItem('puentes_autor') || ''; } catch (e) { return ''; } };
 
 function celdaEstado(r){
+  if (!esPrioridad(r)) return `<td class="es"><span class="es-na">No aplica</span><div class="es-meta">${esc(MOTIVO_NA[r[C.cond]] || 'Condición: ' + (r[C.cond] || '—'))}</div></td>`;
   const txt = (r[CAMPO_ESTADO] || '').trim();
   const meta = [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ');
   const btn = r.Clave ? `<button type="button" class="btn-es" data-clave="${esc(r.Clave)}">${txt ? 'Actualizar' : 'Registrar'}</button>` : '';
@@ -444,12 +451,12 @@ function aplicarLocal(clave, estado, res){
   const previo = (r[CAMPO_ESTADO] || '').trim();
   if (previo && previo !== estado.trim()) r[CAMPO_ANTERIOR] = previo + ' [' + [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ') + ']';
   r[CAMPO_ESTADO] = estado; r[CAMPO_FECHA] = res.fecha; r[CAMPO_AUTOR] = res.autor;
-  r._reg = estado.trim() ? 'Con registro' : 'Sin registro';
+  marcarRegistro(r);
 }
 
 // ── Registro individual ─────────────────────────────────────────────────────
 function abrirRegistro(clave){
-  const r = buscarFila(clave); if (!r) return;
+  const r = buscarFila(clave); if (!r || !esPrioridad(r)) return;
   const datos = [r[C.dep], r[C.unidad] + (r[C.resp] && r[C.resp] !== r[C.unidad] ? ' · ' + r[C.resp] : ''), r[C.tipo], num(r[C.lon]) != null ? r[C.lon] + ' m' : '',
     'Condición: ' + r[C.cond], EN_INTERVENCION.includes(r[C.sit]) ? r[C.sit] : ''].filter(Boolean).join(' · ');
   abrirModal(`
@@ -488,7 +495,7 @@ const comparable = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 function clasificarCarga(cab, filasArchivo){
   const iE = CAB_PLANTILLA.indexOf(COL_EDITABLE), iU = CAB_PLANTILLA.indexOf(COL_ULTIMO);
   const pos = CAB_PLANTILLA.map(h => cab.indexOf(h));
-  const res = { cambios:[], sinCambio:0, vacias:0, noEnc:[], repetidas:[], modificadas:[], desactualizadas:[] };
+  const res = { cambios:[], sinCambio:0, vacias:0, noEnc:[], repetidas:[], modificadas:[], desactualizadas:[], noAplica:[] };
   const veces = {};
   filasArchivo.forEach(f => { const c = comparable(f[pos[0]]); if (c) veces[c] = (veces[c] || 0) + 1; });
   const reportada = {};
@@ -497,6 +504,7 @@ function clasificarCarga(cab, filasArchivo){
     const clave = comparable(valores[0]); if (!clave) return;
     const r = buscarFila(clave);
     if (!r){ res.noEnc.push(clave); return; }
+    if (!esPrioridad(r)){ if (comparable(valores[CAB_PLANTILLA.indexOf(COL_EDITABLE)])) res.noAplica.push(r[C.nombre]); return; }
     if (veces[clave] > 1){ if (!reportada[clave]){ reportada[clave] = true; res.repetidas.push(r[C.nombre]); } return; }
     const actual = filaPlantilla(r);
     const distinta = CAB_PLANTILLA.findIndex((h, j) => j !== iE && j !== iU && comparable(valores[j]) !== comparable(actual[j]));
@@ -512,11 +520,11 @@ function clasificarCarga(cab, filasArchivo){
 
 function descargarPlantilla(){
   if (typeof XLSX === 'undefined'){ aviso('No se pudo cargar el componente de Excel.'); return; }
-  const filas = filtrados().slice().sort(ordenTabla);
-  if (!filas.length){ aviso('No hay puentes con los filtros actuales.'); return; }
+  const filas = filtrados().filter(esPrioridad).sort(ordenTabla);
+  if (!filas.length){ aviso('No hay puentes en condición mala o crítica con los filtros actuales.'); return; }
   const cab = CAB_PLANTILLA, nc = cab.length, iE = cab.indexOf(COL_EDITABLE);
   const rows = [
-    ['Plantilla de estado situacional · Puentes del MTC · ' + fmt(filas.length) + ' puentes · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
+    ['Plantilla de estado situacional · Puentes MTC · ' + fmt(filas.length) + ' puentes en condición mala o crítica · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
     ['Escribe o actualiza solo la columna "Estado situacional" (en amarillo). No modifiques las demás columnas ni agregues o copies filas: las filas con otros cambios no se cargarán. Las celdas vacías no borran el estado actual.'].concat(Array(nc - 1).fill('')),
     cab
   ];
@@ -554,7 +562,8 @@ async function cargarPlantilla(archivo){
   if (faltan.length){ aviso('La plantilla no tiene las columnas: ' + faltan.join(', ') + '. Descarga una plantilla nueva desde el Hub.'); return; }
   const c = clasificarCarga(hoja.cab, hoja.filas), cambios = c.cambios;
   const lista = (t, xs) => xs.length ? `<p class="nota" style="color:#8A3D00"><b>${t} (${fmt(xs.length)}):</b> ${esc(xs.slice(0, 8).join('; '))}${xs.length > 8 ? '…' : ''}</p>` : '';
-  const excl = lista('No se guardan porque se modificaron otras columnas además del estado situacional', c.modificadas)
+  const excl = lista('No se guardan porque el puente no está en condición mala o crítica', c.noAplica)
+    + lista('No se guardan porque se modificaron otras columnas además del estado situacional', c.modificadas)
     + lista('No se guardan porque la fila está repetida en la plantilla', c.repetidas)
     + lista('No se guardan porque otra persona registró un estado después de que descargaste la plantilla; descarga una nueva', c.desactualizadas);
   const notas = [ c.sinCambio && `${fmt(c.sinCambio)} sin cambios`, c.vacias && `${fmt(c.vacias)} celdas vacías, que no borran el estado actual`,
@@ -578,7 +587,7 @@ async function cargarPlantilla(archivo){
       const res = await enviar({ accion:'cargaMasiva', autor, registros:cambios.map(c => ({ clave:c.clave, estado:c.estado })) });
       recordarAutor(autor); cambios.forEach(c => { if (!res.noEncontradas.includes(c.clave) && !(res.repetidas || []).includes(c.clave)) aplicarLocal(c.clave, c.estado, res); });
       cerrarModal(); dibujar();
-      aviso(`${fmt(res.guardados)} ${res.guardados === 1 ? 'estado guardado' : 'estados guardados'}` + (res.noEncontradas.length ? ` · ${res.noEncontradas.length} no encontrados` : '') + '.');
+      aviso(`${fmt(res.guardados)} ${res.guardados === 1 ? 'estado guardado' : 'estados guardados'}` + (res.noEncontradas.length ? ` · ${res.noEncontradas.length} no encontrados` : '') + ((res.noAplica || []).length ? ` · ${res.noAplica.length} sin condición mala o crítica` : '') + '.');
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar cambios'; aviso(err.message); }
   });
 }
@@ -600,7 +609,7 @@ document.addEventListener('change', e => {
     if (!GID.Inventario) throw new Error('Falta configurar el gid de la pestaña "Inventario" en GID.Inventario.');
     const rows = leerCSV(await traer(url(GID.Inventario)));
     if (!rows.length || !(C.nombre in rows[0])) throw new Error('La pestaña "Inventario" no tiene el formato esperado.');
-    rows.forEach(r => r._reg = (r[CAMPO_ESTADO] || '').trim() ? 'Con registro' : 'Sin registro');
+    rows.forEach(marcarRegistro);
     DATOS = rows;
   } catch(e) { ERROR = e.message; }
   dibujar();

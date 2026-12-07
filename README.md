@@ -15,7 +15,7 @@ Las páginas son archivos HTML que no guardan datos: los leen de hojas de cálcu
 ├── hoja-de-ruta.html          Panel de seguimiento de hitos de la Hoja de Ruta
 ├── intervenciones-mtc.html    Panel integral de intervenciones del MTC
 ├── departamentales.html       Carpetas departamentales (Ayuda Memoria y listados)
-├── puentes.html               Puentes del MTC (en prueba, aún no figura en el menú)
+├── puentes.html               Puentes MTC (inventario nacional y estado situacional de los puentes malos o críticos)
 ├── assets/
 │   ├── img/                   Logo y foto de portada
 │   └── iconos/                Íconos de los indicadores de la portada
