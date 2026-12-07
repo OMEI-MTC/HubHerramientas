@@ -237,9 +237,17 @@ function responder(obj) {
 // Registro por etapas (se ve en Apps Script → Ejecuciones → clic en la fila): si una ejecución
 // se traba, la última etapa registrada indica dónde se quedó.
 var T0 = 0;
+// Si una operación no alcanzó a escribir en 30 s, se cancela sin grabar nada: el navegador deja de esperar
+// a los 40 s y avisa que no se registró. Así nunca se graba «tarde» algo que el usuario ya dio por fallido.
+var LIMITE_ESCRITURA = 30000;
+function antesDeEscribir() {
+  if (MEMO.escribiendo || !MEMO.limite) { MEMO.escribiendo = true; return; }
+  if (Date.now() > MEMO.limite) throw new Error('VENCIDO');
+  MEMO.escribiendo = true;   // una vez que empieza a escribir, la operación se completa entera
+}
 function marca(etapa) { if (!T0 || typeof window !== 'undefined') return; console.log('[' + (Date.now() - T0) + ' ms] ' + etapa); }
 function procesar(d) {
-  var t0 = Date.now(); T0 = t0; MEMO = { tiempos: {} };
+  var t0 = Date.now(); T0 = t0; MEMO = { tiempos: {}, limite: t0 + LIMITE_ESCRITURA };
   marca('inicio · ' + (d && d.accion) + (d && d.items ? ' · ' + d.items.length + ' ítems' : ''));
   if (d && ['datos', 'verComo'].indexOf(d.accion) >= 0 || (d && d.accion === 'login' && d.conDatos)) { precargar(); marca('lectura en lote'); }   // las que escriben leen dentro de su turno
   var r = procesarAccion(d);
@@ -289,11 +297,12 @@ function procesarAccion(d) {
     // vuelve a leer, para no trabajar sobre datos que otro usuario acaba de cambiar.
     var lock = LockService.getScriptLock();
     marca('esperando turno');
-    if (!lock.tryLock(30000)) return { ok: false, mensaje: 'El sistema está ocupado con otra operación. Intenta de nuevo en unos segundos.' };
+    if (!lock.tryLock(20000)) return { ok: false, mensaje: 'El sistema está ocupado con otra operación. Intenta de nuevo en unos segundos.' };
     marca('turno obtenido');
     try { MEMO.hojas = {}; MEMO.posiciones = {}; precargar(); marca('lectura en lote'); var res = fn(u, d); marca('acción ejecutada'); return res; }
     finally { try { SpreadsheetApp.flush(); marca('escritura confirmada'); } catch (e) { marca('flush falló: ' + e); } lock.releaseLock(); }
   } catch (err) {
+    if (err && err.message === 'VENCIDO') { marca('cancelada por demora: no se grabó nada'); return { ok: false, vencido: true, mensaje: 'El servidor demoró más de lo normal y la operación se canceló sin registrar nada. Vuelve a intentarlo.' }; }
     console.error(err && err.stack || err);
     return { ok: false, mensaje: 'Error: ' + (err && err.message || err) };
   }
@@ -415,6 +424,7 @@ function filasDe(v, nombre) {
 // Escribe solo las filas indicadas (por su posición en lo leído) y agrega las nuevas al final.
 // Si la pestaña no tiene el formato esperado o son muchas filas, la reescribe completa.
 function actualizarFilas(nombre, todas, indices) {
+  antesDeEscribir();
   marca('actualizar filas · ' + nombre + ' · ' + indices.length);
   var p = (MEMO.posiciones || {})[nombre]; var enc = ENC[nombre];
   var encHoja = p ? p.enc.slice(0, enc.length).join('|') : '';
@@ -433,6 +443,7 @@ function aMatriz(nombre, filas) {
 }
 // Reescribe la tabla completa (solo pestañas chicas)
 function escribir(nombre, filas) {
+  antesDeEscribir();
   marca('reescribir pestaña · ' + nombre + ' · ' + filas.length + ' filas');
   olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
@@ -446,6 +457,7 @@ function escribir(nombre, filas) {
 }
 function agregar(nombre, filas) {
   if (!filas.length) return;
+  antesDeEscribir();
   olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
   if (h.getLastRow() === 0) h.getRange(1, 1, 1, enc.length).setValues([enc]);
@@ -646,12 +658,12 @@ function accVerComo(u, d) {
   var admin = u.verComoDe || u.usuario;
   var real = leerAccesos().filter(function (a) { return clave(a.usuario) === clave(admin); })[0];
   if (!real || real.funciones.indexOf('Administrar') < 0) return { ok: false, mensaje: 'Solo el administrador puede ver como otro usuario' };
-  if (d.volver) { var r0 = abrirSesion(sesionDe(real)); CacheService.getScriptCache().remove('tok_' + d.token); return r0; }
+  if (d.volver) return abrirSesion(sesionDe(real));
   var acc = leerAccesos().filter(function (a) { return clave(a.usuario) === clave(d.usuario); })[0];
   if (!acc) return { ok: false, mensaje: 'Usuario no encontrado' };
   if (!acc.funciones.length) return { ok: false, mensaje: 'Ese perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene funciones en ' + MODULO };
   var s2 = sesionDe(acc); s2.verComoDe = admin;
-  var r = abrirSesion(s2); CacheService.getScriptCache().remove('tok_' + d.token); return r;
+  return abrirSesion(s2);   // la sesión anterior no se cierra: puede tener confirmaciones pendientes y vence sola
 }
 function perfilesParaVerComo() {
   var rep = {}; leer(H.UNIVERSO).forEach(function (r) { rep[txt(r['Unidad reportante'])] = true; });
@@ -996,8 +1008,10 @@ function accRevisarReportes(u, d) {
     }
     marcar(ir); hechos++;
   });
-  if (hechos) actualizarFilas(H.REPORTES, reportes, cambiados);
+  // Orden pensado por si la ejecución se corta: primero el universo (repetirlo no hace daño), luego el
+  // reporte (lo que cambia el estado) y al final la bitácora
   if (univCambio) actualizarFilas(H.UNIVERSO, universo, univCambiados);
+  if (hechos) actualizarFilas(H.REPORTES, reportes, cambiados);
   if (hechos) anotar(u.usuario, 'Revisión', hechos + ' reportes del corte ' + corte['Corte']);
   // Filas resultantes, con la misma anotación que en «datos», para que la pantalla se actualice sin recargar todo
   var filas = cambiados.map(function (i) { var r = {}; for (var k in reportes[i]) r[k] = reportes[i][k]; return r; });

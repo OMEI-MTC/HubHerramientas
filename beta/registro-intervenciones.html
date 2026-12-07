@@ -180,15 +180,16 @@ async function api(accion, datos = {}) {
   if (MODO_DEMO) { await new Promise(x => setTimeout(x, 120)); r = window.DEMO.api(payload); }
   else {
     // Plazo máximo: si el servidor no responde, no se queda esperando para siempre
-    const ctl = new AbortController(); const reloj = setTimeout(() => ctl.abort(), 90000);
+    const ctl = new AbortController(); const reloj = setTimeout(() => ctl.abort(), 40000);
     try {
       const resp = await fetch(BACKEND_URL, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal });
       t = await resp.text();
-    } catch (e) { throw new Error(e.name === 'AbortError' ? 'el servidor no respondió en 90 segundos' : 'sin conexión con el servidor'); }
+    } catch (e) { throw new Error(e.name === 'AbortError' ? 'el servidor no respondió en 40 segundos' : 'sin conexión con el servidor'); }
     finally { clearTimeout(reloj); }
     try { r = JSON.parse(t); } catch (e) { throw new Error('El servidor no respondió en formato JSON. Revisa la URL del Apps Script.'); }
   }
   r = expandir(r);
+  if (r && r.sesion === false && datos.silencioso) throw new Error(r.mensaje);
   if (r && r.sesion === false) { sessionStorage.removeItem('intmtc_token'); toast(r.mensaje, true); verLogin(); throw new Error(r.mensaje); }
   if (r && r._ms) console.log('[servidor]', accion, r._ms.total + ' ms', '· lote ' + r._ms.lote + (r._ms.lote === 'no' ? '' : ' ms'), '· ' + r._ms.lecturas + ' lecturas sueltas (' + r._ms.msLecturas + ' ms)', '· ' + Math.round(t.length / 1024) + ' KB');
   DATOS_LISTOS = r && r.datos && r.datos.ok ? { d: r.datos, t: Date.now() } : null;
@@ -493,7 +494,8 @@ function verLogin() {
   $('#lg-b').onclick = ir; $('#lg-c').onkeydown = e => { if (e.key === 'Enter') ir(); };
   $('#lg-u').focus();
 }
-async function salir() { await conCarga(esperarGuardados); try { await api('salir'); } catch (e) {} sessionStorage.removeItem('intmtc_token'); $('#ver-como').style.display = 'none'; verLogin(); }
+async function salir() {
+  await conCarga(esperarGuardados); try { await api('salir'); } catch (e) {} sessionStorage.removeItem('intmtc_token'); $('#ver-como').style.display = 'none'; verLogin(); }
 
 // ── RENDER PRINCIPAL ─────────────────────────────────────────────────────────
 // «Ver como»: el administrador cambia de perspectiva sin contraseñas (el servidor lo permite solo al administrador)
@@ -679,17 +681,24 @@ function pfAbrir(cod) {
     const sig = enviar ? filas.slice(i + 1).concat(filas.slice(0, i)).find(x => !['Enviado', 'Validado'].includes(estadoDe(x['COD INTERNO'])) && x['COD INTERNO'] !== cod) : null;
     VISTA.sel = sig ? sig['COD INTERNO'] : cod;
     render();
-    enCola(cod, async tk => {
+    const campos = pick(st, CAMPOS_REP);
+    const deshacer = () => { if (previo) ponerReporte(previo); else { delete S.rep[cod]; S.reportes = S.reportes.filter(x => x['COD INTERNO'] !== cod); } };
+    const envio = async tk => {
       let res;
-      try { res = await api('guardarReportes', { ligero: true, token: tk, items: [{ cod, campos: pick(st, CAMPOS_REP), enviar }] }); }
-      catch (e) { return verificarEnServidor(tk, 'el guardado de ' + cod); }
+      try { res = await api('guardarReportes', { ligero: true, token: tk, items: [{ cod, campos, enviar }] }); }
+      catch (e) {
+        return recuperar(tk, 'el guardado de ' + cod,
+          d => { const x = (d.reportes || []).find(y => y['COD INTERNO'] === cod); return x && x['Estado'] === (enviar ? 'Enviado' : 'Borrador') && (x['Estado situacional'] || '') === (campos['Estado situacional'] || ''); },
+          deshacer);
+      }
       if (res.ok) { (res.filas || []).forEach(ponerReporte); return; }
       // No se pudo: se deshace en pantalla y se muestra el error en esa intervención
-      if (previo) ponerReporte(previo); else { delete S.rep[cod]; S.reportes = S.reportes.filter(x => x['COD INTERNO'] !== cod); }
+      deshacer();
       VISTA.sel = cod; render();
       toast('No se guardó ' + cod + ': ' + (res.errores && res.errores.length ? res.errores.join('; ') : res.mensaje), true);
       mostrarErrores('#pf-err', res.errores && res.errores.length ? res.errores : [res.mensaje]);
-    });
+    };
+    enCola(cod, envio);
   };
   $('#pf-borr').onclick = () => guardar(false); $('#pf-env').onclick = () => guardar(true);
 }
@@ -703,12 +712,12 @@ function ponerReporte(x) {
 function indicadorCola() {
   let el = $('#tb-cola');
   if (!el) { el = document.createElement('span'); el.id = 'tb-cola'; el.className = 'chip-user'; $('#tb-user').before(el); }
-  el.style.display = PENDIENTES ? '' : 'none';
-  el.textContent = '⟳ Guardando' + (PENDIENTES > 1 ? ' (' + PENDIENTES + ')' : '') + '…';
+  el.style.display = PENDIENTES || POR_CONFIRMAR ? '' : 'none';
+  el.textContent = PENDIENTES ? '⟳ Guardando' + (PENDIENTES > 1 ? ' (' + PENDIENTES + ')' : '') + '…' : '⟳ Verificando…';
 }
 // Cada guardado viaja con el usuario que lo hizo (se toma al encolar, no al enviar)
-function enCola(cod, fn) {
-  const tk = sessionStorage.getItem('intmtc_token') || '';
+function enCola(cod, fn, tkFijo) {
+  const tk = tkFijo || sessionStorage.getItem('intmtc_token') || '';
   PENDIENTES++; indicadorCola();
   COLA = COLA.then(() => fn(tk)).catch(e => { console.error(e); toast('No se pudo guardar ' + cod + ': ' + (e.message || e) + '. Revisa tu conexión y vuelve a intentarlo.', true); })
     .finally(() => { PENDIENTES--; indicadorCola(); });
@@ -734,12 +743,21 @@ function revisarEnSegundoPlano(items, mensaje, alFallar) {
   items.forEach(it => ponerReporte(revisionLocal(it.cod, it.accion, it.campos, it.observacion)));
   toast(mensaje); render();
   BUF_REV.push({ items, previos, alFallar });
-  enCola(items.map(i => i.cod).join(', '), async tk => {
-    const lote = BUF_REV.splice(0); if (!lote.length) return;   // ya viajó junto con un envío anterior
+  enCola(items.map(i => i.cod).join(', '), tk => enviarRevision(BUF_REV.splice(0), tk));
+}
+async function enviarRevision(lote, tk) {
+    if (!lote.length) return;   // ya viajó junto con un envío anterior
     const todos = lote.flatMap(x => x.items);
     let res;
     try { res = await api('revisarReportes', { ligero: true, token: tk, items: todos }); }
-    catch (e) { return verificarEnServidor(tk, 'la revisión de ' + todos.map(i => i.cod).join(', ')); }
+    catch (e) {
+      // Confirmado = el reporte ya no está como antes (cambió de estado o de nivel pendiente)
+      const antes = {}; lote.forEach(x => x.items.forEach((it, k) => { antes[it.cod] = x.previos[k]; }));
+      return recuperar(tk, 'la revisión de ' + todos.map(i => i.cod).join(', '),
+        d => todos.every(it => { const x = (d.reportes || []).find(y => y['COD INTERNO'] === it.cod) || {}; const a = antes[it.cod] || {};
+          return x['Estado'] !== a['Estado'] || (x['Nivel pendiente'] || '') !== (a['Nivel pendiente'] || ''); }),
+        () => lote.forEach(x => x.items.forEach((it, k) => ponerReporte(x.previos[k]))));
+    }
     (res.filas || []).forEach(ponerReporte);
     (res.universo || []).forEach(x => { S.porCod[x['COD INTERNO']] = x; const i = S.universo.findIndex(y => y['COD INTERNO'] === x['COD INTERNO']); if (i >= 0) S.universo[i] = x; });
     if (res.ok) { if ((res.filas || []).length) render(); return; }
@@ -750,7 +768,6 @@ function revisarEnSegundoPlano(items, mensaje, alFallar) {
     const errs = res.errores && res.errores.length ? res.errores : [res.mensaje];
     toast('No se guardó: ' + errs.slice(0, 3).join(' | '), true);
     const ult = lote[lote.length - 1]; if (ult.alFallar) ult.alFallar(errs);
-  });
 }
 // Acciones con efectos más amplios (solicitudes): se cierra al instante y, cuando el servidor
 // confirma, la pantalla toma los datos actualizados (si no estás escribiendo en un formulario)
@@ -787,9 +804,26 @@ function aplicarDatos(d, silencioso) {
 async function esperarGuardados() {
   while (PENDIENTES) { const c = COLA; await c.catch(() => {}); if (c === COLA) break; }
 }
+// Sin respuesta del servidor (40 s): el servidor cancela por su cuenta toda operación que no alcanzó a
+// escribir en 30 s, así que basta una verificación. Si quedó grabado se confirma; si no, se deshace en
+// pantalla y se avisa que no se registró (las demás validaciones siguen sin esperar).
+let POR_CONFIRMAR = 0;
+const PLAZOS = Object.assign({ verificar: 2000 }, window.PLAZOS_PRUEBA || {});
+function recuperar(tk, que, confirmado, revertir) {
+  POR_CONFIRMAR++; indicadorCola();
+  const actual = () => tk === sessionStorage.getItem('intmtc_token');
+  setTimeout(async () => {
+    let d = null;
+    try { d = await api('datos', { token: tk, silencioso: true }); } catch (e) {}
+    POR_CONFIRMAR--; indicadorCola();
+    if (d && d.ok && confirmado(d)) { if (actual()) aplicarDatos(d, true); return toast('Se confirmó ' + que + ' (el servidor tardó en responder).'); }
+    if (actual()) { revertir(); render(); }
+    toast('No se registró ' + que + ' por una falla del servidor. Vuelve a intentarlo.', true);
+  }, PLAZOS.verificar);
+}
 // Si no hubo respuesta, el resultado es incierto: se muestra lo que realmente quedó en el servidor
 async function verificarEnServidor(tk, que) {
-  try { const d = await api('datos', { token: tk }); if (d.ok) aplicarDatos(d, true); } catch (e) {}
+  try { const d = await api('datos', { token: tk, silencioso: true }); if (d.ok) aplicarDatos(d, true); } catch (e) {}
   toast('No se pudo confirmar ' + que + ' (el servidor no respondió). La pantalla muestra lo que quedó registrado; revisa y vuelve a intentarlo si hace falta.', true);
 }
 window.addEventListener('beforeunload', e => { if (PENDIENTES) { e.preventDefault(); e.returnValue = ''; } });
