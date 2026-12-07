@@ -18,12 +18,16 @@
  * NORMALIZACIÓN
  *   · Departamento: los 25 departamentos con su escritura oficial (PIURA, Piura → Piura).
  *     Vacío o "-" → "Sin departamento". Varios separados por coma → "Huancavelica / Ayacucho".
- *   · Condición: Bueno, Regular, Malo, Crítico; vacío o "-" → "Sin dato".
+ *   · Condición: Bueno, Regular, Malo, Crítico; vacío o "-" → "Sin dato", salvo los puentes En estudio o
+ *     En ejecución, que van como "No corresponde" (no se mezclan con los que no tienen dato).
  *   · Tipo: Definitivo, Temporal, Obras de drenaje, Artesanal, Modular; vacío o "-" → "Sin dato".
  *   · Situación: ESTUDIO → En estudio; EJECUCION → En ejecución; vacío o "-" → "Sin dato".
  *   · Longitud: número con punto decimal ("241,00" → "241"); "-" → vacío.
  *   · Observaciones de la carga (columna por puente): sin departamento, sin tipo, sin condición,
- *     sin longitud, posible duplicado. Los valores no reconocidos se conservan y se avisan en Control.
+ *     sin longitud. Los puentes con el mismo nombre (y longitud) en una misma unidad y departamento se
+ *     marcan como "Registrado por separado": la unidad los reporta como registros independientes
+ *     (p. ej. dos calzadas o una misma progresiva) y se cuentan por separado. Los valores no reconocidos
+ *     se conservan y se avisan en Control.
  *
  * ESTADO SITUACIONAL (fase beta, registro abierto)
  *   La pestaña termina con Clave, Estado situacional, Fecha de actualización, Actualizado por y
@@ -319,7 +323,9 @@ function depto_(s) {
 function esDeptoConocido_(d) { return d.split(' / ').every(function (p) { return DEPTOS_.indexOf(p) >= 0; }); }
 
 var CONDICION_ = { 'BUENO': 'Bueno', 'BUENA': 'Bueno', 'BUEN ESTADO': 'Bueno', 'REGULAR': 'Regular', 'MALO': 'Malo',
-  'MALA': 'Malo', 'MAL ESTADO': 'Malo', 'CRITICO': 'Crítico', 'CRITICA': 'Crítico', 'MUY MALO': 'Crítico' };
+  'MALA': 'Malo', 'MAL ESTADO': 'Malo', 'CRITICO': 'Crítico', 'CRITICA': 'Crítico', 'MUY MALO': 'Crítico',
+  'NO CORRESPONDE': 'No corresponde', 'NO APLICA': 'No corresponde' };
+var EN_INTERVENCION_ = ['En estudio', 'En ejecución'];
 var TIPO_ = { 'DEFINITIVO': 'Definitivo', 'TEMPORAL': 'Temporal', 'OBRAS DE DRENAJE': 'Obras de drenaje',
   'OBRA DE DRENAJE': 'Obras de drenaje', 'ARTESANAL': 'Artesanal', 'MODULAR': 'Modular' };
 var SITUACION_ = { 'ESTUDIO': 'En estudio', 'EN ESTUDIO': 'En estudio', 'ESTUDIOS': 'En estudio',
@@ -445,24 +451,27 @@ function leerInventario(valores) {
     var cond = deLista_(celda_(f, enc, 'cond'), CONDICION_, 'Sin dato', dCond);
     var sit = deLista_(celda_(f, enc, 'sit'), SITUACION_, 'Sin dato', dSit);
     var lon = longitud_(celda_(f, enc, 'long'));
+    // en estudio o en ejecución: la condición no aplica (no es un dato faltante)
+    if (cond === 'Sin dato' && EN_INTERVENCION_.indexOf(sit) >= 0) cond = 'No corresponde';
     if (tipo === 'Sin dato') { cuenta.sinTipo++; obs.push('Sin tipo'); }
-    if (cond === 'Sin dato' && sit === 'Sin dato') { cuenta.sinCond++; obs.push('Sin condición'); }
+    if (cond === 'Sin dato') { cuenta.sinCond++; obs.push('Sin condición'); }
     if (!lon) { cuenta.sinLong++; obs.push('Sin longitud'); }
     var resp = limpio_(celda_(f, enc, 'resp'));
     filas.push([celda_(f, enc, 'num'), uni, vacio_(resp) ? uni : resp, dep || 'Sin departamento', nombre, lon, tipo, cond, sit, obs]);
   }
-  // posibles duplicados: misma unidad, departamento, nombre y longitud (o mismo proyecto en PVD)
+  // registros con el mismo nombre: misma unidad, departamento, nombre y longitud (o mismo proyecto en PVD).
+  // La unidad confirmó que son registros independientes: se informan, no se tratan como error.
   var grupos = {};
   filas.forEach(function (f, i) {
     var k = f[I_.unidad] === 'PVD' ? claveAlterna_(f) : clavePrincipal_(f);
     (grupos[k] = grupos[k] || []).push(i);
   });
-  var nDup = 0, gDup = 0;
+  var nSep = 0, gSep = 0;
   Object.keys(grupos).forEach(function (k) {
     var g = grupos[k];
     if (g.length < 2) return;
-    gDup++; nDup += g.length;
-    g.forEach(function (i) { filas[i][I_.obs].push('Posible duplicado (' + g.length + ' registros)'); });
+    gSep++; nSep += g.length;
+    g.forEach(function (i) { filas[i][I_.obs].push('Registrado por separado (' + g.length + ' con el mismo nombre)'); });
   });
   filas.forEach(function (f) { f[I_.obs] = f[I_.obs].join('; '); });
   // resumen por unidad
@@ -473,9 +482,9 @@ function leerInventario(valores) {
   if (cuenta.sinDepto) avisos.push(cuenta.sinDepto + ' sin departamento');
   if (cuenta.varios) avisos.push(cuenta.varios + ' en varios departamentos');
   if (cuenta.sinTipo) avisos.push(cuenta.sinTipo + ' sin tipo');
-  if (cuenta.sinCond) avisos.push(cuenta.sinCond + ' sin condición ni situación');
+  if (cuenta.sinCond) avisos.push(cuenta.sinCond + ' sin condición');
   if (cuenta.sinLong) avisos.push(cuenta.sinLong + ' sin longitud');
-  if (gDup) avisos.push(gDup + ' grupos de posibles duplicados (' + nDup + ' registros)');
+  if (gSep) avisos.push(gSep + ' grupos de puentes con el mismo nombre registrados por separado por la unidad (' + nSep + ' registros)');
   if (dUni.length) avisos.push('Unidades no reconocidas: ' + contarValores_(dUni));
   if (dDep.length) avisos.push('Departamentos no reconocidos: ' + contarValores_(dDep));
   if (dCond.length) avisos.push('Condiciones no reconocidas, se conservan tal cual: ' + contarValores_(dCond));

@@ -133,7 +133,7 @@
   .mini { min-width:0; font-size:13px; } .mini th, .mini td { padding:7px 10px; } .mini td:first-child { font-weight:700; }
   .calidad { background:#FFF6E8; border:1px solid #F2C17D; border-radius:10px; padding:10px 14px; font-size:13px; }
   .tag { font-size:11px; color:var(--text-3); font-weight:500; }
-  .obs { display:block; font-size:11px; color:#8A4B00; font-weight:500; margin-top:2px; }
+  .sep { display:inline-block; font-size:11px; color:#3D5A80; background:#E9EEF6; border-radius:999px; padding:1px 8px; font-weight:600; margin-top:4px; }
   @media (max-width:980px){ .grid2 { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -215,12 +215,12 @@ const C = { num:'N°', unidad:'Unidad reportante', resp:'Responsable', dep:'Depa
   tipo:'Tipo', cond:'Condición', sit:'Situación', obs:'Observaciones de la carga' };
 const CAMPO_ESTADO = 'Estado situacional', CAMPO_FECHA = 'Fecha de actualización', CAMPO_AUTOR = 'Actualizado por', CAMPO_ANTERIOR = 'Estado situacional anterior';
 const UNIDAD_NOMBRE = { PVN:'Provías Nacional', DGPPT:'DGPPT · concesiones', PVD:'Provías Descentralizado' };
-const COLOR_COND = { 'Bueno':'#2E9E5B', 'Regular':'#E3B341', 'Malo':'#E07B39', 'Crítico':'#C8102E', 'Sin dato':'#B8C0CC' };
-const CHIP = { 'Bueno':['#E6F4EC','#1B6B3A'], 'Regular':['#FBF3D9','#6B5300'], 'Malo':['#FDEEE2','#8A3D00'], 'Crítico':['#FDE8EA','#A50E26'], 'Sin dato':['#EEF1F5','#374151'],
+const COLOR_COND = { 'Bueno':'#2E9E5B', 'Regular':'#E3B341', 'Malo':'#E07B39', 'Crítico':'#C8102E', 'No corresponde':'#7A93B8', 'Sin dato':'#B8C0CC' };
+const CHIP = { 'Bueno':['#E6F4EC','#1B6B3A'], 'Regular':['#FBF3D9','#6B5300'], 'Malo':['#FDEEE2','#8A3D00'], 'Crítico':['#FDE8EA','#A50E26'], 'No corresponde':['#E9EEF6','#3D5A80'], 'Sin dato':['#EEF1F5','#374151'],
   'En estudio':['#F0EDF8','#4B3A8C'], 'En ejecución':['#E8F0FA','#0055A5'] };
 const EN_INTERVENCION = ['En estudio', 'En ejecución'];
 const chip = v => { const c = CHIP[v] || ['#EEF1F5','#374151']; return `<span class="chip" style="background:${c[0]};color:${c[1]}">${esc(v || '—')}</span>`; };
-const GRAVEDAD = { 'Crítico':0, 'Malo':1, 'Regular':2, 'Sin dato':3, 'Bueno':4 };
+const GRAVEDAD = { 'Crítico':0, 'Malo':1, 'Regular':2, 'No corresponde':3, 'Sin dato':3.5, 'Bueno':4 };
 const ordenTabla = (a, b) => (GRAVEDAD[a[C.cond]] ?? 2.5) - (GRAVEDAD[b[C.cond]] ?? 2.5) || (num(b[C.lon]) || 0) - (num(a[C.lon]) || 0);
 const sinZona = z => /^(Sin |.* \/ )/.test(z);
 
@@ -228,7 +228,7 @@ const sinZona = z => /^(Sin |.* \/ )/.test(z);
 // Botones: las opciones conocidas en su orden y luego cualquier valor nuevo que traiga el archivo.
 const FILTROS = [
   { id:'u', lab:'Unidad reportante', campo:C.unidad, conocidas:['PVN','DGPPT','PVD'] },
-  { id:'c', lab:'Condición', campo:C.cond, conocidas:['Bueno','Regular','Malo','Crítico','Sin dato'] },
+  { id:'c', lab:'Condición', campo:C.cond, conocidas:['Bueno','Regular','Malo o crítico','No corresponde','Sin dato'], grupos:{ 'Malo o crítico':['Malo','Crítico'] } },
   { id:'t', lab:'Tipo de puente', campo:C.tipo, conocidas:['Definitivo','Temporal','Modular','Obras de drenaje','Artesanal','Sin dato'] },
   { id:'s', lab:'Situación', campo:C.sit, conocidas:['En estudio','En ejecución','Sin dato'] },
   { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro'] }
@@ -240,14 +240,22 @@ let DATOS = null, CONTROL = null, ERROR = '', verTodo = false;
 const S = {}; FILTROS.concat(LISTAS).forEach(f => S[f.id] = new Set());
 let abierta = null;   // lista desplegable abierta
 
-const opciones = (campo, conocidas) => { const v = [...new Set(DATOS.map(r => r[campo]).filter(Boolean))]; return conocidas.filter(x => v.includes(x)).concat(v.filter(x => !conocidas.includes(x)).sort()); };
-const pasa = (r, excepto) => FILTROS.concat(LISTAS).every(f => f.id === excepto || !S[f.id].size || S[f.id].has(r[f.campo]));
+// Un botón puede agrupar varios valores (p. ej. «Malo o crítico» = Malo + Crítico)
+const etiqueta = (f, v) => { for (const g in (f.grupos || {})) if (f.grupos[g].includes(v)) return g; return v; };
+const opciones = (f) => { const campo = f.campo, conocidas = f.conocidas; const v = [...new Set(DATOS.map(r => etiqueta(f, r[campo])).filter(Boolean))]; return conocidas.filter(x => v.includes(x)).concat(v.filter(x => !conocidas.includes(x)).sort()); };
+const pasa = (r, excepto) => FILTROS.concat(LISTAS).every(f => f.id === excepto || !S[f.id].size || S[f.id].has(etiqueta(f, r[f.campo])));
 const filtrados = () => DATOS.filter(r => pasa(r));
 const hayFiltros = () => Object.values(S).some(s => s.size);
 
 function resumenFiltros(){
   const p = FILTROS.concat(LISTAS).filter(f => S[f.id].size).map(f => f.lab + ': ' + [...S[f.id]].join(' + '));
   return p.length ? 'Filtros aplicados: ' + p.join(' · ') + '.' : 'Sin filtros (inventario completo).';
+}
+
+// Puentes que la unidad registra por separado con el mismo nombre (p. ej. dos calzadas o una misma progresiva)
+function notaSeparado(r){
+  const m = (r[C.obs] || '').match(/Registrado por separado \((\d+)/);
+  return m ? `<br><span class="sep" title="La unidad reportante los registra como puentes independientes">Registrado por separado · ${m[1]} con el mismo nombre</span>` : '';
 }
 
 // ── Dibujo ──────────────────────────────────────────────────────────────────
@@ -268,7 +276,7 @@ function dibujar(){
     { v:fmt(conReg), e:'Con estado situacional', n:`${pct(conReg, R.length)} · ${fmt(R.length - conReg)} sin registro` } ];
   // filtros
   const botones = FILTROS.map(f => {
-    const ops = opciones(f.campo, f.conocidas);
+    const ops = opciones(f);
     return `<div class="fila-f"><span class="lab">${f.lab}</span><button type="button" class="pill todas ${S[f.id].size ? '' : 'on'}" data-f="${f.id}" data-v="">Todas</button>${ops.map(o =>
       `<button type="button" class="pill ${S[f.id].has(o) ? 'on' : ''}" data-f="${f.id}" data-v="${esc(o)}" aria-pressed="${S[f.id].has(o)}">${esc(o)}</button>`).join('')}</div>`;
   }).join('');
@@ -300,11 +308,11 @@ function dibujar(){
     return `<tr><td>${esc(u)}</td><td>${fmt(x.length)}</td><td>${fmt(f('Bueno'))}</td><td>${fmt(f('Regular'))}</td><td>${fmt(f('Malo') + f('Crítico'))}</td><td>${fmt(contar(x, r => EN_INTERVENCION.includes(r[C.sit])))}</td><td>${fmt(contar(x, r => r._reg === 'Con registro'))}</td></tr>`; }).join('');
   // calidad de datos (de los puentes filtrados)
   const obs = k => contar(R, r => (r[C.obs] || '').includes(k));
-  const calidad = [['Sin departamento','sin departamento'],['Sin tipo','sin tipo'],['Sin condición','sin condición ni situación'],['Sin longitud','sin longitud'],['Posible duplicado','marcados como posible duplicado']]
+  const calidad = [['Sin departamento','sin departamento'],['Sin tipo','sin tipo'],['Sin condición','sin condición'],['Sin longitud','sin longitud']]
     .map(([k, t]) => [obs(k), t]).filter(([n]) => n).map(([n, t]) => fmt(n) + ' ' + t);
   // tabla
   const ord = R.slice().sort(ordenTabla), mostrar = verTodo ? ord : ord.slice(0, 10);
-  const filas = mostrar.map(r => `<tr><td>${esc(r[C.nombre])}${(r[C.obs] || '').includes('Posible duplicado') ? '<span class="obs">Posible duplicado en consulta con la unidad</span>' : ''}</td><td>${esc(r[C.dep])}</td>
+  const filas = mostrar.map(r => `<tr><td>${esc(r[C.nombre])}${notaSeparado(r)}</td><td>${esc(r[C.dep])}</td>
     <td>${esc(r[C.unidad])}${r[C.resp] && r[C.resp] !== r[C.unidad] ? ' · <span class="tag">' + esc(r[C.resp]) + '</span>' : ''}</td><td>${esc(r[C.tipo])}</td>
     <td>${num(r[C.lon]) == null ? '—' : num(r[C.lon]).toLocaleString('es-PE')}</td><td>${chip(r[C.cond])}</td><td>${chip(r[C.sit])}</td>${celdaEstado(r)}</tr>`).join('');
 
@@ -325,7 +333,7 @@ function dibujar(){
           <span class="ayuda">Haz clic en un departamento para agregarlo o quitarlo del filtro.</span></div>
         <div class="caja"><h2>Resumen por unidad reportante <span>· con los filtros aplicados</span></h2>
           <table class="mini"><thead><tr><th>Unidad</th><th>Puentes</th><th>Bueno</th><th>Regular</th><th>Malo / crítico</th><th>En intervención</th><th>Con estado sit.</th></tr></thead><tbody>${mini}</tbody></table>
-          <p class="nota">PVN reporta Bueno, Regular o Malo; DGPPT agrega «Crítico». En PVD, los puentes en estudio o en ejecución se informan por su situación y no tienen condición.</p>
+          <p class="nota">PVN reporta Bueno, Regular o Malo; DGPPT agrega «Crítico». Los puentes en estudio o en ejecución (PVD) tienen condición «No corresponde»: se informan por su situación.</p>
           ${calidad.length ? `<div class="calidad"><b>Calidad de datos:</b> ${calidad.join(' · ')}.</div>` : ''}</div>
       </div>
       <div class="tabla-wrap">
