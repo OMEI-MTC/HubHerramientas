@@ -30,7 +30,9 @@
   h1 { font-size:30px; font-weight:700; color:var(--blue); line-height:1.1; }
   .sub { font-size:14px; color:var(--text-2); margin-top:6px; }
   .btn { display:inline-flex; align-items:center; gap:7px; padding:10px 16px; border-radius:8px; font-family:inherit; font-size:14px; font-weight:700; cursor:pointer; border:0; min-height:42px; }
-  .btn-excel { background:var(--green); color:#fff; }
+  /* Botón de descarga con la misma estética de Intervenciones MTC */
+  .btn-excel { display:inline-flex; align-items:center; gap:7px; padding:8px 16px; min-height:0; border-radius:8px; font-size:13px; font-weight:600; white-space:nowrap; background:#1D9E75; border:1.5px solid #1D9E75; color:#fff; transition:background .15s; }
+  .btn-excel:hover { background:#0F6E56; border-color:#0F6E56; }
   .tabs { display:flex; flex-wrap:wrap; gap:10px; }
   .tab { border:1px solid #C9D2DC; background:#fff; color:var(--blue); border-radius:999px; padding:9px 18px; font-family:inherit; font-size:14px; font-weight:700; cursor:pointer; min-height:42px; }
   .tab span { font-weight:500; }
@@ -160,10 +162,7 @@
         <h1>Puentes MTC</h1>
         <p class="sub">Inventario nacional unificado de puentes · PVN, DGPPT (concesiones) y PVD</p>
       </div>
-      <button class="btn btn-excel" id="btn-excel" type="button">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Descargar inventario filtrado
-      </button>
+      <button class="btn btn-excel" id="btn-excel" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
     </div>
     <div id="contenido"><div class="estado">Cargando información…</div></div>
   </div>
