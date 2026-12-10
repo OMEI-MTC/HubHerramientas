@@ -67,7 +67,13 @@
   .leyenda i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
   .leyenda i.lin { height:0; border-top:2px dashed var(--c-fen); border-radius:0; vertical-align:3px; width:14px; }
   .deps { display:flex; flex-direction:column; gap:4px; }
-  .dep { display:grid; grid-template-columns:130px minmax(0,1fr) 230px; gap:12px; align-items:center; font-size:13px; }
+  .dep { display:grid; grid-template-columns:130px minmax(0,1fr) 230px; gap:12px; align-items:center; font-size:13px;
+         width:100%; border:0; background:none; font-family:inherit; color:inherit; text-align:left; padding:3px 6px; border-radius:6px; cursor:pointer; }
+  .dep:hover { background:#F5F7FA; }
+  .dep:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+  .dep.sel { background:var(--blue-lt); box-shadow:inset 0 0 0 1px var(--blue); }
+  .dep.dim { opacity:.35; }
+  .ayuda { font-size:12px; color:var(--text-3); }
   .dep .pista { display:flex; height:14px; }
   .dep .pista span { display:block; height:100%; }
   .dep .txt { color:var(--text-2); }
@@ -179,10 +185,11 @@ function inicioPeriodo(){
   if (UI.periodo === 'anio') return Date.UTC(new Date(FDATOS * 864e5).getUTCFullYear(), 0, 1) / 864e5;
   return UI.desde ?? diaDe(CFG.inicioPeriodo) ?? FDATOS - 30;
 }
-function alcance(){
+function alcanceSinDep(){
   const ini = inicioPeriodo();
-  return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS && (!UI.dep || r.dep === UI.dep));
+  return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS);
 }
+function alcance(){ return alcanceSinDep().filter(r => !UI.dep || r.dep === UI.dep); }
 
 // ── Indicadores ────────────────────────────────────────────────────────────
 function indicadores(P){
@@ -276,8 +283,9 @@ function pintar(){
 
     <div class="caja"><h2>Por departamento</h2>
       <p class="d">Emergencias ocurridas desde el ${fmt(ini)} · ${(CFG.departamentosPriorizados || []).length ? 'primero los departamentos priorizados, luego ' : ''}ordenado por las que siguen en atención</p>
-      ${graficoDepartamentos(P)}
-      <div class="leyenda"><span><i style="background:var(--c-aten)"></i>Atendidas</span><span><i style="background:var(--c-restr)"></i>En atención, restringido</span><span><i style="background:var(--c-interr)"></i>En atención, interrumpido</span><span>«días» = tiempo promedio en atención de las que siguen pendientes</span></div></div>
+      ${graficoDepartamentos(alcanceSinDep())}
+      <div class="leyenda"><span><i style="background:var(--c-aten)"></i>Atendidas</span><span><i style="background:var(--c-restr)"></i>En atención, restringido</span><span><i style="background:var(--c-interr)"></i>En atención, interrumpido</span><span>«días» = tiempo promedio en atención de las que siguen pendientes</span></div>
+      <span class="ayuda">${UI.dep ? 'Haz clic en ' + esc(nomDep(UI.dep)) + ' para volver a ver todos los departamentos, o en otro departamento para cambiar el filtro.' : 'Haz clic en un departamento para filtrar toda la página por ese departamento.'}</span></div>
 
     ${RESP.observacionesCalidad ? `<p class="nota">La fuente tiene ${n0(RESP.observacionesCalidad)} ${pl(RESP.observacionesCalidad, 'observación', 'observaciones')} de calidad (por ejemplo, fechas de cierre posteriores a hoy o estados normales sin fecha de cierre). Las cifras se calculan con los datos tal como vienen; por eso el acumulado de atendidas puede diferir en pocas unidades del total de atendidas.</p>` : ''}
   </div>`;
@@ -400,9 +408,10 @@ function graficoDepartamentos(P){
   const fila = x => {
     const t = tot(x), p = pend(x), e = x.edad.length ? Math.round(x.edad.reduce((s, v) => s + v, 0) / x.edad.length) : null;
     const txt = p ? `${n0(p)} en atención de ${n0(t)} · ${e < 1 ? 'menos de 1 día' : n0(e) + ' ' + pl(e, 'día', 'días')}` : `${n0(t)} ${pl(t, 'atendida', 'atendidas')}`;
-    return `<div class="dep"><span>${esc(nomDep(x.dep))}</span><div class="pista" title="${esc(nomDep(x.dep))}: ${x.at} atendidas, ${x.restr} restringidas, ${x.interr} interrumpidas">` +
+    const clase = UI.dep ? (UI.dep === x.dep ? 'sel' : 'dim') : '';
+    return `<button type="button" class="dep ${clase}" data-dep="${esc(x.dep)}" aria-pressed="${UI.dep === x.dep}"><span>${esc(nomDep(x.dep))}</span><div class="pista" title="${esc(nomDep(x.dep))}: ${x.at} atendidas, ${x.restr} restringidas, ${x.interr} interrumpidas">` +
       `<span style="width:${x.at / max * 100}%;background:var(--c-aten)"></span><span style="width:${x.restr / max * 100}%;background:var(--c-restr)"></span><span style="width:${x.interr / max * 100}%;background:var(--c-interr)"></span></div>` +
-      `<span class="txt">${txt}</span></div>`;
+      `<span class="txt">${txt}</span></button>`;
   };
   return `<div class="deps">${priori.map(fila).join('')}${priori.length && resto.length ? '<div class="dep-sep"></div>' : ''}${resto.map(fila).join('')}</div>`;
 }
@@ -443,6 +452,14 @@ document.getElementById('btn-excel').addEventListener('click', () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Emergencias');
   XLSX.writeFile(wb, 'emergencias_viales_' + isoDia(HOY) + '.xlsx');
+});
+
+// Clic en un departamento del gráfico: filtro único (otro clic en el mismo lo quita)
+document.addEventListener('click', e => {
+  const b = e.target.closest('.dep[data-dep]');
+  if (!b) return;
+  UI.dep = UI.dep === b.dataset.dep ? '' : b.dataset.dep;
+  pintar();
 });
 
 cargar();
