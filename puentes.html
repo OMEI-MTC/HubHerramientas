@@ -104,11 +104,6 @@
   /* Edición mensual (registro por cortes) */
   .btn-edicion { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:8px; background:#fff; color:var(--blue); border:1.5px solid var(--blue); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; transition:all .15s; }
   .btn-edicion:hover { background:var(--blue); color:#fff; }
-  .corte-ban { display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; border-radius:12px; padding:12px 18px; font-size:14px; }
-  .corte-ban.cerrado { background:#F5F7FA; border:1px solid #DDE3EA; }
-  .corte-ban.abierto { background:#E8F5EE; border:1px solid #9BD3B4; }
-  .corte-ban .s { display:block; font-size:13px; color:var(--text-2); margin-top:2px; }
-  .corte-ban .pt { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:1px; }
   .sesion { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:var(--blue); color:#fff; border-radius:12px; padding:14px 18px; }
   .sesion b { font-size:15px; } .sesion .s { display:block; font-size:13px; opacity:.9; margin-top:2px; }
   .sesion .acc { display:flex; gap:8px; flex-wrap:wrap; }
@@ -157,6 +152,28 @@
   .tag { font-size:11px; color:var(--text-3); font-weight:500; }
   .sep { display:inline-block; font-size:11px; color:#3D5A80; background:#E9EEF6; border-radius:999px; padding:1px 8px; font-weight:600; margin-top:4px; }
   @media (max-width:980px){ .grid2 { grid-template-columns:1fr; } }
+  /* Corte: franja, botones, ventana y aviso público — mismos estilos que hoja-de-ruta.html */
+  .irev-corte { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; border:1px solid #E5E9EF; border-radius:10px; background:#fff; font-size:12.5px; color:#4a5568; }
+  .irev-corte strong { color:#1a1a1a; }
+  .irev-plazo.cerca { color:#8a6200; font-weight:700; } .irev-plazo.vencido { color:#B42318; font-weight:700; }
+  .irev-acciones { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .btn-corte { border:1px solid #B9C6D8; background:#fff; color:var(--blue); border-radius:7px; padding:5px 11px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  .btn-corte:hover { background:#F3F6FA; }
+  .btn-corte.primario { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .btn-corte[disabled] { opacity:.45; cursor:not-allowed; background:#fff; color:#8a9ab0; border-color:#E5E7EB; }
+  .irev-falta { font-size:11.5px; color:#8a9ab0; }
+  #aviso-corte-publico { padding:9px 14px; border-radius:10px; background:#EEF7F1; color:#1F5135; font-size:12.5px; }
+  .corte-overlay { position:fixed; inset:0; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; z-index:3000; }
+  .corte-dialogo { background:#fff; border-radius:12px; padding:20px 22px; width:min(480px,92vw); font-size:13px; box-shadow:0 12px 40px rgba(0,0,0,.2); }
+  .corte-dialogo h3 { margin:0 0 12px; font-size:16px; color:var(--blue); }
+  .corte-dialogo label { display:block; font-size:12px; color:#4a5568; margin-bottom:3px; }
+  .corte-dialogo input[type=date] { width:100%; padding:6px 8px; border:1px solid #CBD5E1; border-radius:7px; font:inherit; }
+  .corte-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
+  .corte-nota { font-size:11.5px; color:#8a9ab0; margin-bottom:12px; line-height:1.4; }
+  .corte-resumen { display:grid; grid-template-columns:minmax(0,1fr) 54px; gap:5px 10px; border-top:1px solid #EEF0F3; padding-top:10px; }
+  .corte-resumen b { text-align:right; }
+  .corte-error { color:#B42318; font-size:12px; margin-top:8px; min-height:16px; }
+  .corte-botones { display:flex; justify-content:flex-end; gap:8px; margin-top:6px; }
   /* Ingreso: misma interfaz que la Hoja de Ruta (estilos copiados de hoja-de-ruta.html, acotados a #login-overlay) */
   #login-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:100; align-items:center; justify-content:center; padding:20px; }
   #login-overlay.activo { display:flex; }
@@ -528,35 +545,65 @@ document.getElementById('btn-excel').addEventListener('click', () => {
 const buscarFila = clave => (DATOS || []).find(r => r.Clave === clave);
 
 // Barra superior: estado del corte (público) o sesión de la edición mensual
-function barraCorte(){
-  const c = CORTE && CORTE.corte, up = CORTE && CORTE.ultimoPublicado;
-  const ultimo = up ? `Último corte publicado: ${esc(up.apertura)} (publicado el ${esc(String(up.publicadoEl).slice(0, 10))}).` : 'Aún no se ha publicado ningún corte.';
-  if (!SES){
-    if (!CORTE) return '';
-    return c
-      ? `<div class="corte-ban abierto"><div><span class="pt" style="background:#1D9E75"></span><b>Corte abierto desde el ${esc(c.apertura)} · plazo hasta el ${esc(c.plazo)}</b><span class="s">Las unidades registran el estado situacional de sus puentes malos o críticos en «Edición Mensual». Esta vista muestra lo publicado. ${ultimo}</span></div></div>`
-      : `<div class="corte-ban cerrado"><div><span class="pt" style="background:#9AA5B1"></span><b>Actualización cerrada</b><span class="s">${ultimo} El registro se habilita cuando OGAME abra el siguiente corte.</span></div></div>`;
+const CICLO = 'Mensual';   // periodicidad del módulo (en la Hoja de Ruta: Mensual y Quincenal)
+const fechaRegADate = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+const fechaISO = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const fechaDMY = d => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+const diasHasta = d => { const h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((d - h) / 86400000); };
+// Puentes malos o críticos por estado en el corte abierto (como resumenCiclo de la Hoja de Ruta)
+function resumenCorte(){
+  const base = (DATOS || []).filter(esPrioridad), n = { total: base.length, actualizados: 0, faltan: {} };
+  base.forEach(r => { if (r._corte === 'Actualizado') n.actualizados++; else n.faltan[r[C.unidad]] = (n.faltan[r[C.unidad]] || 0) + 1; });
+  return n;
+}
+// Franja del corte (Hoja de Ruta: barraCorteHTML): apertura, plazo, estado y, para OGAME, abrir / corregir / publicar
+function franjaCorteHTML(){
+  if (!CORTE) return `<div class="irev-corte"><span>No se pudo leer el corte ${CICLO.toLowerCase()}.</span></div>`;
+  const c = CORTE.corte, up = CORTE.ultimoPublicado;
+  let txt;
+  if (c){
+    const p = c.plazo ? fechaRegADate(c.plazo) : null, d = p ? diasHasta(p) : null;
+    const clase = d === null ? '' : d < 0 ? 'vencido' : d <= 3 ? 'cerca' : '';
+    const resto = d === null ? '' : d < 0 ? `venció hace ${-d} ${-d === 1 ? 'día' : 'días'}` : d === 0 ? 'vence hoy' : `faltan ${d} ${d === 1 ? 'día' : 'días'}`;
+    txt = `<span><strong>Corte ${CICLO.toLowerCase()}</strong> · fecha de corte ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">plazo ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
+  } else if (up){
+    txt = `<span><strong>Corte ${CICLO.toLowerCase()} del ${esc(up.apertura)}</strong> · publicado el ${esc(String(up.publicadoEl).split(' ')[0])} por ${esc(up.publicadoPor)} · registro cerrado hasta la apertura del siguiente corte</span>`;
+  } else {
+    txt = `<span><strong>Corte ${CICLO.toLowerCase()}</strong> · sin corte abierto: el registro se habilita cuando OGAME abra el corte</span>`;
   }
-  const ses = SES.sesion, base = BASE(), act = contar(base, r => r._corte === 'Actualizado');
-  const quien = esOgame() ? 'OGAME' : nombreUnidad(ses.unidad);
-  let sub = esc(ses.usuario) + ' · ';
-  if (c) sub += `Corte abierto desde el ${esc(c.apertura)}, plazo ${esc(c.plazo)} · ${fmt(act)} de ${fmt(base.length)} actualizados`;
-  else sub += 'Sin corte abierto: solo consulta. ' + ultimo;
-  if (c && esOgame()){
-    sub += ' (' + ['PVN','DGPPT','PVD'].map(u => { const x = base.filter(r => r[C.unidad] === u); return `${u} ${contar(x, r => r._corte === 'Actualizado')}/${x.length}`; }).join(' · ') + ')';
-  }
-  const acc = [];
-  if (c){ acc.push(`<button type="button" id="btn-plantilla">Descargar plantilla (${fmt(filtrados().length)})</button>`, '<button type="button" id="btn-cargar">Cargar plantilla</button>'); }
+  let acciones = '';
   if (esOgame()){
-    if (c) acc.push('<button type="button" id="btn-editar-corte">Editar corte</button>', '<button type="button" class="pub" id="btn-publicar">Publicar corte</button>');
-    else acc.push('<button type="button" class="pub" id="btn-abrir-corte">Abrir corte</button>');
+    let pubBtn = '';
+    if (c){
+      const n = resumenCorte(), faltan = n.total - n.actualizados;
+      const det = ['PVN','DGPPT','PVD'].filter(u => n.faltan[u]).map(u => `${u} ${n.faltan[u]}`).join(' · ');
+      pubBtn = `<span class="irev-falta">${faltan ? `Sin actualizar ${faltan}: ${det} (conservan su último estado publicado)` : 'Todos actualizados: listo para publicar'}</span>
+        <button class="btn-corte primario" id="btn-publicar" type="button">Publicar corte</button>`;
+    }
+    acciones = `<span class="irev-acciones">${pubBtn}<button class="btn-corte" id="btn-abrir-corte" type="button">${c ? 'Corregir corte' : 'Abrir corte'}</button></span>`;
   }
+  return `<div class="irev-corte">${txt}${acciones}</div>`;
+}
+// Vista pública: corte publicado que se está mostrando (Hoja de Ruta: renderAvisoCortePublico)
+function avisoCortePublico(){
+  const up = CORTE && CORTE.ultimoPublicado;
+  return up ? `<div id="aviso-corte-publico">✓ Información publicada · Puentes MTC: corte del ${esc(up.apertura)} publicado el ${esc(String(up.publicadoEl).split(' ')[0])}</div>` : '';
+}
+// Barra superior: aviso público o sesión de la edición mensual con la franja del corte
+function barraCorte(){
+  if (!SES) return avisoCortePublico();
+  const ses = SES.sesion, base = BASE(), c = corteAbierto(), act = contar(base, r => r._corte === 'Actualizado');
+  const quien = esOgame() ? 'OGAME' : nombreUnidad(ses.unidad);
+  const sub = esc(ses.usuario) + (c ? ` · ${fmt(act)} de ${fmt(base.length)} puentes actualizados en el corte` : ' · solo consulta hasta que OGAME abra el corte');
+  const acc = [];
+  if (c) acc.push(`<button type="button" id="btn-plantilla">Descargar plantilla (${fmt(filtrados().length)})</button>`, '<button type="button" id="btn-cargar">Cargar plantilla</button>');
   acc.push('<button type="button" class="sal" id="btn-salir">Cerrar sesión</button>');
   const alcance = esOgame()
     ? `Ves los ${fmt(base.length)} puentes en condición mala o crítica de todas las unidades.`
     : `Solo se muestran los puentes de ${esc(nombreUnidad(ses.unidad))} en condición <b>mala o crítica</b> (${fmt(base.length)}): son los únicos que reportan estado situacional.`;
   return `<div class="sesion"><div><b>Edición mensual · ${esc(quien)}</b><span class="s">${sub}</span></div><div class="acc">${acc.join('')}</div></div>
     <input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden>
+    ${franjaCorteHTML()}
     <div class="sesion-nota">${alcance} Lo que registres queda «Por publicar» hasta que OGAME publique el corte; la vista pública muestra solo lo publicado.</div>`;
 }
 
@@ -758,7 +805,7 @@ document.addEventListener('click', e => {
   if (e.target.id === 'btn-cargar'){ document.getElementById('archivo-plantilla').click(); return; }
   if (e.target.closest('#btn-edicion')){ abrirLogin(); return; }
   if (e.target.id === 'btn-salir'){ salir(); return; }
-  if (e.target.id === 'btn-abrir-corte' || e.target.id === 'btn-editar-corte'){ abrirCorteModal(); return; }
+  if (e.target.id === 'btn-abrir-corte'){ abrirCorteModal(); return; }
   if (e.target.id === 'btn-publicar'){ publicarModal(); return; }
 });
 document.addEventListener('change', e => {
@@ -875,54 +922,77 @@ function salir(vencida){
 async function leerCorte(){
   try { CORTE = await enviar({ accion:'estado' }); } catch (e) { CORTE = null; }
 }
-const hoyISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const aISO = t => { const m = String(t || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+// ── Abrir / corregir corte (Hoja de Ruta: abrirDialogoCorte) ──
 function abrirCorteModal(){
   if (!esOgame()) return;
-  const c = CORTE && CORTE.corte;
-  abrirModal(`<h3>${c ? 'Editar corte abierto' : 'Abrir corte de actualización'}</h3>
-    <span class="nota">Desde la apertura, las unidades (PVN, PVD y DGPPT) pueden registrar el estado situacional de sus puentes malos o críticos. El plazo es informativo: el registro se cierra al publicar el corte.</span>
-    <label for="co-apertura">Fecha de apertura</label><input type="date" id="co-apertura" value="${c ? aISO(c.apertura) : hoyISO()}" max="${hoyISO()}">
-    <label for="co-plazo">Plazo de actualización</label><input type="date" id="co-plazo" value="${c ? aISO(c.plazo) : ''}">
-    <p class="err" id="co-error"></p>
-    <div class="modal-pie"><button type="button" class="btn-cancelar" data-cerrar>Cancelar</button><button type="button" class="btn-pri" id="co-ok">${c ? 'Guardar cambios' : 'Abrir corte'}</button></div>`);
-  document.getElementById('co-ok').onclick = async e => {
-    const ap = document.getElementById('co-apertura').value, pl = document.getElementById('co-plazo').value;
-    if (!pl){ document.getElementById('co-error').textContent = 'Indica el plazo de actualización.'; return; }
-    e.target.disabled = true;
-    try {
-      const r = await enviar({ accion:'abrirCorte', apertura:ap, plazo:pl });
-      CORTE = Object.assign({}, CORTE || {}, { corte:r.corte });
-      cerrarModal(); dibujar(); aviso(c ? 'Corte actualizado.' : 'Corte abierto: las unidades ya pueden registrar.');
-    } catch (err) { document.getElementById('co-error').textContent = err.message; e.target.disabled = false; }
-  };
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  let def = new Date(hoy.getFullYear(), hoy.getMonth(), 1);   // inicio del periodo calendario (mensual)
+  const up = CORTE && CORTE.ultimoPublicado, fPub = up ? fechaRegADate(up.publicadoEl) : null;
+  if (fPub && def < fPub) def = hoy;
+  const act = CORTE && CORTE.corte;
+  const apertura0 = act ? fechaRegADate(act.apertura) : def, plazo0 = act && act.plazo ? fechaRegADate(act.plazo) : null;
+  const ov = document.createElement('div');
+  ov.className = 'corte-overlay'; ov.id = 'dialogo-corte';
+  ov.innerHTML = `
+    <div class="corte-dialogo" role="dialog" aria-modal="true" aria-labelledby="dc-titulo">
+      <h3 id="dc-titulo">${act ? 'Corregir corte' : 'Abrir corte'} · ${CICLO}</h3>
+      <div class="corte-grid">
+        <div><label for="dc-apertura">Fecha de apertura</label><input type="date" id="dc-apertura" max="${fechaISO(hoy)}" value="${fechaISO(apertura0)}"></div>
+        <div><label for="dc-plazo">Plazo de actualización</label><input type="date" id="dc-plazo" value="${plazo0 ? fechaISO(plazo0) : ''}"></div>
+      </div>
+      <div class="corte-nota">La fecha de apertura es la fecha de corte de la información. Desde la apertura, PVN, PVD y DGPPT registran el estado situacional de sus puentes malos o críticos; lo registrado queda «Por publicar» hasta que OGAME publique el corte. El último estado publicado se mantiene como base. El plazo es informativo. No se borra ningún registro.</div>
+      <div class="corte-resumen" id="dc-resumen"></div>
+      <div class="corte-error" id="dc-error"></div>
+      <div class="corte-botones">
+        <button class="btn-corte" type="button" onclick="document.getElementById('dialogo-corte').remove()">Cancelar</button>
+        <button class="btn-corte primario" type="button" id="dc-ok">${act ? 'Guardar' : 'Abrir corte'}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  const base = (DATOS || []).filter(esPrioridad);
+  const conPub = contar(base, r => (r[CAMPO_ESTADO] || '').trim()), enCorte = contar(base, r => r._corte === 'Actualizado');
+  document.getElementById('dc-resumen').innerHTML = `
+    <span>Puentes en condición mala o crítica (a reportar)</span><b>${fmt(base.length)}</b>
+    <span>Con estado situacional publicado (queda como base)</span><b>${fmt(conPub)}</b>
+    <span>Sin estado situacional publicado</span><b>${fmt(base.length - conPub)}</b>
+    ${act ? `<span>Ya actualizados en este corte</span><b>${fmt(enCorte)}</b>` : ''}`;
+  document.getElementById('dc-ok').onclick = () => confirmarAbrirCorte(!!act);
 }
-function publicarModal(){
+async function confirmarAbrirCorte(corrige){
+  const ap = document.getElementById('dc-apertura').value, pl = document.getElementById('dc-plazo').value;
+  const err = document.getElementById('dc-error');
+  if (!ap){ err.textContent = 'Indica la fecha de apertura.'; return; }
+  if (!pl){ err.textContent = 'Indica el plazo de actualización.'; return; }
+  if (pl < ap){ err.textContent = 'El plazo no puede ser anterior a la apertura.'; return; }
+  const btn = document.getElementById('dc-ok'); btn.disabled = true; err.textContent = '';
+  try {
+    const r = await enviar({ accion:'abrirCorte', apertura:ap, plazo:pl });
+    CORTE = Object.assign({}, CORTE || {}, { corte:r.corte });
+    document.getElementById('dialogo-corte').remove();
+    dibujar();
+    aviso(`Corte ${CICLO.toLowerCase()} ${corrige ? 'corregido' : 'abierto'} desde el ${r.corte.apertura} · plazo ${r.corte.plazo}`);
+  } catch (e) { err.textContent = e.message; btn.disabled = false; }
+}
+// ── Publicar corte (Hoja de Ruta: publicarCorte, con confirmación del navegador) ──
+async function publicarModal(){
   if (!esOgame() || !corteAbierto()) return;
-  const base = (DATOS || []).filter(esPrioridad), act = base.filter(r => r._corte === 'Actualizado');
-  const porU = ['PVN','DGPPT','PVD'].map(u => `${u}: ${fmt(act.filter(r => r[C.unidad] === u).length)} de ${fmt(base.filter(r => r[C.unidad] === u).length)}`).join(' · ');
-  abrirModal(`<h3>Publicar corte del ${esc(CORTE.corte.apertura)}</h3>
-    <p style="font-size:15px"><b>${fmt(act.length)}</b> puentes pasan su estado situacional a publicado.</p>
-    <span class="nota">${porU}</span>
-    <p><b>${fmt(base.length - act.length)}</b> no se actualizaron en este corte: conservan su último estado publicado (o quedan sin estado).</p>
-    <span class="nota">Al publicar se cierra el registro hasta el próximo corte y se actualizan los indicadores de la portada del Hub.</span>
-    <p class="err" id="pu-error"></p>
-    <div class="modal-pie"><button type="button" class="btn-cancelar" data-cerrar>Cancelar</button><button type="button" class="btn-pri" id="pu-ok" style="background:#1D9E75">Publicar</button></div>`);
-  document.getElementById('pu-ok').onclick = async e => {
-    e.target.disabled = true; e.target.textContent = 'Publicando…';
-    try {
-      const r = await enviar({ accion:'publicarCorte' });
-      const apertura = CORTE.corte.apertura;
-      (DATOS || []).forEach(x => {   // refleja la publicación sin esperar a que se actualice la hoja publicada
-        const nuevo = (x[CAMPO_BORR] || '').trim(); if (!nuevo) return;
-        x[CAMPO_ESTADO] = nuevo; x[CAMPO_FECHA] = x[CAMPO_REG_EL]; x[CAMPO_AUTOR] = x[CAMPO_REG_POR]; x[CAMPO_CORTE] = apertura;
-        x[CAMPO_BORR] = ''; x[CAMPO_REG_EL] = ''; x[CAMPO_REG_POR] = ''; marcarRegistro(x);
-      });
-      await leerCorte(); S.k && S.k.clear();
-      cerrarModal(); dibujar();
-      aviso(`Corte publicado: ${fmt(r.publicados)} puentes actualizados.` + (r.kpis ? ' ' + r.kpis : ''));
-    } catch (err) { document.getElementById('pu-error').textContent = err.message; e.target.disabled = false; e.target.textContent = 'Publicar'; }
-  };
+  const c = CORTE.corte, n = resumenCorte(), faltan = n.total - n.actualizados;
+  if (!confirm(`¿Publicar el corte ${CICLO.toLowerCase()} abierto el ${c.apertura}?\n\n` +
+               `Se publicará el estado situacional de ${n.actualizados} ${n.actualizados === 1 ? 'puente' : 'puentes'} en la vista pública` +
+               (faltan ? `; ${faltan} sin actualizar conservan su último estado publicado` : '') +
+               '. El registro quedará cerrado hasta que OGAME abra el siguiente corte.')) return;
+  const btn = document.getElementById('btn-publicar'); if (btn) btn.disabled = true;
+  try {
+    const r = await enviar({ accion:'publicarCorte' });
+    (DATOS || []).forEach(x => {   // refleja la publicación sin esperar a que se actualice la hoja publicada
+      const nuevo = (x[CAMPO_BORR] || '').trim(); if (!nuevo) return;
+      x[CAMPO_ESTADO] = nuevo; x[CAMPO_FECHA] = x[CAMPO_REG_EL]; x[CAMPO_AUTOR] = x[CAMPO_REG_POR]; x[CAMPO_CORTE] = c.apertura;
+      x[CAMPO_BORR] = ''; x[CAMPO_REG_EL] = ''; x[CAMPO_REG_POR] = ''; marcarRegistro(x);
+    });
+    await leerCorte(); S.k && S.k.clear();
+    dibujar();
+    aviso(`Corte ${CICLO.toLowerCase()} publicado: ${fmt(r.publicados)} puentes.` + (r.kpis ? ' ' + r.kpis : ''));
+  } catch (e) { aviso(e.message); if (btn) btn.disabled = false; }
 }
 
 (async function iniciar(){
