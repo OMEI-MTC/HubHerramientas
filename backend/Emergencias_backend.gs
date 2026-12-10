@@ -240,6 +240,7 @@ function leerConfig_() {
     inicioPeriodo: aFecha_(mapa['Inicio del periodo por defecto']),
     nombrePeriodo: String(mapa['Nombre del periodo por defecto'] || '').trim(),
     notaPeriodo: String(mapa['Nota del inicio del periodo'] || '').trim(),
+    umbralDias: Number(mapa['Días sin resolver para resaltar']) || 30,
     priorizados: priorizados
   };
 }
@@ -368,6 +369,7 @@ function doGet() {
       inicioPeriodo: cfg.inicioPeriodo instanceof Date ? iso_(cfg.inicioPeriodo) : '',
       nombrePeriodo: cfg.nombrePeriodo,
       notaPeriodo: cfg.notaPeriodo,
+      umbralDias: cfg.umbralDias,
       departamentosPriorizados: cfg.priorizados
     },
     observacionesCalidad: calidad,

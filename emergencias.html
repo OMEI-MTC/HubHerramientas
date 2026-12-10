@@ -56,7 +56,9 @@
   .caja h2 { font-size:16px; font-weight:700; }
   .caja .d { font-size:13px; color:var(--text-2); margin-top:-6px; }
   /* Tiempos: los dos promedios juntos, y la rapidez de resolución aparte */
-  .tiempos2 { display:grid; grid-template-columns:minmax(0,2fr) 1px minmax(0,1fr); gap:24px; }
+  .tiempos2 { display:grid; grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr); gap:24px; }
+  .tiempos2 .v.pos { color:var(--c-aten); }
+  .tiempos2 .v.crit { color:#A50E26; }
   .tiempos2 .sep { background:var(--border); }
   .tiempos2 .gt { font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--text-3); margin-bottom:8px; }
   .tiempos2 .pares { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:16px; }
@@ -83,7 +85,8 @@
   /* Mapa junto a las barras por departamento */
   .dep-wrap { display:grid; grid-template-columns:minmax(0,0.85fr) minmax(0,1.15fr); gap:20px; align-items:start; }
   .mapa-tit { font-size:12.5px; font-weight:600; color:var(--text-2); margin-bottom:4px; }
-  .mapa svg { width:100%; height:auto; display:block; }
+  .mapa > svg { width:100%; height:auto; display:block; }
+  .mapa-ley svg { display:inline-block; vertical-align:middle; }
   .mapa path.dpto { cursor:pointer; stroke:#fff; stroke-width:.7; }
   .mapa path.dpto:hover { stroke:#0C447C; stroke-width:1.4; }
   .mapa path.dist { stroke:#fff; stroke-width:.5; }
@@ -151,6 +154,7 @@
 const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzEknZlo6i6_JoDVP0ssi9xbydb6rV7EI_DT6CJ3acX7yBeAISgeqLftBzY9z_08NsI/exec';
 const ZONA = 'America/Lima';
 const OPCIONES_PLAZO = [1, 2, 3, 5, 7, 10, 15];
+const OPCIONES_UMBRAL = [7, 15, 20, 30, 45, 60];
 const NOMBRES_DEP = { AMAZONAS:'Amazonas', ANCASH:'Áncash', APURIMAC:'Apurímac', AREQUIPA:'Arequipa', AYACUCHO:'Ayacucho',
   CAJAMARCA:'Cajamarca', CALLAO:'Callao', CUSCO:'Cusco', HUANCAVELICA:'Huancavelica', HUANUCO:'Huánuco', ICA:'Ica',
   JUNIN:'Junín', 'LA LIBERTAD':'La Libertad', LAMBAYEQUE:'Lambayeque', LIMA:'Lima', LORETO:'Loreto',
@@ -158,7 +162,7 @@ const NOMBRES_DEP = { AMAZONAS:'Amazonas', ANCASH:'Áncash', APURIMAC:'Apurímac
   'SAN MARTIN':'San Martín', TACNA:'Tacna', TUMBES:'Tumbes', UCAYALI:'Ucayali' };
 
 let RESP = null, REG = [], HOY = 0, FDATOS = 0, CFG = {};
-const UI = { periodo:'fen', desde:null, dep:'', plazo:2 };
+const UI = { periodo:'fen', desde:null, dep:'', plazo:2, umbral:30 };
 
 // ── Fechas como número de día (UTC) para evitar desfases de zona horaria ───
 const diaDe = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
@@ -194,6 +198,7 @@ async function cargar(){
     est: String(o.ESTADO_ACTUAL || '').toUpperCase().trim()
   }));
   UI.plazo = Number(CFG.plazoDias) || 2;
+  UI.umbral = Number(CFG.umbralDias) || 30;
   UI.periodo = diaDe(CFG.inicioPeriodo) != null ? 'fen' : 'anio';
   pintar();
 }
@@ -248,6 +253,9 @@ function pintar(){
     : K.semAten < K.semNuevas ? 'ocurrieron más de las que se resolvieron' : 'se resolvieron tantas como ocurrieron';
 
   const enPlazo = K.dur.filter(d => d <= UI.plazo).length;
+  const prolongadas = P.filter(r => r.est !== 'NORMAL' && HOY - r.f > UI.umbral).length;
+  const opcUmbral = [...new Set(OPCIONES_UMBRAL.concat(UI.umbral))].sort((a, b) => a - b)
+    .map(v => `<option value="${v}"${v === UI.umbral ? ' selected' : ''}>${v} ${pl(v, 'día', 'días')}</option>`).join('');
   const opcPlazo = [...new Set(OPCIONES_PLAZO.concat(UI.plazo))].sort((a, b) => a - b)
     .map(v => `<option value="${v}"${v === UI.plazo ? ' selected' : ''}>${v} ${pl(v, 'día', 'días')}</option>`).join('');
 
@@ -292,8 +300,12 @@ function pintar(){
       <div class="sep" aria-hidden="true"></div>
       <div class="grupo">
         <div class="gt">Rapidez de resolución</div>
-        <div><div class="t">Resueltas en <select class="plazo" id="f-plazo" aria-label="Plazo de resolución">${opcPlazo}</select> o menos</div>
-          <div class="v">${n0(enPlazo)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(enPlazo, K.n)} % de las ocurridas</div></div>
+        <div class="pares">
+          <div><div class="t">Resueltas en <select class="plazo" id="f-plazo" aria-label="Plazo de resolución">${opcPlazo}</select> o menos</div>
+            <div class="v pos">${n0(enPlazo)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(enPlazo, K.n)} % de las ocurridas</div></div>
+          <div><div class="t">No resueltas con más de <select class="plazo" id="f-umbral" aria-label="Días sin resolver para resaltar">${opcUmbral}</select></div>
+            <div class="v crit">${n0(prolongadas)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(prolongadas, K.n)} % de las ocurridas · al ${fmt(HOY)}</div></div>
+        </div>
       </div>
     </div></div>
 
@@ -325,6 +337,7 @@ function pintar(){
   if (fd) fd.addEventListener('change', e => { const d = diaDe(e.target.value); if (d != null && d <= FDATOS){ UI.desde = d; pintar(); } });
   document.getElementById('f-dep').addEventListener('change', e => { UI.dep = e.target.value; pintar(); });
   document.getElementById('f-plazo').addEventListener('change', e => { UI.plazo = Number(e.target.value); pintar(); });
+  document.getElementById('f-umbral').addEventListener('change', e => { UI.umbral = Number(e.target.value); pintar(); });
   pintarMapa();
 }
 
@@ -582,10 +595,17 @@ function pintarMapa(){
         .append('title').text(f => tc(distDe(f)) + ': ' + (porDist[distDe(f)]?.n || 0) + ' sin resolver');
     } else if (fDep){ gA.append('path').datum(fDep).attr('d', pa).attr('fill', '#EAF1F8'); }
     if (fDep) gB.append('path').datum(fDep).attr('d', pa).attr('fill', 'none').attr('stroke', '#0C447C').attr('stroke-width', 1.2).attr('stroke-opacity', .7);
-    gP.selectAll('circle').data(pts).join('circle')
+    // Tamaño según los días sin resolver (escala lineal, para que 20 y 30 días se distingan);
+    // anillo oscuro para las que superan el umbral. Los grandes se dibujan primero.
+    const radio = d => Math.min(2.5 + Math.max(d, 0) * 0.3, 16);
+    const orden = pts.slice().sort((a, b) => (HOY - b.f) - (HOY - a.f));
+    gP.selectAll('circle.anillo').data(orden.filter(r => HOY - r.f > UI.umbral)).join('circle').attr('class', 'anillo')
+      .attr('cx', r => pr(lonLat(r))[0]).attr('cy', r => pr(lonLat(r))[1]).attr('r', r => radio(HOY - r.f) + 2.6)
+      .attr('fill', 'none').attr('stroke', '#7A1F1F').attr('stroke-width', 1.6);
+    gP.selectAll('circle.pt').data(orden).join('circle').attr('class', 'pt')
       .attr('cx', r => pr(lonLat(r))[0]).attr('cy', r => pr(lonLat(r))[1])
-      .attr('r', r => r.est === 'INTERRUMPIDO' ? 5.5 : 3.8).attr('fill', r => r.est === 'INTERRUMPIDO' ? 'var(--c-interr)' : 'var(--c-restr)')
-      .attr('stroke', '#fff').attr('stroke-width', .9)
+      .attr('r', r => radio(HOY - r.f)).attr('fill', r => r.est === 'INTERRUMPIDO' ? 'var(--c-interr)' : 'var(--c-restr)')
+      .attr('fill-opacity', .88).attr('stroke', '#fff').attr('stroke-width', .9)
       .append('title').text(r => r.cod + ' · ' + (r.est === 'INTERRUMPIDO' ? 'Interrumpido' : 'Restringido') + '\n' + tc(r.o.DISTRITO) + ' · ' + (r.o.RED_AFECTADA || '') + ' · ' + (r.o.TRAMO_AFECADO || '') + '\n' + (HOY - r.f) + ' ' + pl(HOY - r.f, 'día', 'días') + ' sin resolver');
     const usados = [];
     Object.entries(porDist).filter(([, x]) => x.n >= MIN_ROTULO_DISTRITO).sort((a, b) => b[1].n - a[1].n).forEach(([k, x]) => {
@@ -597,7 +617,10 @@ function pintarMapa(){
       rotulo(cx, cy, tc(x.nom) + ' · ' + x.n, false);
     });
     tit = nomDep(UI.dep) + ': emergencias no resueltas por distrito';
+    const circ = d => { const r = radio(d), R = radio(30); return `<svg width="${r * 2 + 2}" height="${R * 2 + 2}" style="vertical-align:middle"><circle cx="${r + 1}" cy="${R + 1}" r="${r}" fill="none" stroke="#9aa5b4"/></svg>`; };
     ley = `<span><i class="pt" style="background:var(--c-restr)"></i>Restringido</span><span><i class="pt" style="background:var(--c-interr)"></i>Interrumpido</span><span><i class="grad"></i>no resueltas por distrito</span>` +
+          `<span>Tamaño = días sin resolver: ${[7, 15, 30].map(d => circ(d) + ' ' + d).join('  ')} días</span>` +
+          `<span><svg width="18" height="18" style="vertical-align:middle"><circle cx="9" cy="9" r="4.5" fill="var(--c-restr)"/><circle cx="9" cy="9" r="7.4" fill="none" stroke="#7A1F1F" stroke-width="1.6"/></svg>más de ${UI.umbral} días</span>` +
           `<span>Se rotulan los distritos con ${MIN_ROTULO_DISTRITO} o más; el detalle de cada punto aparece al pasar el cursor.</span>` +
           (GEO.distCargando ? '<span>Cargando límites distritales…</span>' : '') +
           (pts.length < pend.length ? `<span>${pend.length - pts.length} sin coordenadas válidas no se muestran.</span>` : '');
