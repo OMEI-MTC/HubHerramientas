@@ -484,8 +484,6 @@ function dibujar(){
         <table><thead><tr><th>Puente</th><th>Departamento</th><th>Unidad · Responsable</th><th>Tipo</th><th>Long. (m)</th><th>Condición</th><th>Situación</th><th>Estado situacional</th></tr></thead><tbody>${filas || '<tr><td colspan="8" class="nota">Sin puentes para los filtros elegidos.</td></tr>'}</tbody></table>
         ${R.length > 10 ? `<div class="ver"><button type="button" class="link" id="ver-todo">${verTodo ? 'Mostrar solo los primeros 10' : 'Ver la lista completa (' + fmt(R.length) + ')'}</button></div>` : ''}
       </div>
-      ${ctrl.Advertencias ? `<p class="nota">Observaciones de la última carga: ${esc(ctrl.Advertencias)}</p>` : ''}
-      ${ctrl.Resultado && ctrl.Resultado !== 'Actualizado' ? `<p class="nota error">${esc(ctrl.Resultado)}</p>` : ''}
     </div>`;
 }
 
