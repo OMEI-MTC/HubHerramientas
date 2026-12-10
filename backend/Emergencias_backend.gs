@@ -239,6 +239,7 @@ function leerConfig_() {
     plazo: Number(mapa['Plazo de atención por defecto (días)']) || 2,
     inicioPeriodo: aFecha_(mapa['Inicio del periodo por defecto']),
     nombrePeriodo: String(mapa['Nombre del periodo por defecto'] || '').trim(),
+    notaPeriodo: String(mapa['Nota del inicio del periodo'] || '').trim(),
     priorizados: priorizados
   };
 }
@@ -366,6 +367,7 @@ function doGet() {
       plazoDias: cfg.plazo,
       inicioPeriodo: cfg.inicioPeriodo instanceof Date ? iso_(cfg.inicioPeriodo) : '',
       nombrePeriodo: cfg.nombrePeriodo,
+      notaPeriodo: cfg.notaPeriodo,
       departamentosPriorizados: cfg.priorizados
     },
     observacionesCalidad: calidad,

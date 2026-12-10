@@ -301,13 +301,15 @@ function pintar(){
       <p class="d">Acumulado diario desde el ${fmt(ini)} · la distancia entre las dos líneas son las que siguen sin resolver</p>
       ${graficoAcumulado(P, ini, fen)}
       <div class="leyenda"><span><i style="background:#5F5E5A"></i>Ocurridas</span><span><i style="background:var(--c-aten)"></i>Resueltas</span>
-        ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div></div>
+        ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div>
+      ${fen != null && fen > ini && fen <= FDATOS && CFG.notaPeriodo ? `<p class="nota">${esc(CFG.notaPeriodo)}</p>` : ''}</div>
 
     <div class="caja"><h2>Nuevas y resueltas por semana</h2>
       <p class="d">Cuando la barra azul supera a la gris, se resolvieron más emergencias de las que ocurrieron</p>
       ${graficoSemanal(P, ini, fen)}
       <div class="leyenda"><span><i style="background:var(--c-nuevas)"></i>Nuevas</span><span><i style="background:var(--c-aten)"></i>Resueltas</span>
-        ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div></div>
+        ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div>
+      ${fen != null && fen > ini && fen <= FDATOS && CFG.notaPeriodo ? `<p class="nota">${esc(CFG.notaPeriodo)}</p>` : ''}</div>
 
     <div class="caja"><h2>Por departamento</h2>
       <p class="d">Emergencias ocurridas desde el ${fmt(ini)} · ${(CFG.departamentosPriorizados || []).length ? 'primero los departamentos priorizados, luego ' : ''}ordenado por las que siguen sin resolver</p>
