@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.8.5/dist/d3.min.js"></script>
 <style>
   *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
   :root {
@@ -74,6 +75,19 @@
   .dep.sel { background:var(--blue-lt); box-shadow:inset 0 0 0 1px var(--blue); }
   .dep.dim { opacity:.35; }
   .ayuda { font-size:12px; color:var(--text-3); }
+  /* Mapa junto a las barras por departamento */
+  .dep-wrap { display:grid; grid-template-columns:minmax(0,0.85fr) minmax(0,1.15fr); gap:20px; align-items:start; }
+  .mapa-tit { font-size:12.5px; font-weight:600; color:var(--text-2); margin-bottom:4px; }
+  .mapa svg { width:100%; height:auto; display:block; }
+  .mapa path.dpto { cursor:pointer; stroke:#fff; stroke-width:.7; }
+  .mapa path.dpto:hover { stroke:#0C447C; stroke-width:1.4; }
+  .mapa path.dist { stroke:#fff; stroke-width:.5; }
+  .mapa text { pointer-events:none; font-family:var(--sans); paint-order:stroke; stroke:#fff; stroke-linejoin:round; }
+  .mapa-ley { font-size:11px; color:var(--text-3); display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin-top:6px; }
+  .mapa-ley i { display:inline-block; width:11px; height:9px; border-radius:2px; vertical-align:-1px; margin-right:4px; }
+  .mapa-ley i.grad { width:64px; background:linear-gradient(90deg,#B5D4F4,#0C447C); }
+  .mapa-ley i.pt { width:8px; height:8px; border-radius:50%; }
+  @media (max-width:900px){ .dep-wrap { grid-template-columns:minmax(0,1fr); } .mapa { max-width:420px; margin:0 auto; width:100%; } }
   .dep .pista { display:flex; height:14px; }
   .dep .pista span { display:block; height:100%; }
   .dep .txt { color:var(--text-2); }
@@ -283,7 +297,7 @@ function pintar(){
 
     <div class="caja"><h2>Por departamento</h2>
       <p class="d">Emergencias ocurridas desde el ${fmt(ini)} · ${(CFG.departamentosPriorizados || []).length ? 'primero los departamentos priorizados, luego ' : ''}ordenado por las que siguen en atención</p>
-      ${graficoDepartamentos(alcanceSinDep())}
+      <div class="dep-wrap"><div class="mapa" id="mapa"></div><div>${graficoDepartamentos(alcanceSinDep())}</div></div>
       <div class="leyenda"><span><i style="background:var(--c-aten)"></i>Atendidas</span><span><i style="background:var(--c-restr)"></i>En atención, restringido</span><span><i style="background:var(--c-interr)"></i>En atención, interrumpido</span><span>«días» = tiempo promedio en atención de las que siguen pendientes</span></div>
       <span class="ayuda">${UI.dep ? 'Haz clic en ' + esc(nomDep(UI.dep)) + ' para volver a ver todos los departamentos, o en otro departamento para cambiar el filtro.' : 'Haz clic en un departamento para filtrar toda la página por ese departamento.'}</span></div>
 
@@ -295,6 +309,7 @@ function pintar(){
   if (fd) fd.addEventListener('change', e => { const d = diaDe(e.target.value); if (d != null && d <= FDATOS){ UI.desde = d; pintar(); } });
   document.getElementById('f-dep').addEventListener('change', e => { UI.dep = e.target.value; pintar(); });
   document.getElementById('f-plazo').addEventListener('change', e => { UI.plazo = Number(e.target.value); pintar(); });
+  pintarMapa();
 }
 
 // ── Barra de estado (atendidas | en atención: restringido · interrumpido) ──
@@ -466,14 +481,130 @@ document.getElementById('btn-excel').addEventListener('click', () => {
   XLSX.writeFile(wb, 'emergencias_viales_' + isoDia(HOY) + '.xlsx');
 });
 
-// Clic en un departamento del gráfico: filtro único (otro clic en el mismo lo quita)
+// ── Mapa por departamento (y por distrito al elegir uno) ───────────────────
+// Contornos: GeoJSON públicos de departamentos y distritos del Perú (juaneladio/peru-geojson),
+// servidos por jsDelivr como las demás librerías. El distrital se carga solo al elegir un departamento.
+const GEO_DEP = 'https://cdn.jsdelivr.net/gh/juaneladio/peru-geojson@master/peru_departamental_simple.geojson';
+const GEO_DIST = 'https://cdn.jsdelivr.net/gh/juaneladio/peru-geojson@master/peru_distrital_simple.geojson';
+const MIN_ROTULO_DISTRITO = 2;   // se rotulan solo los distritos con 2 o más emergencias en atención
+let GEO = { dep:null, dist:null, depError:false, distCargando:false };
+const normGeo = s => String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const propGeo = (f, re) => { const k = Object.keys(f.properties || {}).find(k => re.test(k)); return normGeo(k ? f.properties[k] : ''); };
+const depDe = f => propGeo(f, /DEP/i), distDe = f => propGeo(f, /DIST/i);
+const tc = s => String(s || '').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase())
+  .replace(/ (De|Del|Las|Los|Y)(?= )/g, m => m.toLowerCase());
+const coord = v => { if (typeof v === 'number') return isFinite(v) ? v : null; const n = Number(String(v ?? '').trim().replace(',', '.')); return String(v ?? '').trim() !== '' && isFinite(n) ? n : null; };
+const lonLat = r => { const lo = coord(r.o.LONGITUD), la = coord(r.o.LATITUD); return lo == null || la == null ? null : [lo, la]; };
+const colorEsc = (v, m) => v ? d3.interpolateRgb('#B5D4F4', '#0C447C')(Math.sqrt(v / Math.max(m, 1))) : '#EAF1F8';
+
+// d3 espera los anillos exteriores en sentido horario; si un polígono viene al revés
+// (área mayor a media esfera), se invierten sus anillos para que no cubra todo el mapa.
+function corregirSentido(gj){
+  (gj.features || []).forEach(f => {
+    const g = f.geometry; if (!g) return;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    polys.forEach(rings => {
+      if (d3.geoArea({ type:'Polygon', coordinates:[rings[0]] }) > 2 * Math.PI) rings.forEach(r => r.reverse());
+    });
+  });
+  return gj;
+}
+async function cargarGeo(url){ const r = await fetch(url); if (!r.ok) throw new Error(r.status); return corregirSentido(await r.json()); }
+function iniciarMapa(){
+  if (typeof d3 === 'undefined'){ GEO.depError = true; return; }
+  cargarGeo(GEO_DEP).then(j => { GEO.dep = j; if (RESP) pintarMapa(); }).catch(() => { GEO.depError = true; if (RESP) pintarMapa(); });
+}
+function cargarDistritos(){
+  if (GEO.dist || GEO.distCargando) return;
+  GEO.distCargando = true;
+  cargarGeo(GEO_DIST).then(j => { GEO.dist = j; }).catch(() => { GEO.dist = { features:[] }; })
+    .finally(() => { GEO.distCargando = false; if (RESP) pintarMapa(); });
+}
+
+function pintarMapa(){
+  const cont = document.getElementById('mapa');
+  if (!cont) return;
+  if (GEO.depError || typeof d3 === 'undefined'){ cont.innerHTML = '<p class="nota">No se pudo cargar el mapa. El gráfico de barras funciona igual.</p>'; return; }
+  if (!GEO.dep){ cont.innerHTML = '<p class="nota">Cargando mapa…</p>'; return; }
+  const P = alcanceSinDep(), W = 300, H = 400;
+  const porDep = {};
+  P.forEach(r => { const d = normGeo(r.dep); porDep[d] = porDep[d] || { tot:0, pend:0 }; porDep[d].tot++; if (r.est !== 'NORMAL') porDep[d].pend++; });
+  const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img');
+  const gA = svg.append('g'), gB = svg.append('g'), gP = svg.append('g'), gT = svg.append('g');
+  const rotulo = (x, y, txt, fuerte) => gT.append('text')
+      .attr('x', Math.min(Math.max(x, String(txt).length * (fuerte ? 3.2 : 2.6) + 3), W - String(txt).length * (fuerte ? 3.2 : 2.6) - 3)).attr('text-anchor', 'middle')
+      .attr('y', Math.min(Math.max(y, 12), H - 4)).attr('font-size', fuerte ? 10.5 : 9).attr('font-weight', fuerte ? 600 : 400).attr('fill', fuerte ? '#42506a' : '#7a879a')
+      .attr('stroke-width', fuerte ? 2.6 : 2.2).text(txt);
+  // (x e y se limitan para que el rótulo no se salga del recuadro)
+  let tit, ley;
+
+  if (!UI.dep){
+    const maxP = Math.max(1, ...Object.values(porDep).map(x => x.pend));
+    const pr = d3.geoMercator().fitExtent([[6, 6], [W - 6, H - 6]], GEO.dep), pa = d3.geoPath(pr);
+    gA.selectAll('path').data(GEO.dep.features).join('path').attr('class', 'dpto').attr('d', pa)
+      .attr('data-dep', f => depDe(f))
+      .attr('fill', f => { const x = porDep[depDe(f)]; return x ? colorEsc(x.pend, maxP) : '#F1F1EF'; })
+      .append('title').text(f => { const d = depDe(f), x = porDep[d]; return nomDep(d) + ': ' + (x ? x.pend + ' en atención de ' + x.tot + ' ocurridas' : 'sin emergencias'); });
+    GEO.dep.features.forEach(f => { const x = porDep[depDe(f)]; if (!x || !x.pend) return; const [cx, cy] = pa.centroid(f); rotulo(cx, cy + 4, x.pend, true); });
+    tit = 'Emergencias en atención por departamento';
+    ley = `<span><i style="background:#EAF1F8;border:0.5px solid #d5dde8"></i>0</span><span><i class="grad"></i>1 a ${maxP}</span><span><i style="background:#F1F1EF;border:0.5px solid #d5dde8"></i>sin emergencias</span><span>La cifra es el número de emergencias en atención.</span>`;
+  } else {
+    cargarDistritos();
+    const fDep = GEO.dep.features.find(f => depDe(f) === normGeo(UI.dep));
+    const pend = P.filter(r => r.dep === UI.dep && r.est !== 'NORMAL');
+    const pts = pend.filter(r => lonLat(r));
+    // Encuadre: el departamento y todos sus puntos (por si alguna coordenada cae fuera del contorno)
+    const base = { type:'FeatureCollection', features: (fDep ? [fDep] : []).concat(pts.map(r => ({ type:'Feature', geometry:{ type:'Point', coordinates:lonLat(r) } }))) };
+    const pr = d3.geoMercator().fitExtent([[12, 12], [W - 12, H - 12]], base), pa = d3.geoPath(pr);
+    const porDist = {};
+    pend.forEach(r => { const k = normGeo(r.o.DISTRITO); porDist[k] = porDist[k] || { n:0, nom:r.o.DISTRITO, xs:[], ys:[] }; porDist[k].n++;
+      const ll = lonLat(r); if (ll){ const [x, y] = pr(ll); porDist[k].xs.push(x); porDist[k].ys.push(y); } });
+    const maxD = Math.max(1, ...Object.values(porDist).map(x => x.n));
+    const dists = GEO.dist ? GEO.dist.features.filter(f => depDe(f) === normGeo(UI.dep)) : [];
+    if (dists.length){
+      gA.selectAll('path').data(dists).join('path').attr('class', 'dist').attr('d', pa).attr('fill', f => colorEsc(porDist[distDe(f)]?.n || 0, maxD))
+        .append('title').text(f => tc(distDe(f)) + ': ' + (porDist[distDe(f)]?.n || 0) + ' en atención');
+    } else if (fDep){ gA.append('path').datum(fDep).attr('d', pa).attr('fill', '#EAF1F8'); }
+    if (fDep) gB.append('path').datum(fDep).attr('d', pa).attr('fill', 'none').attr('stroke', '#0C447C').attr('stroke-width', 1.2).attr('stroke-opacity', .7);
+    gP.selectAll('circle').data(pts).join('circle')
+      .attr('cx', r => pr(lonLat(r))[0]).attr('cy', r => pr(lonLat(r))[1])
+      .attr('r', r => r.est === 'INTERRUMPIDO' ? 5.5 : 3.8).attr('fill', r => r.est === 'INTERRUMPIDO' ? 'var(--c-interr)' : 'var(--c-restr)')
+      .attr('stroke', '#fff').attr('stroke-width', .9)
+      .append('title').text(r => r.cod + ' · ' + (r.est === 'INTERRUMPIDO' ? 'Interrumpido' : 'Restringido') + '\n' + tc(r.o.DISTRITO) + ' · ' + (r.o.RED_AFECTADA || '') + ' · ' + (r.o.TRAMO_AFECADO || '') + '\n' + (HOY - r.f) + ' ' + pl(HOY - r.f, 'día', 'días') + ' en atención');
+    const usados = [];
+    Object.entries(porDist).filter(([, x]) => x.n >= MIN_ROTULO_DISTRITO).sort((a, b) => b[1].n - a[1].n).forEach(([k, x]) => {
+      const f = dists.find(f => distDe(f) === k);
+      let cx, cy;
+      if (f){ [cx, cy] = pa.centroid(f); } else if (x.xs.length){ cx = d3.mean(x.xs); cy = d3.mean(x.ys) - 9; } else return;
+      for (const u of usados) if (Math.abs(u[0] - cx) < 50 && Math.abs(u[1] - cy) < 12) cy = u[1] + 12;
+      usados.push([cx, cy]);
+      rotulo(cx, cy, tc(x.nom) + ' · ' + x.n, false);
+    });
+    tit = nomDep(UI.dep) + ': emergencias en atención por distrito';
+    ley = `<span><i class="pt" style="background:var(--c-restr)"></i>Restringido</span><span><i class="pt" style="background:var(--c-interr)"></i>Interrumpido</span><span><i class="grad"></i>en atención por distrito</span>` +
+          `<span>Se rotulan los distritos con ${MIN_ROTULO_DISTRITO} o más; el detalle de cada punto aparece al pasar el cursor.</span>` +
+          (GEO.distCargando ? '<span>Cargando límites distritales…</span>' : '') +
+          (pts.length < pend.length ? `<span>${pend.length - pts.length} sin coordenadas válidas no se muestran.</span>` : '');
+  }
+  cont.innerHTML = `<div class="mapa-tit">${esc(tit)}</div>`;
+  cont.appendChild(svg.node());
+  cont.insertAdjacentHTML('beforeend', `<div class="mapa-ley">${ley}</div>`);
+}
+
+// Clic en un departamento del gráfico o del mapa: filtro único (otro clic en el mismo lo quita)
 document.addEventListener('click', e => {
-  const b = e.target.closest('.dep[data-dep]');
+  const b = e.target.closest('.dep[data-dep], path.dpto[data-dep]');
   if (!b) return;
-  UI.dep = UI.dep === b.dataset.dep ? '' : b.dataset.dep;
+  let d = b.dataset.dep;
+  if (b.tagName.toLowerCase() === 'path'){
+    d = alcanceSinDep().find(r => normGeo(r.dep) === d)?.dep;   // nombre del mapa → nombre de la fuente
+    if (!d) return;                                              // sin emergencias en el periodo: no filtra
+  }
+  UI.dep = UI.dep === d ? '' : d;
   pintar();
 });
 
+iniciarMapa();
 cargar();
 </script>
 </body>
