@@ -16,6 +16,7 @@ Las páginas son archivos HTML que no guardan datos: los leen de hojas de cálcu
 ├── intervenciones-mtc.html    Panel integral de intervenciones del MTC
 ├── departamentales.html       Carpetas departamentales (Ayuda Memoria y listados)
 ├── puentes.html               Puentes MTC (inventario nacional y estado situacional de los puentes malos o críticos)
+├── emergencias.html           Emergencias viales por lluvias (Red Vial Nacional; aún no enlazada en la portada)
 ├── assets/
 │   ├── img/                   Logo y foto de portada
 │   └── iconos/                Íconos de los indicadores de la portada
@@ -35,6 +36,7 @@ Las páginas activas están en la raíz a propósito: su dirección web es la qu
 | `intervenciones-mtc.html` | Google Sheet "Carpeta_Departamental" (pestaña Actual) y la Hoja de Ruta | — |
 | `departamentales.html` | Google Sheets "Carpeta_Departamental" y "Datos_departamentales" | — |
 | `puentes.html` | Google Sheet "Puentes – Consolidado" (pestañas Inventario y Control) | Apps Script de Puentes (estado situacional, fase beta) |
+| `emergencias.html` | Aplicación web del Apps Script del Sheet "Emergencias viales – Consolidado" (Drive OGAME › Bases OMEI › Modulo Emergencias), que copia a diario a las 16:30 la hoja de la Oficina de Defensa Nacional | — (solo lectura) |
 | `beta/registro-intervenciones.html` | Apps Script del Sheet "Base de Intervenciones MTC" (en prueba; sin URL configurada funciona en modo demo) | Apps Script de Intervenciones MTC (registro del corte) |
 
 Las direcciones de cada hoja están al inicio del código de cada página, en un bloque de configuración.

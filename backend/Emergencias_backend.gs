@@ -1,0 +1,408 @@
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ * EMERGENCIAS VIALES POR LLUVIAS — Consolidado OGAME (módulo aparte del Hub)
+ * Apps Script del Sheet «Emergencias viales – Consolidado»
+ * (Drive OGAME › Bases OMEI › Modulo Emergencias)
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * QUÉ HACE
+ *   1. Lee la hoja de Defensa Nacional (ID y pestaña en «Configuración»).
+ *      Solo la lee: nunca escribe en ella.
+ *   2. Verifica que estén las columnas que usa el Hub (por NOMBRE, no por
+ *      posición). Si falta alguna, no toca «Datos» (el Hub sigue con la última
+ *      carga buena) y deja el error en «Log» y «Estado».
+ *   3. Si la data cambió respecto de la carga anterior, la copia en «Datos» y
+ *      marca «Datos actualizados al» con la fecha y hora de la carga. Si no
+ *      cambió, solo registra la verificación: así el Hub no aparenta tener
+ *      datos frescos cuando Defensa Nacional no actualizó.
+ *   4. Reescribe «Calidad» con las observaciones de la data tal como viene
+ *      (no corrige nada: los errores se corrigen en la fuente).
+ *   5. Agrega una fila al «Log» en cada ejecución.
+ *
+ * CUÁNDO
+ *   - Automático: una vez al día a la hora de «Configuración» (16:30). Se
+ *     instala con el menú Emergencias › Instalar actualización diaria.
+ *     Google lo ejecuta dentro de un margen de ±15 minutos de esa hora.
+ *   - Manual: menú Emergencias › Actualizar ahora.
+ *
+ * LECTURA DESDE EL HUB
+ *   doGet() publica en JSON: estado de la carga, configuración (plazo,
+ *   periodo, departamentos priorizados), cantidad de observaciones de calidad
+ *   y los datos. Se publica como aplicación web:
+ *   Implementar → Nueva implementación → Aplicación web
+ *   (Ejecutar como: yo · Quién tiene acceso: cualquier usuario).
+ *   Cambios posteriores: Gestionar implementaciones → lápiz → Nueva versión.
+ */
+
+// ── CONFIGURACIÓN FIJA ─────────────────────────────────────────────────────
+var EMG = {
+  ZONA: 'America/Lima',
+  HOJA_DATOS: 'Datos',
+  HOJA_ESTADO: 'Estado',
+  HOJA_CONFIG: 'Configuración',
+  HOJA_CALIDAD: 'Calidad',
+  HOJA_LOG: 'Log',
+  PROP_HASH: 'EMG_HASH_DATOS',
+  FUNCION_DIARIA: 'actualizarAutomatico',
+
+  // Columnas que debe traer la hoja de Defensa Nacional (nombres exactos,
+  // incluidos los de la fuente: DEPARTEMENTO, TRAMO_AFECADO).
+  COLUMNAS_OBLIGATORIAS: [
+    'CODIGO_REPORTE', 'FECHA', 'EVENTO', 'DEPARTEMENTO', 'PROVINCIA',
+    'DISTRITO', 'RED_AFECTADA', 'TRAMO_AFECADO', 'SECTOR_AFECTADO',
+    'HECHOS', 'NOVEDADES', 'FUENTE', 'ESTADO_INICIAL', 'FECHA_CIERRE',
+    'ESTADO_ACTUAL', 'LATITUD', 'LONGITUD'
+  ],
+  COLUMNAS_FECHA: ['FECHA', 'FECHA_CIERRE'],
+  COLUMNAS_NUMERO: ['LATITUD', 'LONGITUD'],
+  COLUMNAS_ESTADO: ['ESTADO_INICIAL', 'ESTADO_ACTUAL'],
+  ESTADOS_VALIDOS: ['INTERRUMPIDO', 'RESTRINGIDO', 'NORMAL'],
+
+  // Columnas que se envían al Hub (doGet).
+  COLUMNAS_HUB: [
+    'CODIGO_REPORTE', 'FECHA', 'EVENTO', 'DEPARTEMENTO', 'PROVINCIA',
+    'DISTRITO', 'RED_AFECTADA', 'TRAMO_AFECADO', 'SECTOR_AFECTADO',
+    'HECHOS', 'NOVEDADES', 'FUENTE', 'ESTADO_INICIAL', 'FECHA_CIERRE',
+    'ESTADO_ACTUAL', 'LATITUD', 'LONGITUD'
+  ],
+
+  // Límites aproximados del Perú para revisar coordenadas.
+  LAT_MIN: -18.5, LAT_MAX: 0.1, LON_MIN: -81.5, LON_MAX: -68.5
+};
+
+// ── MENÚ ───────────────────────────────────────────────────────────────────
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Emergencias')
+    .addItem('Actualizar ahora', 'actualizarManual')
+    .addSeparator()
+    .addItem('Instalar actualización diaria', 'instalarActualizacionDiaria')
+    .addItem('Quitar actualización diaria', 'quitarActualizacionDiaria')
+    .addToUi();
+}
+
+function actualizarManual() {
+  var r = actualizar_('Manual');
+  SpreadsheetApp.getActive().toast(r.mensaje, 'Emergencias', 8);
+}
+
+function actualizarAutomatico() {
+  actualizar_('Automática');
+}
+
+// ── ACTIVADOR DIARIO ───────────────────────────────────────────────────────
+function instalarActualizacionDiaria() {
+  quitarActivadores_();
+  var cfg = leerConfig_();
+  ScriptApp.newTrigger(EMG.FUNCION_DIARIA)
+    .timeBased()
+    .everyDays(1)
+    .atHour(cfg.hora)
+    .nearMinute(cfg.minuto)
+    .inTimezone(EMG.ZONA)
+    .create();
+  var txt = 'Actualización diaria instalada: ' + pad_(cfg.hora) + ':' +
+            pad_(cfg.minuto) + ' (hora de Lima, ±15 min).';
+  registrarLog_('Configuración', 'OK', '', '', '', '', txt);
+  SpreadsheetApp.getActive().toast(txt, 'Emergencias', 8);
+}
+
+function quitarActualizacionDiaria() {
+  var n = quitarActivadores_();
+  var txt = n ? 'Actualización diaria quitada.' : 'No había actualización diaria instalada.';
+  registrarLog_('Configuración', 'OK', '', '', '', '', txt);
+  SpreadsheetApp.getActive().toast(txt, 'Emergencias', 8);
+}
+
+function quitarActivadores_() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === EMG.FUNCION_DIARIA) {
+      ScriptApp.deleteTrigger(t); n++;
+    }
+  });
+  return n;
+}
+
+// ── CARGA ──────────────────────────────────────────────────────────────────
+function actualizar_(origen) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    return { ok: false, mensaje: 'Hay otra actualización en curso. Intente en un minuto.' };
+  }
+  var ahora = new Date();
+  try {
+    var cfg = leerConfig_();
+    if (!cfg.idOrigen) throw new Error('Falta el ID de la hoja de origen en «Configuración».');
+
+    // 1. Leer la fuente
+    var libro;
+    try {
+      libro = SpreadsheetApp.openById(cfg.idOrigen);
+    } catch (e) {
+      throw new Error('No se pudo abrir la hoja de origen. Revise el ID y que la cuenta OGAME tenga acceso de lector.');
+    }
+    var hoja = libro.getSheetByName(cfg.pestanaOrigen);
+    if (!hoja) throw new Error('La hoja de origen no tiene la pestaña «' + cfg.pestanaOrigen + '».');
+    var valores = hoja.getDataRange().getValues();
+    if (valores.length < 2) throw new Error('La pestaña de origen no tiene datos.');
+
+    var cab = valores[0].map(function (h) { return String(h).trim(); });
+    var faltan = EMG.COLUMNAS_OBLIGATORIAS.filter(function (c) { return cab.indexOf(c) < 0; });
+    if (faltan.length) {
+      throw new Error('Faltan columnas en la fuente: ' + faltan.join(', ') +
+                      '. No se actualizó «Datos»; el Hub sigue con la última carga.');
+    }
+
+    // 2. Normalizar (sin corregir el contenido)
+    var idx = {};
+    cab.forEach(function (h, i) { idx[h] = i; });
+    var iCod = idx.CODIGO_REPORTE;
+    var filas = [];
+    for (var r = 1; r < valores.length; r++) {
+      var fila = valores[r];
+      var vacia = fila.every(function (v) { return v === '' || v === null; });
+      if (vacia) continue;
+      fila = fila.map(function (v) { return typeof v === 'string' ? v.trim() : v; });
+      EMG.COLUMNAS_FECHA.forEach(function (c) { fila[idx[c]] = aFecha_(fila[idx[c]]); });
+      EMG.COLUMNAS_NUMERO.forEach(function (c) { fila[idx[c]] = aNumero_(fila[idx[c]]); });
+      EMG.COLUMNAS_ESTADO.forEach(function (c) { fila[idx[c]] = String(fila[idx[c]] || '').toUpperCase(); });
+      filas.push(fila);
+    }
+
+    // 3. ¿Cambió la data?
+    var hash = huella_(cab, filas);
+    var props = PropertiesService.getScriptProperties();
+    var cambio = props.getProperty(EMG.PROP_HASH) !== hash;
+
+    var nuevos = 0, cambiosEstado = 0;
+    if (cambio) {
+      var previo = estadosPrevios_();
+      var iEst = idx.ESTADO_ACTUAL;
+      filas.forEach(function (f) {
+        var cod = String(f[iCod]);
+        if (!(cod in previo)) nuevos++;
+        else if (previo[cod] !== f[iEst]) cambiosEstado++;
+      });
+      escribirDatos_(cab, filas);
+      props.setProperty(EMG.PROP_HASH, hash);
+    }
+
+    // 4. Calidad
+    var obs = revisarCalidad_(cab, idx, filas, ahora);
+    escribirCalidad_(obs);
+
+    // 5. Estado y Log
+    var resultado = cambio ? 'Datos actualizados' : 'Sin cambios en la fuente';
+    escribirEstado_({
+      actualizados: cambio ? ahora : null,
+      verificacion: ahora,
+      resultado: resultado,
+      filas: filas.length,
+      origen: libro.getName() + ' › ' + cfg.pestanaOrigen
+    });
+    registrarLog_(origen, resultado, filas.length, cambio ? nuevos : '',
+                  cambio ? cambiosEstado : '', obs.length, '');
+    return { ok: true, mensaje: resultado + ': ' + filas.length + ' filas, ' +
+             obs.length + ' observaciones de calidad.' };
+
+  } catch (e) {
+    escribirEstado_({ actualizados: null, verificacion: ahora, resultado: 'Error: ' + e.message });
+    registrarLog_(origen, 'Error', '', '', '', '', e.message);
+    return { ok: false, mensaje: 'Error: ' + e.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ── LECTURA DE CONFIGURACIÓN ───────────────────────────────────────────────
+function leerConfig_() {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_CONFIG);
+  var v = h.getDataRange().getValues();
+  var mapa = {}, priorizados = [], enLista = false;
+  v.forEach(function (f) {
+    var a = String(f[0] || '').trim();
+    if (!a) return;
+    if (a === 'Departamentos priorizados') { enLista = true; return; }
+    if (enLista) priorizados.push(a.toUpperCase());
+    else mapa[a] = f[1];
+  });
+  var hora = mapa['Hora de actualización automática'];
+  var hh = 16, mm = 30;
+  if (hora instanceof Date) { hh = hora.getHours(); mm = hora.getMinutes(); }
+  else if (/^\d{1,2}:\d{2}$/.test(String(hora || '').trim())) {
+    var p = String(hora).trim().split(':'); hh = +p[0]; mm = +p[1];
+  }
+  return {
+    idOrigen: String(mapa['ID de la hoja de origen'] || '').trim(),
+    pestanaOrigen: String(mapa['Pestaña de origen'] || '').trim(),
+    hora: hh, minuto: mm,
+    plazo: Number(mapa['Plazo de atención por defecto (días)']) || 2,
+    inicioPeriodo: aFecha_(mapa['Inicio del periodo por defecto']),
+    nombrePeriodo: String(mapa['Nombre del periodo por defecto'] || '').trim(),
+    priorizados: priorizados
+  };
+}
+
+// ── ESCRITURA ──────────────────────────────────────────────────────────────
+function escribirDatos_(cab, filas) {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_DATOS);
+  h.clearContents();
+  var necesarias = filas.length + 1;
+  if (h.getMaxRows() < necesarias) h.insertRowsAfter(h.getMaxRows(), necesarias - h.getMaxRows());
+  if (h.getMaxColumns() < cab.length) h.insertColumnsAfter(h.getMaxColumns(), cab.length - h.getMaxColumns());
+  h.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold');
+  if (filas.length) h.getRange(2, 1, filas.length, cab.length).setValues(filas);
+  EMG.COLUMNAS_FECHA.forEach(function (c) {
+    var col = cab.indexOf(c) + 1;
+    if (col > 0) h.getRange(2, col, Math.max(filas.length, 1), 1).setNumberFormat('dd/mm/yyyy');
+  });
+  h.setFrozenRows(1);
+}
+
+function escribirEstado_(e) {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_ESTADO);
+  if (e.actualizados) h.getRange('B2').setValue(e.actualizados).setNumberFormat('dd/mm/yyyy hh:mm');
+  h.getRange('B3').setValue(e.verificacion).setNumberFormat('dd/mm/yyyy hh:mm');
+  h.getRange('B4').setValue(e.resultado);
+  if (e.filas !== undefined) h.getRange('B5').setValue(e.filas);
+  if (e.origen) h.getRange('B6').setValue(e.origen);
+}
+
+function escribirCalidad_(obs) {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_CALIDAD);
+  if (h.getLastRow() > 1) h.getRange(2, 1, h.getLastRow() - 1, 5).clearContent();
+  if (!obs.length) return;
+  if (h.getMaxRows() < obs.length + 1) h.insertRowsAfter(h.getMaxRows(), obs.length + 1 - h.getMaxRows());
+  h.getRange(2, 1, obs.length, 5).setValues(obs);
+}
+
+function registrarLog_(origen, resultado, filas, nuevos, cambios, calidad, detalle) {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_LOG);
+  h.appendRow([new Date(), origen, resultado, filas, nuevos, cambios, calidad, detalle]);
+}
+
+function estadosPrevios_() {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_DATOS);
+  var m = {};
+  if (h.getLastRow() < 2) return m;
+  var v = h.getDataRange().getValues();
+  var c = v[0].map(String), iC = c.indexOf('CODIGO_REPORTE'), iE = c.indexOf('ESTADO_ACTUAL');
+  if (iC < 0 || iE < 0) return m;
+  for (var r = 1; r < v.length; r++) m[String(v[r][iC])] = String(v[r][iE]).toUpperCase();
+  return m;
+}
+
+// ── CALIDAD (se reporta, no se corrige) ────────────────────────────────────
+function revisarCalidad_(cab, idx, filas, ahora) {
+  var obs = [], vistos = {};
+  var hoy = new Date(ahora); hoy.setHours(23, 59, 59, 999);
+  var add = function (cod, txt, campo, valor) {
+    obs.push([cod, txt, campo, valor instanceof Date ? fmt_(valor) : (valor === null ? '' : valor), ahora]);
+  };
+  filas.forEach(function (f) {
+    var cod = String(f[idx.CODIGO_REPORTE] || '');
+    var fe = f[idx.FECHA], fc = f[idx.FECHA_CIERRE];
+    var ei = f[idx.ESTADO_INICIAL], ea = f[idx.ESTADO_ACTUAL];
+    var lat = f[idx.LATITUD], lon = f[idx.LONGITUD];
+
+    if (!cod) add('(sin código)', 'Fila sin código de reporte', 'CODIGO_REPORTE', '');
+    else if (vistos[cod]) add(cod, 'Código repetido', 'CODIGO_REPORTE', cod);
+    vistos[cod] = true;
+
+    if (!(fe instanceof Date)) add(cod, 'Fecha del evento vacía o no válida', 'FECHA', fe);
+    else if (fe > hoy) add(cod, 'Fecha del evento futura', 'FECHA', fe);
+
+    if (fc !== '' && fc !== null && !(fc instanceof Date)) add(cod, 'Fecha de cierre no válida', 'FECHA_CIERRE', fc);
+    if (fc instanceof Date) {
+      if (fc > hoy) add(cod, 'Fecha de cierre futura', 'FECHA_CIERRE', fc);
+      if (fe instanceof Date && fc < fe) add(cod, 'Fecha de cierre anterior a la fecha del evento', 'FECHA_CIERRE', fc);
+    }
+
+    if (EMG.ESTADOS_VALIDOS.indexOf(ea) < 0) add(cod, 'Estado actual fuera de la lista (INTERRUMPIDO, RESTRINGIDO, NORMAL)', 'ESTADO_ACTUAL', ea);
+    if (EMG.ESTADOS_VALIDOS.indexOf(ei) < 0) add(cod, 'Estado inicial fuera de la lista (INTERRUMPIDO, RESTRINGIDO, NORMAL)', 'ESTADO_INICIAL', ei);
+    else if (ei === 'NORMAL') add(cod, 'Estado inicial NORMAL (no corresponde a una emergencia)', 'ESTADO_INICIAL', ei);
+
+    if (ea === 'NORMAL' && !(fc instanceof Date)) add(cod, 'Estado NORMAL sin fecha de cierre', 'FECHA_CIERRE', '');
+    if ((ea === 'RESTRINGIDO' || ea === 'INTERRUMPIDO') && fc instanceof Date) add(cod, 'Emergencia en atención con fecha de cierre', 'FECHA_CIERRE', fc);
+
+    if (!f[idx.DEPARTEMENTO]) add(cod, 'Departamento vacío', 'DEPARTEMENTO', '');
+
+    if (typeof lat !== 'number' || typeof lon !== 'number') add(cod, 'Coordenadas vacías o no numéricas', 'LATITUD / LONGITUD', String(lat) + ' / ' + String(lon));
+    else if (lat < EMG.LAT_MIN || lat > EMG.LAT_MAX || lon < EMG.LON_MIN || lon > EMG.LON_MAX)
+      add(cod, 'Coordenadas fuera del Perú', 'LATITUD / LONGITUD', lat + ' / ' + lon);
+  });
+  return obs;
+}
+
+// ── PUBLICACIÓN PARA EL HUB ────────────────────────────────────────────────
+function doGet() {
+  var ss = SpreadsheetApp.getActive();
+  var cfg = leerConfig_();
+  var est = ss.getSheetByName(EMG.HOJA_ESTADO).getRange('B2:B6').getValues();
+  var datos = [];
+  var h = ss.getSheetByName(EMG.HOJA_DATOS);
+  if (h.getLastRow() > 1) {
+    var v = h.getDataRange().getValues();
+    var cab = v[0].map(String);
+    var pos = EMG.COLUMNAS_HUB.map(function (c) { return cab.indexOf(c); });
+    for (var r = 1; r < v.length; r++) {
+      var o = {};
+      EMG.COLUMNAS_HUB.forEach(function (c, i) {
+        var x = pos[i] < 0 ? '' : v[r][pos[i]];
+        o[c] = x instanceof Date ? iso_(x) : x;
+      });
+      datos.push(o);
+    }
+  }
+  var calidad = Math.max(ss.getSheetByName(EMG.HOJA_CALIDAD).getLastRow() - 1, 0);
+  var salida = {
+    estado: {
+      datosActualizadosAl: est[0][0] instanceof Date ? isoHora_(est[0][0]) : '',
+      ultimaVerificacion: est[1][0] instanceof Date ? isoHora_(est[1][0]) : '',
+      resultado: String(est[2][0] || ''),
+      filas: est[3][0]
+    },
+    configuracion: {
+      plazoDias: cfg.plazo,
+      inicioPeriodo: cfg.inicioPeriodo instanceof Date ? iso_(cfg.inicioPeriodo) : '',
+      nombrePeriodo: cfg.nombrePeriodo,
+      departamentosPriorizados: cfg.priorizados
+    },
+    observacionesCalidad: calidad,
+    datos: datos
+  };
+  return ContentService.createTextOutput(JSON.stringify(salida))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ── UTILIDADES ─────────────────────────────────────────────────────────────
+// Fechas de texto: se asume día/mes/año (formato peruano) o año-mes-día.
+function aFecha_(v) {
+  if (v instanceof Date) return v;
+  if (v === '' || v === null || v === undefined) return '';
+  var s = String(v).trim(), m;
+  if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/))) return new Date(+m[3], +m[2] - 1, +m[1]);
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return new Date(+m[1], +m[2] - 1, +m[3]);
+  return s; // se deja tal cual y se reporta en Calidad
+}
+
+function aNumero_(v) {
+  if (typeof v === 'number') return v;
+  var s = String(v || '').trim().replace(',', '.');
+  if (s === '') return '';
+  var n = Number(s);
+  return isNaN(n) ? String(v) : n;
+}
+
+function huella_(cab, filas) {
+  var txt = JSON.stringify([cab, filas.map(function (f) {
+    return f.map(function (x) { return x instanceof Date ? x.getTime() : x; });
+  })]);
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, txt, Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(d);
+}
+
+function iso_(d) { return Utilities.formatDate(d, EMG.ZONA, 'yyyy-MM-dd'); }
+function isoHora_(d) { return Utilities.formatDate(d, EMG.ZONA, "yyyy-MM-dd'T'HH:mm"); }
+function fmt_(d) { return Utilities.formatDate(d, EMG.ZONA, 'dd/MM/yyyy'); }
+function pad_(n) { return (n < 10 ? '0' : '') + n; }

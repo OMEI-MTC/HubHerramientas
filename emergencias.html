@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emergencias viales por lluvias · Hub de Herramientas OGAME</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<style>
+  *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+  :root {
+    --red:#C8102E; --blue:#0055A5; --blue-dk:#003F7D; --blue-lt:#E8F0FA;
+    --white:#fff; --bg:#F2F2F2; --card:#fff; --border:#DDE3EA;
+    --text:#1a1a1a; --text-2:#4a5568; --text-3:#6b7a90;
+    --sans:'DM Sans',system-ui,sans-serif; --r:12px;
+    --c-aten:#185FA5; --c-restr:#EF9F27; --c-interr:#E24B4A; --c-nuevas:#B4B2A9; --c-fen:#C8102E;
+  }
+  body { font-family:var(--sans); background:var(--bg); color:var(--text); font-size:14px; line-height:1.5; min-height:100vh; }
+  .topbar { background:var(--red); display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:12px 28px; min-height:68px; }
+  .topbar-brand { display:flex; align-items:center; gap:12px; }
+  .topbar-logo { width:40px; height:40px; border-radius:7px; overflow:hidden; flex-shrink:0; box-shadow:0 1px 6px rgba(0,0,0,0.25); }
+  .topbar-logo img { width:100%; height:100%; object-fit:cover; display:block; }
+  .topbar-name { font-size:21px; font-weight:700; color:var(--white); line-height:1.15; }
+  .topbar-sub { font-size:12px; color:rgba(255,255,255,0.85); margin-top:2px; }
+  .btn-back { display:flex; align-items:center; gap:7px; background:#003F7D; color:#fff; border-radius:24px; padding:9px 18px; font-size:15px; font-weight:700; text-decoration:none; }
+  .main { padding:28px; }
+  .panel { max-width:1300px; margin:0 auto; background:var(--card); border:1px solid rgba(0,0,0,0.09); border-radius:var(--r); padding:28px 32px; display:flex; flex-direction:column; gap:22px; }
+  .head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; }
+  h1 { font-size:30px; font-weight:700; color:var(--blue); line-height:1.1; }
+  .sub { font-size:14px; color:var(--text-2); margin-top:6px; }
+  .btn { display:inline-flex; align-items:center; gap:7px; padding:10px 16px; border-radius:8px; font-family:inherit; font-size:14px; font-weight:700; cursor:pointer; border:0; min-height:42px; }
+  /* Botón de descarga con la misma estética de Intervenciones MTC */
+  .btn-excel { display:inline-flex; align-items:center; gap:7px; padding:8px 16px; min-height:0; border-radius:8px; font-size:13px; font-weight:600; white-space:nowrap; background:#1D9E75; border:1.5px solid #1D9E75; color:#fff; transition:background .15s; }
+  .btn-excel:hover { background:#0F6E56; border-color:#0F6E56; }
+  .fuente { border-left:4px solid var(--blue); padding:4px 0 4px 14px; display:flex; flex-wrap:wrap; gap:4px 16px; align-items:baseline; }
+  .fuente b { font-size:16px; }
+  .fuente small { font-size:13px; color:var(--text-2); }
+  .filtros { background:#F5F7FA; border-radius:var(--r); padding:14px 20px; display:flex; flex-wrap:wrap; gap:10px 24px; align-items:center; }
+  .filtros label { font-size:13px; font-weight:700; margin-right:8px; }
+  .filtros .f { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+  select, input[type=date] { font-family:inherit; font-size:14px; padding:8px 12px; border:1px solid #C9D2DC; border-radius:8px; background:#fff; min-height:40px; }
+  .resumen { font-size:18px; line-height:1.55; }
+  .resumen b { font-weight:700; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:16px; }
+  .kpi { border:1px solid var(--border); border-radius:var(--r); padding:16px 20px; display:flex; flex-direction:column; gap:2px; }
+  .kpi .t { font-size:13px; font-weight:700; color:var(--text-2); }
+  .kpi .v { font-size:32px; font-weight:700; line-height:1.2; }
+  .kpi .v small { font-size:14px; font-weight:500; color:var(--text-2); }
+  .kpi .n { font-size:13px; color:var(--text-2); }
+  .kpi.aten .v { color:var(--c-aten); }
+  .kpi.pend { border-color:#F3C4CB; background:#FDF1F3; } .kpi.pend .v { color:#A50E26; }
+  .caja { border:1px solid var(--border); border-radius:var(--r); padding:18px 20px; display:flex; flex-direction:column; gap:10px; }
+  .caja h2 { font-size:16px; font-weight:700; }
+  .caja .d { font-size:13px; color:var(--text-2); margin-top:-6px; }
+  .tiempos { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; }
+  .tiempos .t { font-size:13px; font-weight:700; color:var(--text-2); }
+  .tiempos .v { font-size:26px; font-weight:700; }
+  .tiempos .v small { font-size:14px; font-weight:500; color:var(--text-2); }
+  .tiempos .n { font-size:13px; color:var(--text-2); }
+  /* El plazo se edita dentro del texto del indicador: no es un filtro */
+  .plazo { font:inherit; font-weight:700; color:inherit; border:0; border-bottom:1.5px dashed #8a9ab0; border-radius:0; background:transparent; padding:0 2px; min-height:0; cursor:pointer; }
+  .plazo:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  svg text { font-family:var(--sans); }
+  .leyenda { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12.5px; color:var(--text-2); }
+  .leyenda i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+  .leyenda i.lin { height:0; border-top:2px dashed var(--c-fen); border-radius:0; vertical-align:3px; width:14px; }
+  .deps { display:flex; flex-direction:column; gap:4px; }
+  .dep { display:grid; grid-template-columns:130px minmax(0,1fr) 230px; gap:12px; align-items:center; font-size:13px; }
+  .dep .pista { display:flex; height:14px; }
+  .dep .pista span { display:block; height:100%; }
+  .dep .txt { color:var(--text-2); }
+  .dep-sep { border-top:1px solid #B9C6D8; margin:6px 0 8px; }
+  .nota { font-size:12px; color:var(--text-3); }
+  .estado { padding:40px; text-align:center; color:var(--text-2); }
+  .error { color:#A50E26; }
+  @media (max-width:640px){ .main{padding:12px} .panel{padding:20px 16px} .dep{grid-template-columns:90px minmax(0,1fr)} .dep .txt{grid-column:1 / -1; margin-top:-4px} .resumen{font-size:16px} }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-brand">
+    <div class="topbar-logo"><img src="assets/img/mtc.jpg" alt="Logo MTC"></div>
+    <div>
+      <div class="topbar-name">Hub de Herramientas · OGAME</div>
+      <div class="topbar-sub">Oficina General de Articulación, Monitoreo, y Evaluación de Impacto</div>
+    </div>
+  </div>
+  <a class="btn-back" href="index.html">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+    Regresar a página principal
+  </a>
+</header>
+
+<main class="main">
+  <div class="panel">
+    <div class="head">
+      <div>
+        <h1>Emergencias viales por lluvias</h1>
+        <p class="sub">Red Vial Nacional · Fuente: Oficina de Defensa Nacional</p>
+      </div>
+      <button class="btn btn-excel" id="btn-excel" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
+    </div>
+    <div id="contenido"><div class="estado">Cargando información…</div></div>
+  </div>
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// Emergencias viales por lluvias (módulo aparte, aún no enlazado en la portada)
+// Lee la aplicación web del Sheet «Emergencias viales – Consolidado»
+// (Drive OGAME › Bases OMEI › Modulo Emergencias; script backend/Emergencias_backend.gs).
+//
+// Criterios:
+//  - Alcance único: las emergencias OCURRIDAS en el periodo (FECHA desde el
+//    inicio del periodo hasta la fecha de los datos). Todo porcentaje es sobre ellas.
+//  - Atendida = ESTADO_ACTUAL NORMAL. En atención = cualquier otro estado
+//    (RESTRINGIDO = con paso restringido; INTERRUMPIDO = sin paso vehicular).
+//  - Tiempo de atención (atendidas) = FECHA_CIERRE − FECHA, promedio en días enteros.
+//  - Tiempo en atención (pendientes) = fecha de CONSULTA (hoy) − FECHA, promedio
+//    en días enteros: sigue sumando aunque la fuente no se haya actualizado.
+//  - Última semana y gráficos: hasta la fecha de los datos («Datos actualizados al»).
+//  - Los datos se muestran tal como vienen de la fuente (sin corregir).
+// ═══════════════════════════════════════════════════════════════════════════
+const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzEknZlo6i6_JoDVP0ssi9xbydb6rV7EI_DT6CJ3acX7yBeAISgeqLftBzY9z_08NsI/exec';
+const ZONA = 'America/Lima';
+const OPCIONES_PLAZO = [1, 2, 3, 5, 7, 10, 15];
+const NOMBRES_DEP = { AMAZONAS:'Amazonas', ANCASH:'Áncash', APURIMAC:'Apurímac', AREQUIPA:'Arequipa', AYACUCHO:'Ayacucho',
+  CAJAMARCA:'Cajamarca', CALLAO:'Callao', CUSCO:'Cusco', HUANCAVELICA:'Huancavelica', HUANUCO:'Huánuco', ICA:'Ica',
+  JUNIN:'Junín', 'LA LIBERTAD':'La Libertad', LAMBAYEQUE:'Lambayeque', LIMA:'Lima', LORETO:'Loreto',
+  'MADRE DE DIOS':'Madre de Dios', MOQUEGUA:'Moquegua', PASCO:'Pasco', PIURA:'Piura', PUNO:'Puno',
+  'SAN MARTIN':'San Martín', TACNA:'Tacna', TUMBES:'Tumbes', UCAYALI:'Ucayali' };
+
+let RESP = null, REG = [], HOY = 0, FDATOS = 0, CFG = {};
+const UI = { periodo:'fen', desde:null, dep:'', plazo:2 };
+
+// ── Fechas como número de día (UTC) para evitar desfases de zona horaria ───
+const diaDe = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
+const hoyLima = () => diaDe(new Intl.DateTimeFormat('en-CA', { timeZone:ZONA, year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date()));
+const fmt = d => { const x = new Date(d * 864e5); return String(x.getUTCDate()).padStart(2, '0') + '/' + String(x.getUTCMonth() + 1).padStart(2, '0') + '/' + x.getUTCFullYear(); };
+const fmtCorto = d => fmt(d).slice(0, 5);
+const isoDia = d => new Date(d * 864e5).toISOString().slice(0, 10);
+const nomDep = d => NOMBRES_DEP[d] || String(d || '').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const n0 = v => Math.round(v).toLocaleString('es-PE');
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const pl = (n, s, p) => n === 1 ? s : p;
+
+// ── Carga ──────────────────────────────────────────────────────────────────
+async function cargar(){
+  try {
+    const r = await fetch(WEBAPP_URL, { redirect:'follow' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    RESP = await r.json();
+  } catch (e) {
+    document.getElementById('contenido').innerHTML = '<div class="estado error">No se pudo cargar la información de emergencias. Intente nuevamente en unos minutos.</div>';
+    return;
+  }
+  CFG = RESP.configuracion || {};
+  HOY = hoyLima();
+  FDATOS = diaDe(RESP.estado && RESP.estado.datosActualizadosAl) ?? HOY;
+  REG = (RESP.datos || []).map(o => ({
+    o,
+    cod: String(o.CODIGO_REPORTE || ''),
+    f: diaDe(o.FECHA),
+    fc: diaDe(o.FECHA_CIERRE),
+    dep: String(o.DEPARTEMENTO || '').toUpperCase().trim(),
+    est: String(o.ESTADO_ACTUAL || '').toUpperCase().trim()
+  }));
+  UI.plazo = Number(CFG.plazoDias) || 2;
+  UI.periodo = diaDe(CFG.inicioPeriodo) != null ? 'fen' : 'anio';
+  pintar();
+}
+
+// ── Alcance ────────────────────────────────────────────────────────────────
+function inicioPeriodo(){
+  if (UI.periodo === 'fen') return diaDe(CFG.inicioPeriodo);
+  if (UI.periodo === 'anio') return Date.UTC(new Date(FDATOS * 864e5).getUTCFullYear(), 0, 1) / 864e5;
+  return UI.desde ?? diaDe(CFG.inicioPeriodo) ?? FDATOS - 30;
+}
+function alcance(){
+  const ini = inicioPeriodo();
+  return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS && (!UI.dep || r.dep === UI.dep));
+}
+
+// ── Indicadores ────────────────────────────────────────────────────────────
+function indicadores(P){
+  const at = P.filter(r => r.est === 'NORMAL');
+  const pe = P.filter(r => r.est !== 'NORMAL');
+  const interr = pe.filter(r => r.est === 'INTERRUMPIDO').length;
+  const restr = pe.filter(r => r.est === 'RESTRINGIDO').length;
+  const dur = at.filter(r => r.fc != null).map(r => r.fc - r.f);
+  const edad = pe.map(r => HOY - r.f);
+  const prom = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+  const s0 = FDATOS - 6;
+  return {
+    n: P.length, at: at.length, pe: pe.length, interr, restr, otros: pe.length - interr - restr,
+    tAten: prom(dur), tPend: prom(edad), dur,
+    semNuevas: P.filter(r => r.f >= s0 && r.f <= FDATOS).length,
+    semAten: at.filter(r => r.fc != null && r.fc >= s0 && r.fc <= FDATOS).length,
+    semIni: Math.max(s0, inicioPeriodo())
+  };
+}
+
+// ── Pintar ─────────────────────────────────────────────────────────────────
+function pintar(){
+  const P = alcance(), K = indicadores(P), ini = inicioPeriodo();
+  const deps = [...new Set(REG.map(r => r.dep).filter(Boolean))].sort((a, b) => nomDep(a).localeCompare(nomDep(b), 'es'));
+  const est = RESP.estado || {};
+  const dAct = est.datosActualizadosAl ? fmt(diaDe(est.datosActualizadosAl)) + ' ' + est.datosActualizadosAl.slice(11, 16) : 'sin fecha';
+  const errorFuente = /^Error/i.test(est.resultado || '');
+  const lugar = UI.dep ? 'En ' + nomDep(UI.dep) + ', d' : 'D';
+  const dDesde = 'esde el ' + fmt(ini);
+
+  const resumen = K.n
+    ? `${lugar}${dDesde} ocurrieron <b>${n0(K.n)}</b> ${pl(K.n, 'emergencia', 'emergencias')}: <b>${n0(K.at)}</b> ${pl(K.at, 'ya está atendida', 'ya están atendidas')} y <b>${n0(K.pe)}</b> ${pl(K.pe, 'sigue en atención', 'siguen en atención')}. ` +
+      (K.interr ? `<b>${n0(K.interr)}</b> ${pl(K.interr, 'tramo está sin paso vehicular', 'tramos están sin paso vehicular')}.` : 'Ningún tramo está sin paso vehicular.')
+    : `${lugar}${dDesde} no se registraron emergencias.`;
+
+  const balance = K.semAten > K.semNuevas ? 'se atendieron más de las que ocurrieron'
+    : K.semAten < K.semNuevas ? 'ocurrieron más de las que se atendieron' : 'se atendieron tantas como ocurrieron';
+
+  const enPlazo = K.dur.filter(d => d <= UI.plazo).length;
+  const opcPlazo = [...new Set(OPCIONES_PLAZO.concat(UI.plazo))].sort((a, b) => a - b)
+    .map(v => `<option value="${v}"${v === UI.plazo ? ' selected' : ''}>${v} ${pl(v, 'día', 'días')}</option>`).join('');
+
+  const fen = diaDe(CFG.inicioPeriodo);
+  const nomFen = CFG.nombrePeriodo || 'Periodo';
+  const optPer = (fen != null ? `<option value="fen"${UI.periodo === 'fen' ? ' selected' : ''}>${esc(nomFen)}, desde el ${fmt(fen)}</option>` : '') +
+    `<option value="anio"${UI.periodo === 'anio' ? ' selected' : ''}>Año ${new Date(FDATOS * 864e5).getUTCFullYear()}</option>` +
+    `<option value="desde"${UI.periodo === 'desde' ? ' selected' : ''}>Desde una fecha…</option>`;
+
+  document.getElementById('contenido').innerHTML = `
+  <div style="display:flex;flex-direction:column;gap:22px">
+    <div class="fuente"><b>Datos al ${esc(dAct)}</b><small>Consultado el ${fmt(HOY)}</small>
+      ${errorFuente ? '<small>La última verificación de la fuente no se completó; se muestran los datos de la última carga correcta.</small>' : ''}</div>
+
+    <div class="filtros">
+      <div class="f"><label for="f-per">Periodo</label><select id="f-per">${optPer}</select>
+        ${UI.periodo === 'desde' ? `<input type="date" id="f-desde" value="${isoDia(ini)}" max="${isoDia(FDATOS)}" aria-label="Desde">` : ''}</div>
+      <div class="f"><label for="f-dep">Departamento</label><select id="f-dep"><option value="">Todos</option>
+        ${deps.map(d => `<option value="${esc(d)}"${d === UI.dep ? ' selected' : ''}>${esc(nomDep(d))}</option>`).join('')}</select></div>
+    </div>
+
+    <p class="resumen">${resumen}</p>
+
+    <div class="kpis">
+      <div class="kpi"><span class="t">Ocurridas</span><span class="v">${n0(K.n)}</span><span class="n">desde el ${fmt(ini)}</span></div>
+      <div class="kpi aten"><span class="t">Atendidas</span><span class="v">${n0(K.at)}</span><span class="n">${pct(K.at, K.n)} % de las ocurridas</span></div>
+      <div class="kpi pend"><span class="t">En atención</span><span class="v">${n0(K.pe)}</span><span class="n">${pct(K.pe, K.n)} % de las ocurridas</span></div>
+      <div class="kpi"><span class="t">Última semana (${fmtCorto(K.semIni)} al ${fmtCorto(FDATOS)})</span>
+        <span class="v">${n0(K.semNuevas)} <small>nuevas</small> · ${n0(K.semAten)} <small>atendidas</small></span><span class="n">${balance}</span></div>
+    </div>
+
+    <div class="caja"><h2>Estado de las ${n0(K.n)} emergencias ocurridas</h2>${barraEstado(K)}</div>
+
+    <div class="caja"><div class="tiempos">
+      <div><div class="t">Tiempo de atención promedio</div><div class="v">${K.tAten == null ? '–' : n0(K.tAten) + ' ' + pl(Math.round(K.tAten), 'día', 'días')}</div><div class="n">${K.at === 1 ? 'de la única atendida' : 'de las ' + n0(K.at) + ' atendidas'}</div></div>
+      <div><div class="t">Atendidas en <select class="plazo" id="f-plazo" aria-label="Plazo de atención">${opcPlazo}</select> o menos</div>
+        <div class="v">${n0(enPlazo)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(enPlazo, K.n)} % de las ocurridas</div></div>
+      <div><div class="t">Tiempo promedio en atención</div><div class="v">${K.tPend == null ? '–' : n0(K.tPend) + ' ' + pl(Math.round(K.tPend), 'día', 'días')}</div><div class="n">${K.pe === 1 ? 'de la única que sigue en atención' : 'de las ' + n0(K.pe) + ' que siguen en atención'}, al ${fmt(HOY)}</div></div>
+    </div></div>
+
+    <div class="caja"><h2>Brecha entre emergencias ocurridas y atendidas</h2>
+      <p class="d">Acumulado diario desde el ${fmt(ini)} · la distancia entre las dos líneas son las que siguen en atención</p>
+      ${graficoAcumulado(P, ini, fen)}
+      <div class="leyenda"><span><i style="background:#5F5E5A"></i>Ocurridas</span><span><i style="background:var(--c-aten)"></i>Atendidas</span>
+        ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div></div>
+
+    <div class="caja"><h2>Nuevas y atendidas por semana</h2>
+      <p class="d">Cuando la barra azul supera a la gris, se atendieron más emergencias de las que ocurrieron</p>
+      ${graficoSemanal(P, ini, fen)}
+      <div class="leyenda"><span><i style="background:var(--c-nuevas)"></i>Nuevas</span><span><i style="background:var(--c-aten)"></i>Atendidas</span>
+        ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div></div>
+
+    <div class="caja"><h2>Por departamento</h2>
+      <p class="d">Emergencias ocurridas desde el ${fmt(ini)} · ${(CFG.departamentosPriorizados || []).length ? 'primero los departamentos priorizados, luego ' : ''}ordenado por las que siguen en atención</p>
+      ${graficoDepartamentos(P)}
+      <div class="leyenda"><span><i style="background:var(--c-aten)"></i>Atendidas</span><span><i style="background:var(--c-restr)"></i>En atención, restringido</span><span><i style="background:var(--c-interr)"></i>En atención, interrumpido</span><span>«días» = tiempo promedio en atención de las que siguen pendientes</span></div></div>
+
+    ${RESP.observacionesCalidad ? `<p class="nota">La fuente tiene ${n0(RESP.observacionesCalidad)} ${pl(RESP.observacionesCalidad, 'observación', 'observaciones')} de calidad (por ejemplo, fechas de cierre posteriores a hoy o estados normales sin fecha de cierre). Las cifras se calculan con los datos tal como vienen; por eso el acumulado de atendidas puede diferir en pocas unidades del total de atendidas.</p>` : ''}
+  </div>`;
+
+  document.getElementById('f-per').addEventListener('change', e => { UI.periodo = e.target.value; if (UI.periodo === 'desde' && UI.desde == null) UI.desde = inicioPeriodo(); pintar(); });
+  const fd = document.getElementById('f-desde');
+  if (fd) fd.addEventListener('change', e => { const d = diaDe(e.target.value); if (d != null && d <= FDATOS){ UI.desde = d; pintar(); } });
+  document.getElementById('f-dep').addEventListener('change', e => { UI.dep = e.target.value; pintar(); });
+  document.getElementById('f-plazo').addEventListener('change', e => { UI.plazo = Number(e.target.value); pintar(); });
+}
+
+// ── Barra de estado (atendidas | en atención: restringido · interrumpido) ──
+function barraEstado(K){
+  if (!K.n) return '<p class="nota">Sin emergencias en el periodo.</p>';
+  const W = 1000, w = v => v / K.n * W, a = w(K.at), r = w(K.restr + K.otros), i = w(K.interr), g = 3;
+  let s = `<svg viewBox="0 0 ${W} 92" width="100%" role="img" aria-label="Atendidas ${K.at}, en atención ${K.pe}">`;
+  s += `<text x="0" y="14" font-size="14" font-weight="700" fill="${'#185FA5'}">Atendidas · ${n0(K.at)} (${pct(K.at, K.n)} %)</text>`;
+  if (K.pe) s += `<text x="${K.at ? a + g : 0}" y="14" font-size="14" font-weight="700" fill="#A50E26">En atención · ${n0(K.pe)} (${pct(K.pe, K.n)} %)</text>`;
+  if (K.at) s += `<rect x="0" y="24" width="${Math.max(a - g, 1)}" height="30" rx="3" fill="var(--c-aten)"/>` + (a > 130 ? `<text x="10" y="44" font-size="13" fill="#fff">Tránsito normal</text>` : '');
+  let x = K.at ? a + g : 0;
+  if (r > 0){ s += `<rect x="${x}" y="24" width="${Math.max(r - g, 1)}" height="30" rx="3" fill="var(--c-restr)"/>` + (r > 230 ? `<text x="${x + 10}" y="44" font-size="13" fill="#412402">Tránsito restringido · ${n0(K.restr + K.otros)}</text>` : ''); x += r; }
+  if (i > 0){ s += `<rect x="${x}" y="24" width="${Math.max(i - 1, 3)}" height="30" rx="2" fill="var(--c-interr)"/>`; }
+  const conPaso = K.n - K.interr;
+  s += `<text x="0" y="80" font-size="13" fill="#4a5568">${n0(conPaso)} de ${n0(K.n)} tienen paso vehicular</text>`;
+  if (K.interr) s += `<text x="${W}" y="80" font-size="13" fill="#4a5568" text-anchor="end">Interrumpido (sin paso) · ${n0(K.interr)}</text>`;
+  if (r > 0 && r <= 230) s += `<text x="${W}" y="${K.interr ? 66 : 80}" font-size="12" fill="#8A4B00" text-anchor="end">Restringido · ${n0(K.restr + K.otros)}</text>`;
+  return s + '</svg>';
+}
+
+// ── Escala "bonita" para el eje Y ──────────────────────────────────────────
+function escala(max){
+  if (max <= 0) return { top:5, paso:1 };
+  const bruto = max / 4, mag = Math.pow(10, Math.floor(Math.log10(bruto)));
+  const paso = [1, 2, 2.5, 5, 10].map(m => m * mag).find(p => p >= bruto);
+  return { top: Math.ceil(max / paso) * paso, paso };
+}
+function lineaFen(x, top, bottom, nom, fen){
+  return `<line x1="${x}" x2="${x}" y1="${top}" y2="${bottom}" stroke="var(--c-fen)" stroke-width="1.5" stroke-dasharray="5 4"/>` +
+         `<text x="${x + 5}" y="${top + 11}" font-size="12" fill="var(--c-fen)">Inicio ${esc(nom)} ${fmtCorto(fen)}</text>`;
+}
+
+// ── Acumulado diario: ocurridas vs atendidas ───────────────────────────────
+function graficoAcumulado(P, ini, fen){
+  const dias = FDATOS - ini + 1;
+  if (dias < 1 || !P.length) return '<p class="nota">Sin datos para el periodo.</p>';
+  const nuevasDia = new Array(dias).fill(0), atenDia = new Array(dias).fill(0);
+  P.forEach(r => { nuevasDia[r.f - ini]++; if (r.est === 'NORMAL' && r.fc != null && r.fc >= ini && r.fc <= FDATOS) atenDia[r.fc - ini]++; });
+  const N = [], A = []; let sn = 0, sa = 0;
+  for (let i = 0; i < dias; i++){ sn += nuevasDia[i]; sa += atenDia[i]; N.push(sn); A.push(sa); }
+  const W = 1000, H = 300, L = 50, R = 150, T = 16, B = 34, pw = W - L - R, ph = H - T - B;
+  const { top, paso } = escala(N[dias - 1]);
+  const X = i => L + (dias === 1 ? pw / 2 : i * pw / (dias - 1)), Y = v => T + ph - v / top * ph;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Acumulado de emergencias ocurridas y atendidas">`;
+  for (let v = 0; v <= top; v += paso) s += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="#E5E9EF"/><text x="${L - 8}" y="${Y(v) + 4}" font-size="12" fill="#6b7a90" text-anchor="end">${n0(v)}</text>`;
+  const pts = a => a.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
+  const inv = A.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).reverse().join(' ');
+  s += `<polygon points="${pts(N)} ${inv}" fill="var(--c-restr)" opacity=".22"/>`;
+  s += `<polyline points="${pts(N)}" fill="none" stroke="#5F5E5A" stroke-width="2.2"/>`;
+  s += `<polyline points="${pts(A)}" fill="none" stroke="var(--c-aten)" stroke-width="2.2"/>`;
+  const nt = Math.min(6, dias);
+  for (let k = 0; k < nt; k++){ const i = Math.round(k * (dias - 1) / Math.max(nt - 1, 1)); s += `<text x="${X(i)}" y="${H - 10}" font-size="12" fill="#6b7a90" text-anchor="middle">${fmtCorto(ini + i)}</text>`; }
+  if (fen != null && fen > ini && fen <= FDATOS) s += lineaFen(X(fen - ini), T, T + ph, CFG.nombrePeriodo || 'periodo', fen);
+  const ultN = N[dias - 1], ultA = A[dias - 1];
+  let yN = Y(ultN) + 4, yA = Y(ultA) + 4, yM = (yN + yA) / 2;
+  if (yA - yN < 36){ yN = Math.min(yN, yA - 36); yM = (yN + yA) / 2; }
+  s += `<text x="${L + pw + 8}" y="${yN}" font-size="13" font-weight="700" fill="#1a1a1a">Ocurridas ${n0(ultN)}</text>`;
+  if (ultN - ultA > 0) s += `<text x="${L + pw + 8}" y="${yM}" font-size="13" fill="#8A4B00">En atención ${n0(ultN - ultA)}</text>`;
+  s += `<text x="${L + pw + 8}" y="${yA}" font-size="13" font-weight="700" fill="var(--c-aten)">Atendidas ${n0(ultA)}</text>`;
+  return s + '</svg>';
+}
+
+// ── Semanal: semanas de 7 días que terminan en la fecha de los datos ──────
+function graficoSemanal(P, ini, fen){
+  const sem = [];
+  for (let fin = FDATOS; fin >= ini; fin -= 7) sem.unshift({ ini: Math.max(fin - 6, ini), fin, n:0, a:0 });
+  if (!sem.length || !P.length) return '<p class="nota">Sin datos para el periodo.</p>';
+  const idx = d => sem.findIndex(w => d >= w.ini && d <= w.fin);
+  P.forEach(r => { const i = idx(r.f); if (i >= 0) sem[i].n++; if (r.est === 'NORMAL' && r.fc != null){ const j = idx(r.fc); if (j >= 0) sem[j].a++; } });
+  const W = 1000, H = 280, L = 44, R = 10, T = 20, B = 46, pw = W - L - R, ph = H - T - B;
+  const { top, paso } = escala(Math.max(...sem.map(w => Math.max(w.n, w.a))));
+  const bw = pw / sem.length, Y = v => T + ph - v / top * ph, barra = Math.min(bw * 0.36, 40);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Emergencias nuevas y atendidas por semana">`;
+  for (let v = 0; v <= top; v += paso) s += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="#E5E9EF"/><text x="${L - 8}" y="${Y(v) + 4}" font-size="12" fill="#6b7a90" text-anchor="end">${n0(v)}</text>`;
+  const etiquetas = sem.length <= 14, cada = Math.ceil(sem.length / 10);
+  sem.forEach((w, i) => {
+    const cx = L + i * bw + bw / 2;
+    s += `<rect x="${cx - barra - 1}" y="${Y(w.n)}" width="${barra}" height="${T + ph - Y(w.n)}" rx="2" fill="var(--c-nuevas)"><title>${fmt(w.ini)} al ${fmt(w.fin)}: ${w.n} nuevas</title></rect>`;
+    s += `<rect x="${cx + 1}" y="${Y(w.a)}" width="${barra}" height="${T + ph - Y(w.a)}" rx="2" fill="var(--c-aten)"><title>${fmt(w.ini)} al ${fmt(w.fin)}: ${w.a} atendidas</title></rect>`;
+    if (etiquetas){
+      s += `<text x="${cx - barra / 2 - 1}" y="${Y(w.n) - 5}" font-size="12" fill="#4a5568" text-anchor="middle">${w.n}</text>`;
+      s += `<text x="${cx + barra / 2 + 1}" y="${Y(w.a) - 5}" font-size="12" fill="var(--c-aten)" text-anchor="middle">${w.a}</text>`;
+    }
+    if (i % cada === 0 || i === sem.length - 1) s += `<text x="${cx}" y="${T + ph + 18}" font-size="12" fill="#6b7a90" text-anchor="middle">${fmtCorto(w.ini)}–${fmtCorto(w.fin)}</text>`;
+  });
+  s += `<line x1="${L}" x2="${L + pw}" y1="${T + ph}" y2="${T + ph}" stroke="#B9C6D8"/>`;
+  if (fen != null && fen > ini && fen <= FDATOS){
+    const i = idx(fen), w = sem[i], frac = (fen - w.ini) / (w.fin - w.ini + 1);
+    s += lineaFen(L + i * bw + frac * bw, T - 8, T + ph, CFG.nombrePeriodo || 'periodo', fen);
+  }
+  const corta = sem[0].fin - sem[0].ini + 1;
+  if (corta < 7) s += `<text x="${L}" y="${H - 4}" font-size="12" fill="#6b7a90">La primera semana tiene ${corta} ${pl(corta, 'día', 'días')}.</text>`;
+  return s + '</svg>';
+}
+
+// ── Departamentos: priorizados primero, luego por pendientes ───────────────
+function graficoDepartamentos(P){
+  const g = {};
+  P.forEach(r => {
+    const d = r.dep || '(sin departamento)';
+    g[d] = g[d] || { dep:d, at:0, restr:0, interr:0, edad:[] };
+    if (r.est === 'NORMAL') g[d].at++;
+    else { if (r.est === 'INTERRUMPIDO') g[d].interr++; else g[d].restr++; g[d].edad.push(HOY - r.f); }
+  });
+  const lista = Object.values(g); if (!lista.length) return '<p class="nota">Sin emergencias en el periodo.</p>';
+  const pri = (CFG.departamentosPriorizados || []).map(d => String(d).toUpperCase().trim());
+  const tot = x => x.at + x.restr + x.interr, pend = x => x.restr + x.interr;
+  const priori = pri.map(d => g[d]).filter(Boolean);
+  const resto = lista.filter(x => !pri.includes(x.dep)).sort((a, b) => pend(b) - pend(a) || tot(b) - tot(a) || nomDep(a.dep).localeCompare(nomDep(b.dep), 'es'));
+  const max = Math.max(...lista.map(tot));
+  const fila = x => {
+    const t = tot(x), p = pend(x), e = x.edad.length ? Math.round(x.edad.reduce((s, v) => s + v, 0) / x.edad.length) : null;
+    const txt = p ? `${n0(p)} en atención de ${n0(t)} · ${e < 1 ? 'menos de 1 día' : n0(e) + ' ' + pl(e, 'día', 'días')}` : `${n0(t)} ${pl(t, 'atendida', 'atendidas')}`;
+    return `<div class="dep"><span>${esc(nomDep(x.dep))}</span><div class="pista" title="${esc(nomDep(x.dep))}: ${x.at} atendidas, ${x.restr} restringidas, ${x.interr} interrumpidas">` +
+      `<span style="width:${x.at / max * 100}%;background:var(--c-aten)"></span><span style="width:${x.restr / max * 100}%;background:var(--c-restr)"></span><span style="width:${x.interr / max * 100}%;background:var(--c-interr)"></span></div>` +
+      `<span class="txt">${txt}</span></div>`;
+  };
+  return `<div class="deps">${priori.map(fila).join('')}${priori.length && resto.length ? '<div class="dep-sep"></div>' : ''}${resto.map(fila).join('')}</div>`;
+}
+
+// ── Descarga a Excel (mismo formato que Intervenciones MTC y Puentes) ──────
+const COLS_EXCEL = [
+  ['Código', r => r.cod, 14], ['Fecha del evento', r => r.f != null ? fmt(r.f) : (r.o.FECHA || ''), 12],
+  ['Departamento', r => nomDep(r.dep), 14], ['Provincia', r => r.o.PROVINCIA, 16], ['Distrito', r => r.o.DISTRITO, 16],
+  ['Vía', r => r.o.RED_AFECTADA, 10], ['Tramo', r => r.o.TRAMO_AFECADO, 28], ['Sector', r => r.o.SECTOR_AFECTADO, 26],
+  ['Evento', r => r.o.EVENTO, 22], ['Estado inicial', r => r.o.ESTADO_INICIAL, 13], ['Estado actual', r => r.o.ESTADO_ACTUAL, 13],
+  ['Fecha de cierre', r => r.fc != null ? fmt(r.fc) : (r.o.FECHA_CIERRE || ''), 12],
+  ['Días de atención (atendidas)', r => r.est === 'NORMAL' && r.fc != null && r.f != null ? r.fc - r.f : '', 12],
+  ['Días en atención al día de consulta', r => r.est !== 'NORMAL' && r.f != null ? HOY - r.f : '', 12],
+  ['Entidad a cargo', r => r.o.FUENTE, 30], ['Hechos', r => r.o.HECHOS, 60], ['Novedades', r => r.o.NOVEDADES, 70]
+];
+document.getElementById('btn-excel').addEventListener('click', () => {
+  if (typeof XLSX === 'undefined'){ alert('No se pudo cargar el componente de exportación.'); return; }
+  if (!RESP){ alert('La información no está disponible.'); return; }
+  const orden = { INTERRUMPIDO:0, RESTRINGIDO:1, NORMAL:3 };
+  const filas = alcance().slice().sort((a, b) => (orden[a.est] ?? 2) - (orden[b.est] ?? 2) || b.f - a.f);
+  if (!filas.length){ alert('No hay emergencias para exportar con el periodo y departamento elegidos.'); return; }
+  const headers = COLS_EXCEL.map(c => c[0]), nc = headers.length, est = RESP.estado || {};
+  const rows = [
+    ['Emergencias viales por lluvias · Red Vial Nacional · datos al ' + (est.datosActualizadosAl ? fmt(diaDe(est.datosActualizadosAl)) + ' ' + est.datosActualizadosAl.slice(11, 16) : '-')].concat(Array(nc - 1).fill('')),
+    ['Emergencias ocurridas desde el ' + fmt(inicioPeriodo()) + (UI.dep ? ' · ' + nomDep(UI.dep) : ' · todos los departamentos') + ' · consultado el ' + fmt(HOY) + ' · fuente: Oficina de Defensa Nacional'].concat(Array(nc - 1).fill('')),
+    headers
+  ];
+  filas.forEach(r => rows.push(COLS_EXCEL.map(c => { const v = c[1](r); return v == null ? '' : v; })));
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!merges'] = [{ s:{r:0,c:0}, e:{r:0,c:nc-1} }, { s:{r:1,c:0}, e:{r:1,c:nc-1} }];
+  ws['!cols'] = COLS_EXCEL.map(c => ({ wch:c[2] }));
+  ws['A1'].s = { font:{ bold:true, color:{ rgb:'C8102E' }, sz:13 } };
+  ws['A2'].s = { font:{ italic:true, color:{ rgb:'444444' }, sz:9 }, alignment:{ wrapText:true } };
+  const estHead = { font:{ bold:true, color:{ rgb:'FFFFFF' }, sz:10 }, fill:{ fgColor:{ rgb:'0055A5' } }, alignment:{ horizontal:'center', vertical:'center', wrapText:true } };
+  const estCel = { font:{ sz:10 }, alignment:{ vertical:'top', wrapText:true } };
+  for (let c = 0; c < nc; c++){ const ref = XLSX.utils.encode_cell({ r:2, c }); if (ws[ref]) ws[ref].s = estHead; }
+  for (let r = 3; r < rows.length; r++) for (let c = 0; c < nc; c++){ const ref = XLSX.utils.encode_cell({ r, c }); if (ws[ref]) ws[ref].s = estCel; }
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Emergencias');
+  XLSX.writeFile(wb, 'emergencias_viales_' + isoDia(HOY) + '.xlsx');
+});
+
+cargar();
+</script>
+</body>
+</html>
