@@ -101,6 +101,25 @@
   .es-meta { font-size:12px; color:var(--text-3); margin-top:3px; }
   .es-vacio { font-size:12px; color:var(--text-3); font-style:italic; }
   .es-na { font-size:12px; color:var(--text-3); font-weight:700; }
+  /* Edición mensual (registro por cortes) */
+  .btn-edicion { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:8px; background:#fff; color:var(--blue); border:1.5px solid var(--blue); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; transition:all .15s; }
+  .btn-edicion:hover { background:var(--blue); color:#fff; }
+  .corte-ban { display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; border-radius:12px; padding:12px 18px; font-size:14px; }
+  .corte-ban.cerrado { background:#F5F7FA; border:1px solid #DDE3EA; }
+  .corte-ban.abierto { background:#E8F5EE; border:1px solid #9BD3B4; }
+  .corte-ban .s { display:block; font-size:13px; color:var(--text-2); margin-top:2px; }
+  .corte-ban .pt { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:1px; }
+  .sesion { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:var(--blue); color:#fff; border-radius:12px; padding:14px 18px; }
+  .sesion b { font-size:15px; } .sesion .s { display:block; font-size:13px; opacity:.9; margin-top:2px; }
+  .sesion .acc { display:flex; gap:8px; flex-wrap:wrap; }
+  .sesion button { font-family:inherit; font-size:13px; font-weight:700; padding:7px 14px; border-radius:8px; border:1.5px solid #fff; background:#fff; color:var(--blue); cursor:pointer; }
+  .sesion button.sal { background:transparent; color:#fff; }
+  .sesion button.pub { background:#1D9E75; border-color:#1D9E75; color:#fff; }
+  .sesion-nota { font-size:13px; color:var(--text-2); background:#EEF4FB; border-radius:10px; padding:10px 14px; }
+  .tag-pp { display:inline-block; font-size:11px; font-weight:700; color:#8A3D00; background:#FFF1DC; border-radius:999px; padding:1px 8px; margin-bottom:3px; }
+  .es-pub { font-size:12px; color:var(--text-3); margin-top:3px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .modal-caja select, .modal-caja input[type=date], .modal-caja input[type=password] { width:100%; font-family:inherit; font-size:14px; padding:9px 12px; border:1px solid #C9D2DC; border-radius:8px; background:#fff; }
+  .err { color:var(--red); font-size:13px; }
   .btn-es { margin-top:6px; border:0; background:none; color:var(--blue); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; padding:2px 0; }
   .modal-fondo { position:fixed; inset:0; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
   .modal-caja { background:#fff; border-radius:14px; width:min(640px, 100%); max-height:90vh; overflow:auto; padding:24px; display:flex; flex-direction:column; gap:12px; box-shadow:0 20px 50px rgba(0,0,0,.25); }
@@ -138,6 +157,35 @@
   .tag { font-size:11px; color:var(--text-3); font-weight:500; }
   .sep { display:inline-block; font-size:11px; color:#3D5A80; background:#E9EEF6; border-radius:999px; padding:1px 8px; font-weight:600; margin-top:4px; }
   @media (max-width:980px){ .grid2 { grid-template-columns:1fr; } }
+  /* Ingreso: misma interfaz que la Hoja de Ruta (estilos copiados de hoja-de-ruta.html, acotados a #login-overlay) */
+  #login-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:100; align-items:center; justify-content:center; padding:20px; }
+  #login-overlay.activo { display:flex; }
+  #login-overlay .modal { background:#fff; border-radius:12px; width:100%; max-width:440px; display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,.25); overflow:visible; }
+  #login-overlay .modal-header { background:#003F7D; color:#fff; padding:18px 24px; border-radius:12px 12px 0 0; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  #login-overlay .modal-header h2 { font-size:15px; font-weight:700; line-height:1.3; }
+  #login-overlay .modal-header p { font-size:12px; opacity:.75; margin-top:3px; }
+  #login-overlay .modal-close { background:none; border:none; color:#fff; cursor:pointer; font-size:20px; line-height:1; opacity:.7; padding:2px; flex-shrink:0; }
+  #login-overlay .modal-close:hover { opacity:1; }
+  #login-overlay .modal-body { padding:24px; overflow:visible; }
+  #login-overlay .form-group label { display:block; font-size:12px; font-weight:600; color:#8a9ab0; margin-bottom:5px; }
+  #login-overlay .form-group input { width:100%; padding:8px 12px; border:1px solid rgba(0,0,0,0.09); border-radius:12px; font-size:13px; color:#1a1a1a; font-family:inherit; transition:border-color .15s; }
+  #login-overlay .form-group input:focus { outline:none; border-color:#0055A5; box-shadow:0 0 0 3px rgba(29,78,216,.1); }
+  #login-overlay .modal-footer { padding:16px 24px; border-top:1px solid rgba(0,0,0,0.09); display:flex; justify-content:flex-end; gap:10px; border-radius:0 0 12px 12px; }
+  #login-overlay .btn-cancelar { padding:8px 18px; min-height:0; border-radius:12px; border:1px solid rgba(0,0,0,0.09); background:#fff; cursor:pointer; font-size:13px; font-weight:600; color:#8a9ab0; transition:background .15s; }
+  #login-overlay .btn-cancelar:hover { background:#F2F2F2; }
+  #login-overlay .btn-guardar { padding:8px 22px; border-radius:12px; border:none; background:#C8102E; color:#fff; cursor:pointer; font-size:13px; font-weight:700; font-family:inherit; transition:background .15s; display:flex; align-items:center; gap:6px; }
+  #login-overlay .btn-guardar:hover { background:#A50D26; }
+  #login-overlay .btn-guardar:disabled { opacity:.6; cursor:default; }
+  #login-overlay .usuario-search-wrap { position:relative; }
+  #login-overlay .usuario-search-input { width:100%; padding:9px 11px; border:1px solid rgba(0,0,0,0.09); border-radius:8px; font-size:14px; color:#1a1a1a; font-family:inherit; background:#fff; }
+  #login-overlay .usuario-search-input:focus { outline:none; border-color:#0055A5; }
+  #login-overlay .usuario-dropdown { display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; background:#fff; border:1px solid rgba(0,0,0,0.09); border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,.12); z-index:200; max-height:240px; overflow-y:auto; padding:6px; }
+  #login-overlay .usuario-dropdown.abierto { display:block; }
+  #login-overlay .usuario-grupo-label { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#8a9ab0; padding:6px 8px 4px; margin-top:2px; }
+  #login-overlay .usuario-item { padding:8px 10px; border-radius:6px; cursor:pointer; font-size:13px; color:#1a1a1a; }
+  #login-overlay .usuario-item:hover { background:#F2F2F2; }
+  #login-overlay .usuario-item.seleccionado { background:#EEF4FF; color:#0055A5; font-weight:700; }
+  #login-overlay .usuario-separador { border:none; border-top:1px solid rgba(0,0,0,0.09); margin:4px 0; }
 </style>
 </head>
 <body>
@@ -162,12 +210,66 @@
         <h1>Puentes MTC</h1>
         <p class="sub">Inventario nacional unificado de puentes · PVN, DGPPT (concesiones) y PVD</p>
       </div>
-      <button class="btn btn-excel" id="btn-excel" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn-edicion" id="btn-edicion" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edición Mensual</button>
+        <button class="btn btn-excel" id="btn-excel" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
+      </div>
     </div>
     <div id="contenido"><div class="estado">Cargando información…</div></div>
   </div>
 </main>
 
+
+<!-- Ingreso a la edición mensual: misma interfaz que la Hoja de Ruta -->
+<div class="modal-overlay" id="login-overlay">
+  <div class="modal modal-login">
+    <div class="modal-header">
+      <div>
+        <h2 id="login-titulo">Edición Mensual</h2>
+        <p id="login-subtitulo">Busca tu oficina e ingresa la contraseña</p>
+      </div>
+      <button class="modal-close" type="button" onclick="cerrarLogin()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group" id="login-oficina-group" style="margin-bottom:14px">
+        <label>Oficina</label>
+        <div class="usuario-search-wrap">
+          <input type="text" id="login-oficina-input" class="usuario-search-input" placeholder="Busca tu oficina…" autocomplete="off"
+                 oninput="filtrarOficinas()" onfocus="abrirOficinasDropdown()" onclick="abrirOficinasDropdown()" onkeydown="navegarLista(event, 'oficina-dropdown', seleccionarOficina)">
+          <input type="hidden" id="login-oficina">
+          <div class="usuario-dropdown" id="oficina-dropdown"></div>
+        </div>
+      </div>
+      <div class="form-group" id="login-usuario-group" style="margin-bottom:14px;display:none">
+        <label>Usuario</label>
+        <div class="usuario-search-wrap">
+          <input type="text" id="login-usuario-input" class="usuario-search-input" placeholder="Selecciona tu usuario…" autocomplete="off"
+                 oninput="filtrarUsuarios()" onfocus="abrirUsuarioDropdown()" onclick="abrirUsuarioDropdown()" onkeydown="navegarLista(event, 'usuario-dropdown', seleccionarUsuario)" readonly>
+          <input type="hidden" id="login-usuario-val">
+          <div class="usuario-dropdown" id="usuario-dropdown"></div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Contraseña</label>
+        <div style="position:relative">
+          <input type="text" name="username" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+          <input type="password" id="login-password" autocomplete="current-password" placeholder="Contraseña de tu usuario"
+                 style="padding-right:40px" onkeydown="if(event.key==='Enter')validarLogin()">
+          <button type="button" id="btn-ojo" onclick="toggleVerPassword()" title="Mostrar contraseña"
+                  style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#8a9ab0;padding:4px;display:flex">
+            <svg id="ojo-abierto" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg id="ojo-cerrado" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
+        <div id="login-error" style="color:#C8102E;font-size:12px;margin-top:6px;display:none"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-cancelar" type="button" onclick="cerrarLogin()">Cancelar</button>
+      <button class="btn-guardar" type="button" id="btn-ingresar" onclick="validarLogin()">Ingresar</button>
+    </div>
+  </div>
+</div>
 <script>
 // ═══════════════════════════════════════════════════════════════════════════
 // CONFIGURACIÓN — Google Sheet "Puentes – Consolidado" publicado en la web
@@ -223,7 +325,22 @@ const EN_INTERVENCION = ['En estudio', 'En ejecución'];
 const PRIORIDAD = ['Malo', 'Crítico'];
 const esPrioridad = r => PRIORIDAD.includes(r[C.cond]);
 const MOTIVO_NA = { 'Bueno':'Puente en buen estado', 'Regular':'Puente en estado regular', 'No corresponde':'En estudio o ejecución', 'Sin dato':'Sin condición reportada' };
-const marcarRegistro = r => { r._reg = !esPrioridad(r) ? 'No aplica' : ((r[CAMPO_ESTADO] || '').trim() ? 'Con registro' : 'Sin registro'); };
+const CAMPO_CORTE = 'Fecha de corte', CAMPO_BORR = 'Estado del corte en curso', CAMPO_REG_EL = 'Registrado el', CAMPO_REG_POR = 'Registrado por';
+// _reg: estado situacional publicado · _corte: registro en el corte en curso (por publicar)
+const marcarRegistro = r => {
+  r._reg = !esPrioridad(r) ? 'No aplica' : ((r[CAMPO_ESTADO] || '').trim() ? 'Con registro' : 'Sin registro');
+  r._corte = !esPrioridad(r) ? '' : ((r[CAMPO_BORR] || '').trim() ? 'Actualizado' : 'Sin actualizar');
+};
+// ── Sesión de la edición mensual y corte ────────────────────────────────────
+let SES = null;      // { token, sesion: { usuario, oficina, unidad, rol } }
+let CORTE = null;    // { corte (abierto o null), ultimoPublicado }
+try { SES = JSON.parse(sessionStorage.getItem('puentes_ses') || 'null'); } catch (e) { SES = null; }
+const esOgame = () => SES && SES.sesion.rol === 'OGAME';
+const corteAbierto = () => !!(CORTE && CORTE.corte);
+// En la edición, cada usuario ve solo los puentes malos o críticos de su unidad (OGAME: todos)
+const enAlcance = r => !SES || (esPrioridad(r) && (esOgame() || r[C.unidad] === SES.sesion.unidad));
+const BASE = () => (DATOS || []).filter(enAlcance);
+const nombreUnidad = u => ({ PVN:'Provías Nacional (PVN)', PVD:'Provías Descentralizado (PVD)', DGPPT:'concesiones (DGPPT)' }[u] || u);
 const chip = v => { const c = CHIP[v] || ['#EEF1F5','#374151']; return `<span class="chip" style="background:${c[0]};color:${c[1]}">${esc(v || '—')}</span>`; };
 const GRAVEDAD = { 'Crítico':0, 'Malo':1, 'Regular':2, 'No corresponde':3, 'Sin dato':3.5, 'Bueno':4 };
 const ordenTabla = (a, b) => (GRAVEDAD[a[C.cond]] ?? 2.5) - (GRAVEDAD[b[C.cond]] ?? 2.5) || (num(b[C.lon]) || 0) - (num(a[C.lon]) || 0);
@@ -236,7 +353,8 @@ const FILTROS = [
   { id:'c', lab:'Condición', campo:C.cond, conocidas:['Bueno','Regular','Malo o crítico','No corresponde','Sin dato'], grupos:{ 'Malo o crítico':['Malo','Crítico'] } },
   { id:'t', lab:'Tipo de puente', campo:C.tipo, conocidas:['Definitivo','Temporal','Modular','Obras de drenaje','Artesanal','Sin dato'] },
   { id:'s', lab:'Situación', campo:C.sit, conocidas:['En estudio','En ejecución','Sin dato'] },
-  { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro','No aplica'] }
+  { id:'e', lab:'Estado situacional', campo:'_reg', conocidas:['Con registro','Sin registro','No aplica'] },
+  { id:'k', lab:'Corte en curso', campo:'_corte', conocidas:['Actualizado','Sin actualizar'], soloEdicion:true }
 ];
 // Listas desplegables con casillas
 const LISTAS = [ { id:'dep', lab:'Departamento', campo:C.dep, todos:'Todos los departamentos' }, { id:'resp', lab:'Responsable', campo:C.resp, todos:'Todos los responsables' } ];
@@ -247,9 +365,10 @@ let abierta = null;   // lista desplegable abierta
 
 // Un botón puede agrupar varios valores (p. ej. «Malo o crítico» = Malo + Crítico)
 const etiqueta = (f, v) => { for (const g in (f.grupos || {})) if (f.grupos[g].includes(v)) return g; return v; };
-const opciones = (f) => { const campo = f.campo, conocidas = f.conocidas; const v = [...new Set(DATOS.map(r => etiqueta(f, r[campo])).filter(Boolean))]; return conocidas.filter(x => v.includes(x)).concat(v.filter(x => !conocidas.includes(x)).sort()); };
+const filtrosVisibles = () => FILTROS.filter(f => !f.soloEdicion || (SES && corteAbierto()));
+const opciones = (f) => { const campo = f.campo, conocidas = f.conocidas; const v = [...new Set(BASE().map(r => etiqueta(f, r[campo])).filter(Boolean))]; return conocidas.filter(x => v.includes(x)).concat(v.filter(x => !conocidas.includes(x)).sort()); };
 const pasa = (r, excepto) => FILTROS.concat(LISTAS).every(f => f.id === excepto || !S[f.id].size || S[f.id].has(etiqueta(f, r[f.campo])));
-const filtrados = () => DATOS.filter(r => pasa(r));
+const filtrados = () => BASE().filter(r => pasa(r));
 const hayFiltros = () => Object.values(S).some(s => s.size);
 
 function resumenFiltros(){
@@ -280,15 +399,15 @@ function dibujar(){
     { v:fmt(s('En estudio') + s('En ejecución')), e:'Con intervención en curso', n:`${fmt(s('En estudio'))} en estudio · ${fmt(s('En ejecución'))} en ejecución` },
     { v:`${fmt(conReg)} de ${fmt(prior)}`, e:'Malo o crítico con estado situacional', n:`${pct(conReg, prior)} · ${fmt(prior - conReg)} sin registro` } ];
   // filtros
-  const botones = FILTROS.map(f => {
+  const botones = filtrosVisibles().map(f => {
     const ops = opciones(f);
     return `<div class="fila-f"><span class="lab">${f.lab}</span><button type="button" class="pill todas ${S[f.id].size ? '' : 'on'}" data-f="${f.id}" data-v="">Todas</button>${ops.map(o =>
       `<button type="button" class="pill ${S[f.id].has(o) ? 'on' : ''}" data-f="${f.id}" data-v="${esc(o)}" aria-pressed="${S[f.id].has(o)}">${esc(o)}</button>`).join('')}</div>`;
   }).join('');
   const listas = LISTAS.map(l => {
-    const base = DATOS.filter(r => pasa(r, l.id)), cuenta = {};
+    const base = BASE().filter(r => pasa(r, l.id)), cuenta = {};
     base.forEach(r => cuenta[r[l.campo]] = (cuenta[r[l.campo]] || 0) + 1);
-    const ops = [...new Set(DATOS.map(r => r[l.campo]).filter(Boolean))].sort((a, b) => sinZona(a) - sinZona(b) || a.localeCompare(b, 'es'));
+    const ops = [...new Set(BASE().map(r => r[l.campo]).filter(Boolean))].sort((a, b) => sinZona(a) - sinZona(b) || a.localeCompare(b, 'es'));
     const n = S[l.id].size;
     return `<span class="lab" style="min-width:0">${l.lab}</span><div class="ms ${abierta === l.id ? 'open' : ''}" data-ms="${l.id}">
       <button type="button" class="ms-btn ${n ? 'act' : ''}" data-ms-btn="${l.id}">${n ? (n === 1 ? esc([...S[l.id]][0]) : n + ' seleccionados') : l.todos} ▾</button>
@@ -296,7 +415,7 @@ function dibujar(){
   }).join('<span style="width:14px"></span>');
   const activos = FILTROS.concat(LISTAS).filter(f => S[f.id].size).map(f => `<span class="x">${f.lab}: ${esc([...S[f.id]].join(' + '))}</span>`);
   // gráfico por departamento, apilado por condición
-  const G = DATOS.filter(r => pasa(r, 'dep')), por = {};
+  const G = BASE().filter(r => pasa(r, 'dep')), por = {};
   G.forEach(r => { const z = r[C.dep] || 'Sin departamento'; por[z] = por[z] || { t:0 }; por[z].t++; por[z][r[C.cond]] = (por[z][r[C.cond]] || 0) + 1; });
   const lista = Object.keys(por).sort((a, b) => sinZona(a) - sinZona(b) || por[b].t - por[a].t);
   const max = Math.max(1, ...lista.map(z => por[z].t));
@@ -324,6 +443,7 @@ function dibujar(){
   cont.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:22px">
       <div class="fuente"><b>Inventario de puentes</b><small>${ctrl.Archivo ? `Archivo «${esc(ctrl.Archivo)}» cargado el ${esc(ctrl.Cargado)}` : 'Archivo unificado PVN, DGPPT y PVD'}${ctrl['Por unidad'] ? ' · ' + esc(ctrl['Por unidad']) : ''}</small></div>
+      ${barraCorte()}
       <div class="kpis">${kpis.map(k => `<div class="kpi ${k.k || ''}"><span class="v">${k.v}</span><span class="e">${k.e}</span><span class="n">${k.n}</span></div>`).join('')}</div>
       <div class="filtros">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="tit">Filtros · selección múltiple · se aplican a los indicadores, al gráfico, a la tabla y a las descargas</span>${hayFiltros() ? '<button type="button" class="limpiar" id="limpiar">Limpiar filtros</button>' : ''}</div>
@@ -342,9 +462,8 @@ function dibujar(){
           ${calidad.length ? `<div class="calidad"><b>Calidad de datos:</b> ${calidad.join(' · ')}.</div>` : ''}</div>
       </div>
       <div class="tabla-wrap">
-        <div class="tabla-head"><div><h2 style="font-size:16px">Puentes filtrados <span class="nota">· ${fmt(R.length)} puentes · ${fmt(conReg)} de ${fmt(prior)} malos o críticos con estado situacional</span></h2><span class="nota">Primero los de condición crítica y mala, luego por longitud</span></div>
-          <div class="acciones-tabla"><button type="button" class="btn-sec" id="btn-plantilla" ${prior ? '' : 'disabled'}>Descargar plantilla de estado situacional (${fmt(prior)} malos o críticos)</button><button type="button" class="btn-sec" id="btn-cargar">Cargar plantilla</button><input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden></div></div>
-        <div style="padding:0 20px 12px"><div class="beta"><b>Beta</b><span>El estado situacional se registra solo para los puentes en condición mala o crítica. El registro está abierto: cualquier persona con el enlace puede actualizarlo; indica tu nombre u órgano al registrar.</span></div></div>
+        <div class="tabla-head"><div><h2 style="font-size:16px">${SES ? 'Puentes a reportar' : 'Puentes filtrados'} <span class="nota">· ${fmt(R.length)} puentes · ${fmt(conReg)} de ${fmt(prior)} malos o críticos con estado situacional publicado</span></h2><span class="nota">Primero los de condición crítica y mala, luego por longitud</span></div>
+</div>
         <table><thead><tr><th>Puente</th><th>Departamento</th><th>Unidad · Responsable</th><th>Tipo</th><th>Long. (m)</th><th>Condición</th><th>Situación</th><th>Estado situacional</th></tr></thead><tbody>${filas || '<tr><td colspan="8" class="nota">Sin puentes para los filtros elegidos.</td></tr>'}</tbody></table>
         ${R.length > 10 ? `<div class="ver"><button type="button" class="link" id="ver-todo">${verTodo ? 'Mostrar solo los primeros 10' : 'Ver la lista completa (' + fmt(R.length) + ')'}</button></div>` : ''}
       </div>
@@ -371,9 +490,9 @@ document.addEventListener('change', e => {
 });
 
 // ── Descarga a Excel (mismo formato que el módulo Intervenciones MTC) ───────
-const COLS_EXCEL = [C.num, C.unidad, C.resp, C.dep, C.nombre, C.lon, C.tipo, C.cond, C.sit, C.obs, CAMPO_ESTADO, CAMPO_FECHA, CAMPO_AUTOR];
+const COLS_EXCEL = [C.num, C.unidad, C.resp, C.dep, C.nombre, C.lon, C.tipo, C.cond, C.sit, C.obs, CAMPO_ESTADO, 'Fecha de corte', CAMPO_FECHA, CAMPO_AUTOR];
 const ANCHOS = { 'N°':7, 'Unidad reportante':12, 'Responsable':16, 'Departamento':16, 'Nombre del puente':50, 'Longitud (m)':12, 'Tipo':16, 'Condición':12,
-  'Situación':16, 'Observaciones de la carga':28, 'Estado situacional':60, 'Fecha de actualización':16, 'Actualizado por':20 };
+  'Situación':16, 'Observaciones de la carga':28, 'Estado situacional':60, 'Fecha de corte':12, 'Fecha de actualización':16, 'Actualizado por':20 };
 document.getElementById('btn-excel').addEventListener('click', () => {
   if (typeof XLSX === 'undefined'){ alert('No se pudo cargar el componente de exportación.'); return; }
   if (!DATOS){ alert('La información no está disponible.'); return; }
@@ -407,18 +526,57 @@ document.getElementById('btn-excel').addEventListener('click', () => {
 // ESTADO SITUACIONAL (fase beta: registro abierto, sin usuarios ni validación)
 // ═══════════════════════════════════════════════════════════════════════════
 const buscarFila = clave => (DATOS || []).find(r => r.Clave === clave);
-const recordarAutor = v => { try { localStorage.setItem('puentes_autor', v); } catch (e) {} };
-const autorGuardado = () => { try { return localStorage.getItem('puentes_autor') || ''; } catch (e) { return ''; } };
+
+// Barra superior: estado del corte (público) o sesión de la edición mensual
+function barraCorte(){
+  const c = CORTE && CORTE.corte, up = CORTE && CORTE.ultimoPublicado;
+  const ultimo = up ? `Último corte publicado: ${esc(up.apertura)} (publicado el ${esc(String(up.publicadoEl).slice(0, 10))}).` : 'Aún no se ha publicado ningún corte.';
+  if (!SES){
+    if (!CORTE) return '';
+    return c
+      ? `<div class="corte-ban abierto"><div><span class="pt" style="background:#1D9E75"></span><b>Corte abierto desde el ${esc(c.apertura)} · plazo hasta el ${esc(c.plazo)}</b><span class="s">Las unidades registran el estado situacional de sus puentes malos o críticos en «Edición Mensual». Esta vista muestra lo publicado. ${ultimo}</span></div></div>`
+      : `<div class="corte-ban cerrado"><div><span class="pt" style="background:#9AA5B1"></span><b>Actualización cerrada</b><span class="s">${ultimo} El registro se habilita cuando OGAME abra el siguiente corte.</span></div></div>`;
+  }
+  const ses = SES.sesion, base = BASE(), act = contar(base, r => r._corte === 'Actualizado');
+  const quien = esOgame() ? 'OGAME' : nombreUnidad(ses.unidad);
+  let sub = esc(ses.usuario) + ' · ';
+  if (c) sub += `Corte abierto desde el ${esc(c.apertura)}, plazo ${esc(c.plazo)} · ${fmt(act)} de ${fmt(base.length)} actualizados`;
+  else sub += 'Sin corte abierto: solo consulta. ' + ultimo;
+  if (c && esOgame()){
+    sub += ' (' + ['PVN','DGPPT','PVD'].map(u => { const x = base.filter(r => r[C.unidad] === u); return `${u} ${contar(x, r => r._corte === 'Actualizado')}/${x.length}`; }).join(' · ') + ')';
+  }
+  const acc = [];
+  if (c){ acc.push(`<button type="button" id="btn-plantilla">Descargar plantilla (${fmt(filtrados().length)})</button>`, '<button type="button" id="btn-cargar">Cargar plantilla</button>'); }
+  if (esOgame()){
+    if (c) acc.push('<button type="button" id="btn-editar-corte">Editar corte</button>', '<button type="button" class="pub" id="btn-publicar">Publicar corte</button>');
+    else acc.push('<button type="button" class="pub" id="btn-abrir-corte">Abrir corte</button>');
+  }
+  acc.push('<button type="button" class="sal" id="btn-salir">Cerrar sesión</button>');
+  const alcance = esOgame()
+    ? `Ves los ${fmt(base.length)} puentes en condición mala o crítica de todas las unidades.`
+    : `Solo se muestran los puentes de ${esc(nombreUnidad(ses.unidad))} en condición <b>mala o crítica</b> (${fmt(base.length)}): son los únicos que reportan estado situacional.`;
+  return `<div class="sesion"><div><b>Edición mensual · ${esc(quien)}</b><span class="s">${sub}</span></div><div class="acc">${acc.join('')}</div></div>
+    <input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden>
+    <div class="sesion-nota">${alcance} Lo que registres queda «Por publicar» hasta que OGAME publique el corte; la vista pública muestra solo lo publicado.</div>`;
+}
 
 function celdaEstado(r){
   if (!esPrioridad(r)) return `<td class="es"><span class="es-na">No aplica</span><div class="es-meta">${esc(MOTIVO_NA[r[C.cond]] || 'Condición: ' + (r[C.cond] || '—'))}</div></td>`;
-  const txt = (r[CAMPO_ESTADO] || '').trim();
-  const meta = [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ');
-  const btn = r.Clave ? `<button type="button" class="btn-es" data-clave="${esc(r.Clave)}">${txt ? 'Actualizar' : 'Registrar'}</button>` : '';
-  return `<td class="es">${txt ? `<div class="es-txt" title="${esc(txt)}">${esc(txt)}</div><div class="es-meta">${esc(meta)}</div>` : '<span class="es-vacio">Sin registro</span>'}${btn ? '<div>' + btn + '</div>' : ''}</td>`;
+  const pub = (r[CAMPO_ESTADO] || '').trim();
+  const metaPub = [r[CAMPO_CORTE] ? 'Corte ' + r[CAMPO_CORTE] : r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ');
+  if (!SES){
+    return `<td class="es">${pub ? `<div class="es-txt" title="${esc(pub)}">${esc(pub)}</div><div class="es-meta">${esc(metaPub)}</div>` : '<span class="es-vacio">Sin estado situacional reportado</span>'}</td>`;
+  }
+  const borr = (r[CAMPO_BORR] || '').trim(), abierto = corteAbierto();
+  const btn = abierto && r.Clave ? `<div><button type="button" class="btn-es" data-clave="${esc(r.Clave)}">${borr ? 'Actualizar' : 'Registrar'}</button></div>` : '';
+  const previo = pub ? `<div class="es-pub" title="${esc(pub)}">Publicado (${esc(metaPub)}): ${esc(pub)}</div>` : '';
+  if (borr) return `<td class="es"><span class="tag-pp">Por publicar · ${esc(r[CAMPO_REG_EL] || '')} · ${esc(r[CAMPO_REG_POR] || '')}</span><div class="es-txt" title="${esc(borr)}">${esc(borr)}</div>${previo}${btn}</td>`;
+  if (!abierto) return `<td class="es">${pub ? `<div class="es-txt" title="${esc(pub)}">${esc(pub)}</div><div class="es-meta">${esc(metaPub)}</div>` : '<span class="es-vacio">Sin estado situacional reportado</span>'}</td>`;
+  return `<td class="es"><span class="es-vacio">Sin registro en este corte</span>${previo}${btn}</td>`;
 }
 
 function aviso(msg){
+  document.querySelectorAll('.aviso-flot').forEach(x => x.remove());
   const d = document.createElement('div'); d.className = 'aviso-flot'; d.textContent = msg; d.setAttribute('role', 'status');
   document.body.appendChild(d); setTimeout(() => d.remove(), 3500);
 }
@@ -432,50 +590,49 @@ function abrirModal(html){
   const primero = f.querySelector('textarea, input[type=text]'); if (primero) primero.focus();
 }
 function cerrarModal(){ const m = document.getElementById('modal'); if (m) m.remove(); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ cerrarModal(); if (abierta){ abierta = null; dibujar(); } } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ cerrarModal(); cerrarLogin(); if (abierta){ abierta = null; dibujar(); } } });
 
 async function enviar(payload){
   if (!/^https:\/\/script\.google\.com\//.test(WEBAPP_URL)) throw new Error('Falta configurar WEBAPP_URL con la dirección de la aplicación web del Apps Script.');
   let resp;
   try {
+    if (SES && !payload.token) payload = Object.assign({ token: SES.token }, payload);
     resp = await fetch(WEBAPP_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, redirect:'follow', body:JSON.stringify(payload) });
   } catch (e) { throw new Error('No se pudo conectar con el Apps Script. Revisa que la aplicación web tenga acceso "Cualquier usuario".'); }
   const t = await resp.text();
   let d; try { d = JSON.parse(t); } catch (e) { throw new Error('El Apps Script respondió algo inesperado: ' + t.slice(0, 160)); }
+  if (d.sesion === false){ salir(true); }
   if (!d.ok) throw new Error(d.mensaje || 'No se pudo guardar.');
   return d;
 }
 function aplicarLocal(clave, estado, res){
   const r = buscarFila(clave); if (!r) return;
-  const previo = (r[CAMPO_ESTADO] || '').trim();
-  if (previo && previo !== estado.trim()) r[CAMPO_ANTERIOR] = previo + ' [' + [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ') + ']';
-  r[CAMPO_ESTADO] = estado; r[CAMPO_FECHA] = res.fecha; r[CAMPO_AUTOR] = res.autor;
+  r[CAMPO_BORR] = estado; r[CAMPO_REG_EL] = res.fecha; r[CAMPO_REG_POR] = res.autor;
   marcarRegistro(r);
 }
 
 // ── Registro individual ─────────────────────────────────────────────────────
 function abrirRegistro(clave){
-  const r = buscarFila(clave); if (!r || !esPrioridad(r)) return;
+  const r = buscarFila(clave); if (!r || !enAlcance(r) || !SES || !corteAbierto()) return;
   const datos = [r[C.dep], r[C.unidad] + (r[C.resp] && r[C.resp] !== r[C.unidad] ? ' · ' + r[C.resp] : ''), r[C.tipo], num(r[C.lon]) != null ? r[C.lon] + ' m' : '',
     'Condición: ' + r[C.cond], EN_INTERVENCION.includes(r[C.sit]) ? r[C.sit] : ''].filter(Boolean).join(' · ');
   abrirModal(`
     <h3>${esc(r[C.nombre] || 'Puente')}</h3>
     <span class="nota">${esc(datos)}</span>
-    ${r[CAMPO_FECHA] ? `<span class="nota">Último registro: ${esc(r[CAMPO_FECHA])} · ${esc(r[CAMPO_AUTOR] || '')}</span>` : ''}
-    ${r[CAMPO_ANTERIOR] ? `<span class="nota">Estado anterior: ${esc(r[CAMPO_ANTERIOR])}</span>` : ''}
-    <label for="m-estado">Estado situacional</label>
-    <textarea id="m-estado" maxlength="5000">${esc(r[CAMPO_ESTADO] || '')}</textarea>
-    <label for="m-autor">Registrado por (nombre u órgano)</label>
-    <input type="text" id="m-autor" maxlength="80" value="${esc(autorGuardado())}" placeholder="Ej.: DGPPT – Juan Pérez">
+    ${r[CAMPO_ESTADO] ? `<span class="nota"><b>Publicado</b> (${esc(r[CAMPO_CORTE] ? 'corte ' + r[CAMPO_CORTE] : r[CAMPO_FECHA] || '')}): ${esc(r[CAMPO_ESTADO])}</span>` : '<span class="nota">Sin estado situacional publicado.</span>'}
+    ${r[CAMPO_BORR] ? `<span class="nota">Registrado en este corte: ${esc(r[CAMPO_REG_EL] || '')} · ${esc(r[CAMPO_REG_POR] || '')}</span>` : ''}
+    <label for="m-estado">Estado situacional del corte del ${esc(CORTE.corte.apertura)}</label>
+    <textarea id="m-estado" maxlength="5000">${esc(r[CAMPO_BORR] || r[CAMPO_ESTADO] || '')}</textarea>
+    <span class="nota">Se registra como ${esc(SES.sesion.usuario)}. Queda «Por publicar» hasta que OGAME publique el corte.</span>
     <div class="modal-pie"><button type="button" class="btn-cancelar" data-cerrar>Cancelar</button><button type="button" class="btn-pri" id="m-guardar">Guardar</button></div>`);
   document.getElementById('m-guardar').addEventListener('click', async e => {
-    const estado = document.getElementById('m-estado').value.trim(), autor = document.getElementById('m-autor').value.trim();
+    const estado = document.getElementById('m-estado').value.trim();
     if (!estado){ aviso('Escribe el estado situacional antes de guardar.'); return; }
-    if (!autor){ aviso('Indica tu nombre u órgano.'); return; }
     e.target.disabled = true; e.target.textContent = 'Guardando…';
     try {
-      const res = await enviar({ accion:'guardarEstado', clave, estado, autor });
-      recordarAutor(autor); aplicarLocal(clave, estado, res); cerrarModal(); dibujar(); aviso('Estado situacional guardado.');
+      const res = await enviar({ accion:'guardarEstado', clave, estado });
+      if (!res.guardados) throw new Error('No se guardó: el puente no corresponde a tu unidad o no está en condición mala o crítica.');
+      aplicarLocal(clave, estado, res); cerrarModal(); dibujar(); aviso('Estado situacional guardado.');
     } catch (err) { e.target.disabled = false; e.target.textContent = 'Guardar'; aviso(err.message); }
   });
 }
@@ -483,9 +640,12 @@ function abrirRegistro(clave){
 // ── Plantilla para carga masiva (con los puentes filtrados) ─────────────────
 const COL_EDITABLE = 'Estado situacional', COL_ULTIMO = 'Último registro';
 const CAB_PLANTILLA = ['Clave', C.unidad, C.resp, C.dep, C.nombre, C.cond, C.sit, COL_EDITABLE, COL_ULTIMO];
+// La columna editable trae lo registrado en el corte o, si no hay, lo último publicado
 function filaPlantilla(r){
-  return [r.Clave, r[C.unidad] || '', r[C.resp] || '', r[C.dep] || '', r[C.nombre] || '', r[C.cond] || '', r[C.sit] || '', r[CAMPO_ESTADO] || '',
-    [r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ')];
+  const borr = (r[CAMPO_BORR] || '').trim();
+  const ultimo = borr ? 'Por publicar · ' + [r[CAMPO_REG_EL], r[CAMPO_REG_POR]].filter(Boolean).join(' · ')
+    : (r[CAMPO_ESTADO] ? 'Publicado · ' + [r[CAMPO_CORTE] ? 'corte ' + r[CAMPO_CORTE] : r[CAMPO_FECHA], r[CAMPO_AUTOR]].filter(Boolean).join(' · ') : '');
+  return [r.Clave, r[C.unidad] || '', r[C.resp] || '', r[C.dep] || '', r[C.nombre] || '', r[C.cond] || '', r[C.sit] || '', borr || r[CAMPO_ESTADO] || '', ultimo];
 }
 const comparable = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
@@ -503,7 +663,7 @@ function clasificarCarga(cab, filasArchivo){
     const clave = comparable(valores[0]); if (!clave) return;
     const r = buscarFila(clave);
     if (!r){ res.noEnc.push(clave); return; }
-    if (!esPrioridad(r)){ if (comparable(valores[CAB_PLANTILLA.indexOf(COL_EDITABLE)])) res.noAplica.push(r[C.nombre]); return; }
+    if (!enAlcance(r)){ if (comparable(valores[CAB_PLANTILLA.indexOf(COL_EDITABLE)])) res.noAplica.push(r[C.nombre]); return; }
     if (veces[clave] > 1){ if (!reportada[clave]){ reportada[clave] = true; res.repetidas.push(r[C.nombre]); } return; }
     const actual = filaPlantilla(r);
     const distinta = CAB_PLANTILLA.findIndex((h, j) => j !== iE && j !== iU && comparable(valores[j]) !== comparable(actual[j]));
@@ -518,12 +678,13 @@ function clasificarCarga(cab, filasArchivo){
 }
 
 function descargarPlantilla(){
+  if (!SES || !corteAbierto()){ aviso('La plantilla se habilita en «Edición Mensual» con un corte abierto.'); return; }
   if (typeof XLSX === 'undefined'){ aviso('No se pudo cargar el componente de Excel.'); return; }
   const filas = filtrados().filter(esPrioridad).sort(ordenTabla);
   if (!filas.length){ aviso('No hay puentes en condición mala o crítica con los filtros actuales.'); return; }
   const cab = CAB_PLANTILLA, nc = cab.length, iE = cab.indexOf(COL_EDITABLE);
   const rows = [
-    ['Plantilla de estado situacional · Puentes MTC · ' + fmt(filas.length) + ' puentes en condición mala o crítica · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
+    ['Plantilla de estado situacional · Puentes MTC · corte del ' + CORTE.corte.apertura + ' · ' + (esOgame() ? 'OGAME' : nombreUnidad(SES.sesion.unidad)) + ' · ' + fmt(filas.length) + ' puentes en condición mala o crítica · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
     ['Escribe o actualiza solo la columna "Estado situacional" (en amarillo). No modifiques las demás columnas ni agregues o copies filas: las filas con otros cambios no se cargarán. Las celdas vacías no borran el estado actual.'].concat(Array(nc - 1).fill('')),
     cab
   ];
@@ -555,13 +716,14 @@ async function leerPlantilla(archivo){
 }
 
 async function cargarPlantilla(archivo){
+  if (!SES || !corteAbierto()){ aviso('La carga se habilita en «Edición Mensual» con un corte abierto.'); return; }
   let hoja;
   try { hoja = await leerPlantilla(archivo); } catch (e) { aviso(e.message); return; }
   const faltan = CAB_PLANTILLA.filter(h => !hoja.cab.includes(h));
   if (faltan.length){ aviso('La plantilla no tiene las columnas: ' + faltan.join(', ') + '. Descarga una plantilla nueva desde el Hub.'); return; }
   const c = clasificarCarga(hoja.cab, hoja.filas), cambios = c.cambios;
   const lista = (t, xs) => xs.length ? `<p class="nota" style="color:#8A3D00"><b>${t} (${fmt(xs.length)}):</b> ${esc(xs.slice(0, 8).join('; '))}${xs.length > 8 ? '…' : ''}</p>` : '';
-  const excl = lista('No se guardan porque el puente no está en condición mala o crítica', c.noAplica)
+  const excl = lista('No se guardan porque el puente no es de tu unidad o no está en condición mala o crítica', c.noAplica)
     + lista('No se guardan porque se modificaron otras columnas además del estado situacional', c.modificadas)
     + lista('No se guardan porque la fila está repetida en la plantilla', c.repetidas)
     + lista('No se guardan porque otra persona registró un estado después de que descargaste la plantilla; descarga una nueva', c.desactualizadas);
@@ -573,18 +735,16 @@ async function cargarPlantilla(archivo){
     ${notas.length ? `<p class="nota">${notas.join(' · ')}.</p>` : ''}
     ${excl}
     ${cambios.length ? `<div class="lista-cambios">${cambios.slice(0, 50).map(c => `<div><b>${esc(c.puente)}</b> · ${esc(c.lugar)}<br>${esc(c.estado.length > 160 ? c.estado.slice(0, 160) + '…' : c.estado)}</div>`).join('')}${cambios.length > 50 ? `<div class="nota">… y ${fmt(cambios.length - 50)} más</div>` : ''}</div>
-    <label for="m-autor">Registrado por (nombre u órgano)</label>
-    <input type="text" id="m-autor" maxlength="80" value="${esc(autorGuardado())}" placeholder="Ej.: DGPPT – Juan Pérez">` : ''}
+    <span class="nota">Se registran como ${esc(SES.sesion.usuario)} y quedan «Por publicar».</span>` : ''}
     <div class="modal-pie"><button type="button" class="btn-cancelar" data-cerrar>${cambios.length ? 'Cancelar' : 'Cerrar'}</button>
       ${cambios.length ? `<button type="button" class="btn-pri" id="m-confirmar">Guardar ${fmt(cambios.length)} ${cambios.length === 1 ? 'cambio' : 'cambios'}</button>` : ''}</div>`);
   const btn = document.getElementById('m-confirmar'); if (!btn) return;
   btn.addEventListener('click', async () => {
-    const autor = document.getElementById('m-autor').value.trim();
-    if (!autor){ aviso('Indica tu nombre u órgano.'); return; }
     btn.disabled = true; btn.textContent = 'Guardando…';
     try {
-      const res = await enviar({ accion:'cargaMasiva', autor, registros:cambios.map(c => ({ clave:c.clave, estado:c.estado })) });
-      recordarAutor(autor); cambios.forEach(c => { if (!res.noEncontradas.includes(c.clave) && !(res.repetidas || []).includes(c.clave)) aplicarLocal(c.clave, c.estado, res); });
+      const res = await enviar({ accion:'cargaMasiva', registros:cambios.map(c => ({ clave:c.clave, estado:c.estado })) });
+      const fuera = [].concat(res.noEncontradas || [], res.repetidas || [], res.noAplica || [], res.ajenas || []);
+      cambios.forEach(c => { if (!fuera.includes(c.clave)) aplicarLocal(c.clave, c.estado, res); });
       cerrarModal(); dibujar();
       aviso(`${fmt(res.guardados)} ${res.guardados === 1 ? 'estado guardado' : 'estados guardados'}` + (res.noEncontradas.length ? ` · ${res.noEncontradas.length} no encontrados` : '') + ((res.noAplica || []).length ? ` · ${res.noAplica.length} sin condición mala o crítica` : '') + '.');
     } catch (err) { btn.disabled = false; btn.textContent = 'Guardar cambios'; aviso(err.message); }
@@ -595,11 +755,175 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-cerrar]')){ cerrarModal(); return; }
   const b = e.target.closest('.btn-es[data-clave]'); if (b){ abrirRegistro(b.dataset.clave); return; }
   if (e.target.id === 'btn-plantilla'){ descargarPlantilla(); return; }
-  if (e.target.id === 'btn-cargar'){ document.getElementById('archivo-plantilla').click(); }
+  if (e.target.id === 'btn-cargar'){ document.getElementById('archivo-plantilla').click(); return; }
+  if (e.target.closest('#btn-edicion')){ abrirLogin(); return; }
+  if (e.target.id === 'btn-salir'){ salir(); return; }
+  if (e.target.id === 'btn-abrir-corte' || e.target.id === 'btn-editar-corte'){ abrirCorteModal(); return; }
+  if (e.target.id === 'btn-publicar'){ publicarModal(); return; }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'archivo-plantilla' && e.target.files[0]){ const f = e.target.files[0]; e.target.value = ''; cargarPlantilla(f); }
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// EDICIÓN MENSUAL: ingreso, apertura y publicación del corte
+// Usuarios de la pestaña Accesos de la Hoja de Ruta (Registrador de PVN, PVD o DGPPT; OGAME).
+// La contraseña la verifica el Apps Script: la página no recibe la pestaña Accesos.
+// ═══════════════════════════════════════════════════════════════════════════
+let USUARIOS = null;
+const ORDEN_OFICINAS = ['PVN', 'PVD', 'DGPPT', 'OGAME'];
+const usuariosDe = o => (USUARIOS || []).filter(u => u.oficina === o);
+async function abrirLogin(){
+  if (SES){ document.querySelector('.sesion')?.scrollIntoView({ behavior:'smooth' }); return; }
+  ['login-oficina-input','login-oficina','login-usuario-input','login-usuario-val','login-password'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('login-usuario-group').style.display = 'none';
+  document.getElementById('oficina-dropdown').classList.remove('abierto');
+  document.getElementById('usuario-dropdown').classList.remove('abierto');
+  const inp = document.getElementById('login-password'); inp.type = 'password';
+  document.getElementById('ojo-abierto').style.display = 'block'; document.getElementById('ojo-cerrado').style.display = 'none';
+  errorLogin('');
+  document.getElementById('login-overlay').classList.add('activo');
+  document.getElementById('login-oficina-input').focus();
+  if (!USUARIOS){
+    try { USUARIOS = (await enviar({ accion:'usuarios' })).usuarios; filtrarOficinas(); }
+    catch (e) { errorLogin(e.message); }
+  }
+}
+function cerrarLogin(){ document.getElementById('login-overlay').classList.remove('activo'); }
+function errorLogin(t){ const d = document.getElementById('login-error'); d.textContent = t; d.style.display = t ? 'block' : 'none'; }
+function toggleVerPassword(){
+  const inp = document.getElementById('login-password'), mostrar = inp.type === 'password';
+  inp.type = mostrar ? 'text' : 'password';
+  document.getElementById('ojo-abierto').style.display = mostrar ? 'none' : 'block';
+  document.getElementById('ojo-cerrado').style.display = mostrar ? 'block' : 'none';
+}
+const itemLista = (v, fn) => `<div class="usuario-item" data-valor="${esc(v)}" onclick="${fn}('${esc(v)}')">${esc(v)}</div>`;
+function abrirOficinasDropdown(){ filtrarOficinas(); }
+function filtrarOficinas(){
+  const q = document.getElementById('login-oficina-input').value.trim().toLowerCase(), drop = document.getElementById('oficina-dropdown');
+  drop.classList.add('abierto');
+  if (!USUARIOS){ drop.innerHTML = '<div style="padding:10px;color:#8a9ab0;font-size:12px">Cargando oficinas…</div>'; return; }
+  const ofis = ORDEN_OFICINAS.filter(o => usuariosDe(o).length && o.toLowerCase().includes(q));
+  const organos = ofis.filter(o => o !== 'OGAME'), ogame = ofis.filter(o => o === 'OGAME');
+  let html = '';
+  if (organos.length) html += '<div class="usuario-grupo-label">Órganos</div>' + organos.map(o => itemLista(o, 'seleccionarOficina')).join('');
+  if (organos.length && ogame.length) html += '<hr class="usuario-separador">';
+  if (ogame.length) html += '<div class="usuario-grupo-label">OGAME</div>' + ogame.map(o => itemLista(o, 'seleccionarOficina')).join('');
+  drop.innerHTML = html || '<div style="padding:10px;color:#8a9ab0;font-size:12px">Sin resultados</div>';
+}
+function seleccionarOficina(oficina){
+  document.getElementById('login-oficina-input').value = oficina;
+  document.getElementById('login-oficina').value = oficina;
+  document.getElementById('oficina-dropdown').classList.remove('abierto');
+  const usuarios = usuariosDe(oficina), inp = document.getElementById('login-usuario-input'), hid = document.getElementById('login-usuario-val');
+  document.getElementById('login-usuario-group').style.display = 'block';
+  inp.value = ''; hid.value = ''; inp.removeAttribute('readonly');
+  if (usuarios.length === 1){
+    inp.value = hid.value = usuarios[0].usuario; inp.setAttribute('readonly', true);
+    document.getElementById('login-password').focus();
+  } else { filtrarUsuarios(); inp.focus(); }
+}
+function abrirUsuarioDropdown(){ if (usuariosDe(document.getElementById('login-oficina').value).length > 1) filtrarUsuarios(); }
+function filtrarUsuarios(){
+  const q = document.getElementById('login-usuario-input').value.trim().toLowerCase(), drop = document.getElementById('usuario-dropdown');
+  const lista = usuariosDe(document.getElementById('login-oficina').value).filter(u => u.usuario.toLowerCase().includes(q));
+  drop.innerHTML = lista.map(u => itemLista(u.usuario, 'seleccionarUsuario')).join('') || '<div style="padding:10px;color:#8a9ab0;font-size:12px">Sin resultados</div>';
+  drop.classList.add('abierto');
+}
+function seleccionarUsuario(v){
+  document.getElementById('login-usuario-input').value = v;
+  document.getElementById('login-usuario-val').value = v;
+  document.getElementById('usuario-dropdown').classList.remove('abierto');
+  document.getElementById('login-password').focus();
+}
+// Flechas, Enter y Escape en las listas (como en la Hoja de Ruta)
+function navegarLista(e, idDrop, elegir){
+  const drop = document.getElementById(idDrop), items = [...drop.querySelectorAll('.usuario-item')];
+  if (!items.length) return;
+  const activo = drop.querySelector('.usuario-item.seleccionado'); let i = items.indexOf(activo);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+    e.preventDefault(); i = e.key === 'ArrowDown' ? Math.min(i + 1, items.length - 1) : Math.max(i - 1, 0);
+    if (activo) activo.classList.remove('seleccionado'); items[i].classList.add('seleccionado');
+  }
+  if (e.key === 'Enter'){ e.preventDefault(); elegir((activo || items[0]).dataset.valor); }
+  if (e.key === 'Escape') drop.classList.remove('abierto');
+}
+document.addEventListener('click', e => {   // cierra las listas al hacer clic fuera
+  if (!e.target.closest('#login-overlay .usuario-search-wrap')) document.querySelectorAll('#login-overlay .usuario-dropdown').forEach(d => d.classList.remove('abierto'));
+});
+async function validarLogin(){
+  const usr = document.getElementById('login-usuario-val').value || document.getElementById('login-usuario-input').value.trim();
+  if (!document.getElementById('login-oficina').value){ errorLogin('Busca y elige tu oficina.'); return; }
+  if (!usr){ errorLogin('Elige tu usuario.'); return; }
+  const btn = document.getElementById('btn-ingresar'); btn.disabled = true; btn.textContent = 'Ingresando…'; errorLogin('');
+  try {
+    const r = await enviar({ accion:'login', usuario:usr, clave:document.getElementById('login-password').value });
+    SES = { token:r.token, sesion:r.sesion };
+    try { sessionStorage.setItem('puentes_ses', JSON.stringify(SES)); } catch (e) {}
+    Object.values(S).forEach(x => x.clear()); verTodo = false;
+    cerrarLogin(); await leerCorte(); dibujar();
+  } catch (e) { errorLogin(e.message); }
+  btn.disabled = false; btn.textContent = 'Ingresar';
+}
+function salir(vencida){
+  if (SES && !vencida) enviar({ accion:'cerrarSesion', token:SES.token }).catch(() => {});
+  SES = null; try { sessionStorage.removeItem('puentes_ses'); } catch (e) {}
+  Object.values(S).forEach(x => x.clear()); verTodo = false;
+  if (vencida) aviso('Tu sesión venció. Vuelve a ingresar en «Edición Mensual».');
+  dibujar();
+}
+async function leerCorte(){
+  try { CORTE = await enviar({ accion:'estado' }); } catch (e) { CORTE = null; }
+}
+const hoyISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const aISO = t => { const m = String(t || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+function abrirCorteModal(){
+  if (!esOgame()) return;
+  const c = CORTE && CORTE.corte;
+  abrirModal(`<h3>${c ? 'Editar corte abierto' : 'Abrir corte de actualización'}</h3>
+    <span class="nota">Desde la apertura, las unidades (PVN, PVD y DGPPT) pueden registrar el estado situacional de sus puentes malos o críticos. El plazo es informativo: el registro se cierra al publicar el corte.</span>
+    <label for="co-apertura">Fecha de apertura</label><input type="date" id="co-apertura" value="${c ? aISO(c.apertura) : hoyISO()}" max="${hoyISO()}">
+    <label for="co-plazo">Plazo de actualización</label><input type="date" id="co-plazo" value="${c ? aISO(c.plazo) : ''}">
+    <p class="err" id="co-error"></p>
+    <div class="modal-pie"><button type="button" class="btn-cancelar" data-cerrar>Cancelar</button><button type="button" class="btn-pri" id="co-ok">${c ? 'Guardar cambios' : 'Abrir corte'}</button></div>`);
+  document.getElementById('co-ok').onclick = async e => {
+    const ap = document.getElementById('co-apertura').value, pl = document.getElementById('co-plazo').value;
+    if (!pl){ document.getElementById('co-error').textContent = 'Indica el plazo de actualización.'; return; }
+    e.target.disabled = true;
+    try {
+      const r = await enviar({ accion:'abrirCorte', apertura:ap, plazo:pl });
+      CORTE = Object.assign({}, CORTE || {}, { corte:r.corte });
+      cerrarModal(); dibujar(); aviso(c ? 'Corte actualizado.' : 'Corte abierto: las unidades ya pueden registrar.');
+    } catch (err) { document.getElementById('co-error').textContent = err.message; e.target.disabled = false; }
+  };
+}
+function publicarModal(){
+  if (!esOgame() || !corteAbierto()) return;
+  const base = (DATOS || []).filter(esPrioridad), act = base.filter(r => r._corte === 'Actualizado');
+  const porU = ['PVN','DGPPT','PVD'].map(u => `${u}: ${fmt(act.filter(r => r[C.unidad] === u).length)} de ${fmt(base.filter(r => r[C.unidad] === u).length)}`).join(' · ');
+  abrirModal(`<h3>Publicar corte del ${esc(CORTE.corte.apertura)}</h3>
+    <p style="font-size:15px"><b>${fmt(act.length)}</b> puentes pasan su estado situacional a publicado.</p>
+    <span class="nota">${porU}</span>
+    <p><b>${fmt(base.length - act.length)}</b> no se actualizaron en este corte: conservan su último estado publicado (o quedan sin estado).</p>
+    <span class="nota">Al publicar se cierra el registro hasta el próximo corte y se actualizan los indicadores de la portada del Hub.</span>
+    <p class="err" id="pu-error"></p>
+    <div class="modal-pie"><button type="button" class="btn-cancelar" data-cerrar>Cancelar</button><button type="button" class="btn-pri" id="pu-ok" style="background:#1D9E75">Publicar</button></div>`);
+  document.getElementById('pu-ok').onclick = async e => {
+    e.target.disabled = true; e.target.textContent = 'Publicando…';
+    try {
+      const r = await enviar({ accion:'publicarCorte' });
+      const apertura = CORTE.corte.apertura;
+      (DATOS || []).forEach(x => {   // refleja la publicación sin esperar a que se actualice la hoja publicada
+        const nuevo = (x[CAMPO_BORR] || '').trim(); if (!nuevo) return;
+        x[CAMPO_ESTADO] = nuevo; x[CAMPO_FECHA] = x[CAMPO_REG_EL]; x[CAMPO_AUTOR] = x[CAMPO_REG_POR]; x[CAMPO_CORTE] = apertura;
+        x[CAMPO_BORR] = ''; x[CAMPO_REG_EL] = ''; x[CAMPO_REG_POR] = ''; marcarRegistro(x);
+      });
+      await leerCorte(); S.k && S.k.clear();
+      cerrarModal(); dibujar();
+      aviso(`Corte publicado: ${fmt(r.publicados)} puentes actualizados.` + (r.kpis ? ' ' + r.kpis : ''));
+    } catch (err) { document.getElementById('pu-error').textContent = err.message; e.target.disabled = false; e.target.textContent = 'Publicar'; }
+  };
+}
 
 (async function iniciar(){
   const url = gid => `${URL_PUBLICADA}?gid=${gid}&single=true&output=csv`;
@@ -611,6 +935,8 @@ document.addEventListener('change', e => {
     rows.forEach(marcarRegistro);
     DATOS = rows;
   } catch(e) { ERROR = e.message; }
+  dibujar();
+  await leerCorte();   // estado del corte (aplicación web): se dibuja de nuevo al recibirlo
   dibujar();
 })();
 </script>

@@ -29,9 +29,21 @@
  *     (p. ej. dos calzadas o una misma progresiva) y se cuentan por separado. Los valores no reconocidos
  *     se conservan y se avisan en Control.
  *
- * ESTADO SITUACIONAL (fase beta, registro abierto) — solo para los puentes en condición Mala o Crítica
- *   La pestaña termina con Clave, Estado situacional, Fecha de actualización, Actualizado por y
- *   Estado situacional anterior. Se llenan desde el Hub (uno por uno o con la plantilla).
+ * ESTADO SITUACIONAL POR CORTES — solo para los puentes en condición Mala o Crítica
+ *   · Usuarios: los de la pestaña Accesos de la Hoja de Ruta (ver ACCESOS). Registran los "Registrador"
+ *     de los órganos PVN, PVD y DGPPT (cada uno ve solo sus puentes malos o críticos); los usuarios
+ *     "OGAME" ven todos. La contraseña se verifica aquí: la página nunca recibe la pestaña Accesos.
+ *     Sesión de 6 horas (token en la caché del script).
+ *   · Pestaña "Cortes": un usuario OGAME abre el corte (fecha de apertura y plazo informativo). Solo con
+ *     un corte abierto las unidades registran (en la tabla o con la plantilla); lo registrado queda en
+ *     "Estado del corte en curso" (por publicar). OGAME revisa y puede corregir un texto.
+ *   · Publicar el corte (OGAME): lo registrado pasa a "Estado situacional" (publicado) con su "Fecha de
+ *     corte"; el publicado anterior pasa a "Estado situacional anterior"; lo no actualizado conserva su
+ *     último estado. Se copia a "Histórico de estados", se cierra el corte y se actualizan los
+ *     indicadores de la portada. Se puede publicar aunque no se hayan actualizado todos.
+ *   · Columnas al final de Inventario: Clave, Estado situacional, Fecha de actualización, Actualizado por,
+ *     Estado situacional anterior, Fecha de corte (publicado) y Estado del corte en curso, Registrado el,
+ *     Registrado por (por publicar).
  *   Clave del puente = unidad reportante + departamento + nombre + longitud (con #2, #3 si se repite).
  *   Al recargar el inventario:
  *     · los puentes que siguen conservan su estado (misma clave o, si no, mismo nombre en la misma
@@ -42,7 +54,7 @@
  *   situacional (no se recupera nada de versiones anteriores).
  *
  * INDICADORES DE LA PORTADA DEL HUB (automáticos)
- *   Después de cada carga y de cada registro de estado situacional, el script escribe en la hoja
+ *   Después de cada carga del inventario y de cada publicación de corte, el script escribe en la hoja
  *   "Configuración Hub OMEI" › pestaña KPIS, sección "Puentes MTC": Puentes en operación, Malo o crítico,
  *   En estudio o ejecución y Malo o crítico con estado situacional ("n de m"), y el corte (fecha del día).
  *   Si la sección no existe, la agrega al final de la pestaña. Solo cambia las columnas Corte y Valor
@@ -79,7 +91,20 @@ var KPIS_PERIODICIDAD = 'Mensual';
 var CAB_INVENTARIO = ['N°', 'Unidad reportante', 'Responsable', 'Departamento', 'Nombre del puente',
   'Longitud (m)', 'Tipo', 'Condición', 'Situación', 'Observaciones de la carga'];
 var COL_CLAVE = 'Clave';
-var COLS_ESTADO = ['Estado situacional', 'Fecha de actualización', 'Actualizado por', 'Estado situacional anterior'];
+var COLS_ESTADO = ['Estado situacional', 'Fecha de actualización', 'Actualizado por', 'Estado situacional anterior',
+  'Fecha de corte', 'Estado del corte en curso', 'Registrado el', 'Registrado por'];
+var E_ = { pub: 0, fecha: 1, autor: 2, ant: 3, corte: 4, borr: 5, regEl: 6, regPor: 7 };   // posición en COLS_ESTADO
+
+// ── ACCESOS (usuarios del registro) ─────────────────────────────────────────
+// Hoy: pestaña "Accesos" del Sheet de la Hoja de Ruta (Órgano | Contraseña | Usuario | Tipo de Usuario).
+// Al unificar los accesos del Hub: en Configuración del proyecto → Propiedades del script, poner
+// ACCESOS_FUENTE = PILOTO y ACCESOS_ID = id del Sheet «Accesos del Hub OGAME» (pestañas Usuarios y
+// Permisos; en Permisos, la columna "Puentes MTC" con las funciones Registrar / Abrir corte / Publicar).
+var ACCESOS_HR = { id: '1Bjp130MWeO7sQx-EzrXh_hOs8GlGc2qg9Kq17WNLdcY', pestana: 'Accesos' };
+var ACCESOS_MODULO = 'Puentes MTC';
+var PESTANA_CORTES = 'Cortes';
+var PESTANA_HISTORICO = 'Histórico de estados';
+var HORAS_SESION = 6;
 
 // ── MENÚ ───────────────────────────────────────────────────────────────────
 function onOpen() {
@@ -251,56 +276,227 @@ function registrarControl_(ss, reg) {
   h.setFrozenRows(1);
 }
 
-// ── REGISTRO DESDE EL HUB (aplicación web) ─────────────────────────────────
-// Fase beta: registro abierto, sin usuarios ni validación. Quien registra escribe su nombre u órgano.
-function doGet() { return responder_({ ok: true, mensaje: 'Puentes – registro de estado situacional activo' }); }
+// ── APLICACIÓN WEB (la usa puentes.html) ─────────────────────────────────────
+function doGet() { return responder_({ ok: true, mensaje: 'Puentes MTC – registro de estado situacional activo' }); }
 
 function doPost(e) {
-  var lock = LockService.getScriptLock();
+  var d;
+  try { d = JSON.parse(e.postData.contents); } catch (x) { return responder_({ ok: false, mensaje: 'Solicitud no válida.' }); }
   try {
-    lock.waitLock(20000);
-    var d = JSON.parse(e.postData.contents);
-    var registros = d.accion === 'cargaMasiva' ? (d.registros || []) : (d.accion === 'guardarEstado' ? [{ clave: d.clave, estado: d.estado }] : null);
-    if (!registros) return responder_({ ok: false, mensaje: 'Acción no reconocida: ' + d.accion });
-    var res = guardarEstados_(registros, d.autor);
-    if (res.ok && res.guardados) { try { actualizarKpisHub_(SpreadsheetApp.getActiveSpreadsheet()); } catch (x) { res.kpis = 'No se actualizaron los indicadores del Hub: ' + x.message; } }
-    return responder_(res);
+    switch (d.accion) {
+      case 'estado':   return responder_(estadoCortes_());
+      case 'usuarios': return responder_({ ok: true, usuarios: leerUsuarios_().map(function (u) { return { oficina: u.oficina, usuario: u.usuario }; }) });
+      case 'login':    return responder_(login_(d.usuario, d.clave));
+      case 'cerrarSesion': try { CacheService.getScriptCache().remove('pses_' + d.token); } catch (x) {} return responder_({ ok: true });
+    }
+    var ses = sesion_(d.token);
+    if (!ses) return responder_({ ok: false, sesion: false, mensaje: 'Tu sesión venció. Vuelve a ingresar en «Edición Mensual».' });
+    var lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      switch (d.accion) {
+        case 'guardarEstado': return responder_(guardarEstados_(ses, [{ clave: d.clave, estado: d.estado }]));
+        case 'cargaMasiva':   return responder_(guardarEstados_(ses, d.registros || []));
+        case 'abrirCorte':    return responder_(abrirCorte_(ses, d));
+        case 'publicarCorte': return responder_(publicarCorte_(ses));
+      }
+      return responder_({ ok: false, mensaje: 'Acción no reconocida: ' + d.accion });
+    } finally { lock.releaseLock(); }
   } catch (err) {
     return responder_({ ok: false, mensaje: 'Error: ' + err.message });
-  } finally {
-    try { lock.releaseLock(); } catch (x) {}
   }
 }
 
-function guardarEstados_(registros, autor) {
+// ── Usuarios: Accesos de la Hoja de Ruta (o del piloto, cuando se unifique) ──
+// Devuelve [{ usuario, clave, oficina, unidad, rol: 'UNIDAD' | 'OGAME' }], solo los habilitados para puentes.
+function leerUsuarios_() {
+  var props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('ACCESOS_FUENTE') || '').toUpperCase() === 'PILOTO') return leerUsuariosPiloto_(props.getProperty('ACCESOS_ID'));
+  var h = SpreadsheetApp.openById(ACCESOS_HR.id).getSheetByName(ACCESOS_HR.pestana);
+  if (!h) throw new Error('No se encontró la pestaña de accesos');
+  var v = h.getDataRange().getValues(), out = [];
+  for (var r0 = 0; r0 < Math.min(5, v.length); r0++) {
+    var enc = v[r0].map(function (x) { return limpio_(x); });
+    var cU = enc.indexOf('Usuario'), cT = enc.indexOf('Tipo de Usuario'), cO = enc.indexOf('Órgano'), cK = enc.indexOf('Contraseña');
+    if (cU < 0 || cT < 0) continue;
+    for (var r = r0 + 1; r < v.length; r++) {
+      var usr = limpio_(v[r][cU]), tipo = norm_(v[r][cT]), org = norm_(cO >= 0 ? v[r][cO] : '');
+      if (!usr) continue;
+      if (tipo === 'OGAME') out.push({ usuario: usr, clave: String(v[r][cK]), oficina: 'OGAME', unidad: '', rol: 'OGAME' });
+      else if (tipo === 'REGISTRADOR' && UNIDADES.indexOf(org) >= 0) out.push({ usuario: usr, clave: String(v[r][cK]), oficina: org, unidad: org, rol: 'UNIDAD' });
+    }
+    return out;
+  }
+  throw new Error('La pestaña de accesos no tiene las columnas "Usuario" y "Tipo de Usuario"');
+}
+// Formato del piloto: Usuarios (Usuario, Contraseña, Unidad / Órgano, Rol, Activo) y Permisos (Unidad / Órgano, Rol, Puentes MTC)
+function leerUsuariosPiloto_(id) {
+  if (!id) throw new Error('Falta la propiedad ACCESOS_ID');
+  var ss = SpreadsheetApp.openById(id);
+  var tabla = function (n) {
+    var h = ss.getSheetByName(n); if (!h) return [];
+    var v = h.getDataRange().getValues(), enc = v[0].map(function (x) { return limpio_(x); });
+    return v.slice(1).map(function (f) { var o = {}; enc.forEach(function (k, j) { if (k) o[k] = limpio_(f[j]); }); return o; });
+  };
+  var unidadDe = function (o) { return o['Unidad / Órgano'] || o['Unidad'] || o['Unidad reportante'] || ''; };
+  var permisos = tabla('Permisos'), out = [];
+  tabla('Usuarios').forEach(function (u) {
+    if (!u['Usuario'] || norm_(u['Activo']) === 'NO') return;
+    var p = permisos.filter(function (x) { return norm_(unidadDe(x)) === norm_(unidadDe(u)) && norm_(x['Rol']) === norm_(u['Rol']); })[0] || {};
+    var fun = String(p[ACCESOS_MODULO] || '').split(/\s*,\s*/).map(norm_);
+    var uni = norm_(unidadDe(u));
+    if (fun.indexOf('ABRIR CORTE') >= 0 || fun.indexOf('PUBLICAR') >= 0) out.push({ usuario: u['Usuario'], clave: u['Contraseña'] || '', oficina: 'OGAME', unidad: '', rol: 'OGAME' });
+    else if (fun.indexOf('REGISTRAR') >= 0 && UNIDADES.indexOf(uni) >= 0) out.push({ usuario: u['Usuario'], clave: u['Contraseña'] || '', oficina: uni, unidad: uni, rol: 'UNIDAD' });
+  });
+  return out;
+}
+
+function login_(usuario, clave) {
+  var u = leerUsuarios_().filter(function (x) { return norm_(x.usuario) === norm_(usuario); })[0];
+  if (!u || !String(u.clave) || String(u.clave) !== String(clave == null ? '' : clave)) return { ok: false, mensaje: 'Usuario o contraseña incorrectos.' };
+  var token = Utilities.getUuid();
+  var ses = { usuario: u.usuario, oficina: u.oficina, unidad: u.unidad, rol: u.rol };
+  CacheService.getScriptCache().put('pses_' + token, JSON.stringify(ses), HORAS_SESION * 3600);
+  return { ok: true, token: token, sesion: ses };
+}
+function sesion_(token) {
+  if (!token) return null;
+  try { var t = CacheService.getScriptCache().get('pses_' + token); return t ? JSON.parse(t) : null; } catch (x) { return null; }
+}
+
+// ── Cortes ─────────────────────────────────────────────────────────────────
+var CAB_CORTES = ['Fecha de apertura', 'Plazo', 'Abierto por', 'Abierto el', 'Estado', 'Publicado por', 'Publicado el', 'Puentes publicados'];
+function hojaCortes_(crear) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), h = ss.getSheetByName(PESTANA_CORTES);
+  if (!h && crear) {
+    h = ss.insertSheet(PESTANA_CORTES);
+    h.getRange(1, 1, 1, CAB_CORTES.length).setValues([CAB_CORTES]).setFontWeight('bold').setBackground('#E8F0FA');
+    h.setFrozenRows(1);
+  }
+  return h;
+}
+function leerCortes_() {
+  var h = hojaCortes_(false), r = { actual: null, ultimoPublicado: null };
+  if (!h || h.getLastRow() < 2) return r;
+  h.getRange(2, 1, h.getLastRow() - 1, CAB_CORTES.length).getDisplayValues().forEach(function (f, i) {
+    if (!f[0]) return;
+    var c = { fila: i + 2, apertura: f[0], plazo: f[1], abiertoPor: f[2], abiertoEl: f[3], estado: f[4], publicadoPor: f[5], publicadoEl: f[6], publicados: f[7] };
+    r.actual = c;
+    if (c.estado === 'Publicado') r.ultimoPublicado = c;
+  });
+  return r;
+}
+function corteJSON_(c) { if (!c) return null; var o = {}; for (var k in c) if (k !== 'fila') o[k] = c[k]; return o; }
+function corteAbierto_(c) { return c && c.estado === 'Abierto'; }
+function estadoCortes_() {
+  var c = leerCortes_();
+  return { ok: true, corte: corteAbierto_(c.actual) ? corteJSON_(c.actual) : null, ultimoPublicado: corteJSON_(c.ultimoPublicado) };
+}
+// 'dd/MM/yyyy' o 'yyyy-MM-dd' → Date a las 00:00; null si no se reconoce
+function aFecha_(v) {
+  var t = String(v || '').trim(), m;
+  if ((m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return new Date(+m[3], +m[2] - 1, +m[1]);
+  if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return new Date(+m[1], +m[2] - 1, +m[3]);
+  return null;
+}
+function fmtFecha_(d) { return Utilities.formatDate(d, TZ, 'dd/MM/yyyy'); }
+function hoy_() { return aFecha_(Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy')); }
+
+function abrirCorte_(ses, d) {
+  if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
+  var apertura = aFecha_(d.apertura) || hoy_(), plazo = aFecha_(d.plazo);
+  if (!plazo) return { ok: false, mensaje: 'Indica el plazo de actualización.' };
+  if (apertura > hoy_()) return { ok: false, mensaje: 'La fecha de apertura no puede ser posterior a hoy.' };
+  if (plazo < apertura) return { ok: false, mensaje: 'El plazo no puede ser anterior a la fecha de apertura.' };
+  var c = leerCortes_();
+  if (c.ultimoPublicado && aFecha_(c.ultimoPublicado.publicadoEl) && apertura < aFecha_(c.ultimoPublicado.publicadoEl)) {
+    return { ok: false, mensaje: 'La apertura no puede ser anterior a la publicación del último corte (' + c.ultimoPublicado.publicadoEl.slice(0, 10) + ').' };
+  }
+  var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+  var fila = [fmtFecha_(apertura), fmtFecha_(plazo), ses.usuario, ahora, 'Abierto', '', '', ''];
+  var h = hojaCortes_(true);
+  var n = corteAbierto_(c.actual) ? c.actual.fila : h.getLastRow() + 1;   // si ya hay uno abierto, se corrige
+  h.getRange(n, 1, 1, fila.length).setNumberFormat('@').setValues([fila]);
+  return { ok: true, corte: corteJSON_(leerCortes_().actual) };
+}
+
+// ── Registro del estado situacional (queda por publicar) ─────────────────────
+function leerInventarioHoja_() {
   var h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PESTANA);
-  if (!h) return { ok: false, mensaje: 'No existe la pestaña ' + PESTANA + '. Actualice primero el inventario desde Drive.' };
+  if (!h || h.getLastRow() < 2) throw new Error('No hay inventario cargado');
   var vals = h.getDataRange().getDisplayValues(), cab = vals[0];
-  var iC = cab.indexOf(COL_CLAVE), iE = cab.indexOf(COLS_ESTADO[0]), iA = cab.indexOf(COLS_ESTADO[3]), iK = cab.indexOf('Condición');
-  if (iC < 0 || iE < 0) return { ok: false, mensaje: 'La pestaña ' + PESTANA + ' no tiene las columnas de estado situacional.' };
+  var i = { clave: cab.indexOf(COL_CLAVE), est: cab.indexOf(COLS_ESTADO[0]), cond: cab.indexOf('Condición'), uni: cab.indexOf('Unidad reportante') };
+  if (i.clave < 0 || i.est < 0 || cab.indexOf(COLS_ESTADO[COLS_ESTADO.length - 1]) !== i.est + COLS_ESTADO.length - 1) {
+    throw new Error('La pestaña Inventario no tiene las columnas del registro por cortes: ejecute Puentes → Actualizar inventario desde Drive.');
+  }
+  return { h: h, vals: vals, i: i };
+}
+
+function guardarEstados_(ses, registros) {
+  var c = leerCortes_();
+  if (!corteAbierto_(c.actual)) return { ok: false, mensaje: 'No hay un corte abierto: el registro se habilita cuando OGAME abra el corte.' };
+  var inv = leerInventarioHoja_(), vals = inv.vals, i = inv.i;
   var fila = {};
-  for (var r = 1; r < vals.length; r++) fila[vals[r][iC]] = r + 1;
+  for (var r = 1; r < vals.length; r++) fila[vals[r][i.clave]] = r;
   var fecha = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
-  var quien = String(autor || '').trim().slice(0, 80) || 'Sin indicar';
-  var guardados = 0, noEncontradas = [], repetidas = [], noAplica = [];
+  var autor = ses.rol === 'OGAME' ? ses.usuario + ' (OGAME)' : ses.usuario;
+  var guardados = 0, noEncontradas = [], repetidas = [], noAplica = [], ajenas = [];
   var veces = {};   // una clave repetida en el mismo envío no se guarda
   registros.forEach(function (x) { veces[x.clave] = (veces[x.clave] || 0) + 1; });
   registros.forEach(function (x) {
     if (veces[x.clave] > 1) { if (repetidas.indexOf(x.clave) < 0) repetidas.push(x.clave); return; }
     var n = fila[x.clave];
-    if (!n) { noEncontradas.push(x.clave); return; }
-    if (iK >= 0 && PRIORIDAD.indexOf(vals[n - 1][iK]) < 0) { noAplica.push(x.clave); return; }   // solo malo o crítico
+    if (n === undefined) { noEncontradas.push(x.clave); return; }
+    if (PRIORIDAD.indexOf(vals[n][i.cond]) < 0) { noAplica.push(x.clave); return; }            // solo malo o crítico
+    if (ses.rol !== 'OGAME' && vals[n][i.uni] !== ses.unidad) { ajenas.push(x.clave); return; }  // solo su unidad
     var texto = String(x.estado == null ? '' : x.estado).trim().slice(0, 5000);
-    // el estado que se reemplaza pasa a "Estado situacional anterior", con su fecha y autor
-    var act = vals[n - 1], previo = String(act[iE] || '').trim();
-    var anterior = act[iA];
-    if (previo && previo !== texto) anterior = previo + ' [' + [act[iE + 1], act[iE + 2]].filter(String).join(' · ') + ']';
-    var valores = [texto, fecha, quien, anterior];
-    h.getRange(n, iE + 1, 1, valores.length).setNumberFormat('@').setValues([valores]);
-    vals[n - 1] = act.slice(0, iE).concat(valores).concat(act.slice(iE + valores.length));
+    if (!texto) return;
+    inv.h.getRange(n + 1, i.est + E_.borr + 1, 1, 3).setNumberFormat('@').setValues([[texto, fecha, autor]]);
     guardados++;
   });
-  return { ok: true, guardados: guardados, noEncontradas: noEncontradas, repetidas: repetidas, noAplica: noAplica, fecha: fecha, autor: quien };
+  return { ok: true, guardados: guardados, noEncontradas: noEncontradas, repetidas: repetidas, noAplica: noAplica, ajenas: ajenas, fecha: fecha, autor: autor };
+}
+
+// ── Publicación del corte ─────────────────────────────────────────────────
+function publicarCorte_(ses) {
+  if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Solo un usuario OGAME puede publicar el corte.' };
+  var c = leerCortes_();
+  if (!corteAbierto_(c.actual)) return { ok: false, mensaje: 'No hay un corte abierto.' };
+  var inv = leerInventarioHoja_(), vals = inv.vals, i = inv.i, cab = vals[0];
+  var col = function (n) { return cab.indexOf(n); };
+  var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+  var bloque = [], hist = [], publicados = 0, prior = 0;
+  for (var r = 1; r < vals.length; r++) {
+    var e = vals[r].slice(i.est, i.est + COLS_ESTADO.length);
+    while (e.length < COLS_ESTADO.length) e.push('');
+    if (PRIORIDAD.indexOf(vals[r][i.cond]) >= 0) prior++;
+    var nuevo = String(e[E_.borr] || '').trim();
+    if (nuevo) {
+      if (String(e[E_.pub] || '').trim()) e[E_.ant] = e[E_.pub] + ' [' + [e[E_.corte] ? 'corte ' + e[E_.corte] : e[E_.fecha], e[E_.autor]].filter(String).join(' · ') + ']';
+      e[E_.pub] = nuevo; e[E_.fecha] = e[E_.regEl]; e[E_.autor] = e[E_.regPor]; e[E_.corte] = c.actual.apertura;
+      hist.push([c.actual.apertura, vals[r][i.clave], vals[r][col('Unidad reportante')], vals[r][col('Responsable')], vals[r][col('Departamento')],
+        vals[r][col('Nombre del puente')], vals[r][i.cond], nuevo, e[E_.regPor], e[E_.regEl], ses.usuario, ahora]);
+      e[E_.borr] = ''; e[E_.regEl] = ''; e[E_.regPor] = '';
+      publicados++;
+    }
+    bloque.push(e);
+  }
+  inv.h.getRange(2, i.est + 1, bloque.length, COLS_ESTADO.length).setNumberFormat('@').setValues(bloque);
+  if (hist.length) {
+    var ss = SpreadsheetApp.getActiveSpreadsheet(), hh = ss.getSheetByName(PESTANA_HISTORICO);
+    if (!hh) {
+      hh = ss.insertSheet(PESTANA_HISTORICO);
+      var cabH = ['Fecha de corte', 'Clave', 'Unidad reportante', 'Responsable', 'Departamento', 'Nombre del puente', 'Condición',
+        'Estado situacional', 'Registrado por', 'Registrado el', 'Publicado por', 'Publicado el'];
+      hh.getRange(1, 1, 1, cabH.length).setValues([cabH]).setFontWeight('bold').setBackground('#E8F0FA');
+      hh.setFrozenRows(1);
+    }
+    hh.getRange(hh.getLastRow() + 1, 1, hist.length, hist[0].length).setNumberFormat('@').setValues(hist);
+  }
+  hojaCortes_(true).getRange(c.actual.fila, 5, 1, 4).setNumberFormat('@').setValues([['Publicado', ses.usuario, ahora, String(publicados)]]);
+  var kpis = '';
+  try { actualizarKpisHub_(SpreadsheetApp.getActiveSpreadsheet()); } catch (x) { kpis = 'No se actualizaron los indicadores del Hub: ' + x.message; }
+  return { ok: true, publicados: publicados, sinActualizar: prior - publicados, publicadoEl: ahora, kpis: kpis };
 }
 
 // ── INDICADORES DE LA PORTADA DEL HUB ──────────────────────────────────────
