@@ -315,7 +315,7 @@ function pintar(){
       <div class="leyenda"><span><i style="background:var(--c-aten)"></i>Resueltas</span><span><i style="background:var(--c-restr)"></i>No resueltas, restringido</span><span><i style="background:var(--c-interr)"></i>No resueltas, interrumpido</span><span>«días» = tiempo promedio transcurrido de las no resueltas</span></div>
       <span class="ayuda">${UI.dep ? 'Haz clic en ' + esc(nomDep(UI.dep)) + ' para volver a ver todos los departamentos, o en otro departamento para cambiar el filtro.' : 'Haz clic en un departamento para filtrar toda la página por ese departamento.'}</span></div>
 
-    ${RESP.observacionesCalidad ? `<p class="nota">La fuente tiene ${n0(RESP.observacionesCalidad)} ${pl(RESP.observacionesCalidad, 'observación', 'observaciones')} de calidad (por ejemplo, fechas de cierre posteriores a hoy o estados normales sin fecha de cierre). Las cifras se calculan con los datos tal como vienen; por eso el acumulado de resueltas puede diferir en pocas unidades del total de resueltas.</p>` : ''}
+
   </div>`;
 
   document.getElementById('f-per').addEventListener('change', e => { UI.periodo = e.target.value; if (UI.periodo === 'desde' && UI.desde == null) UI.desde = inicioPeriodo(); pintar(); });
