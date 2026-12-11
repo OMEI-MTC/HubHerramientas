@@ -124,6 +124,7 @@
   .dep .txt { color:var(--text-2); }
   .dep-sep { border-top:1px solid #B9C6D8; margin:6px 0 8px; }
   .nota { font-size:12px; color:var(--text-3); }
+  .nota-esq { font-size:10.5px; color:var(--text-3); text-align:right; margin:-6px -8px -12px 0; }
   .estado { padding:40px; text-align:center; color:var(--text-2); }
   .error { color:#A50E26; }
   @media (max-width:640px){ .main{padding:12px} .panel{padding:20px 16px} .dep{grid-template-columns:90px minmax(0,1fr)} .dep .txt{grid-column:1 / -1; margin-top:-4px} .resumen{font-size:16px} }
@@ -347,7 +348,8 @@ function pintar(){
       ${graficoSemanal(P, ini, fen)}
       <div class="leyenda"><span><i style="background:var(--c-nuevas)"></i>Nuevas</span><span><i style="background:var(--c-aten)"></i>Resueltas</span>
         ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div>
-      ${fen != null && fen > ini && fen <= FDATOS && CFG.notaPeriodo ? `<p class="nota">${esc(CFG.notaPeriodo)}</p>` : ''}</div>
+      ${fen != null && fen > ini && fen <= FDATOS && CFG.notaPeriodo ? `<p class="nota">${esc(CFG.notaPeriodo)}</p>` : ''}
+      ${NOTA_SEM ? `<div class="nota-esq">${NOTA_SEM}</div>` : ''}</div>
 
     <div class="caja"><h2>Por departamento</h2>
       <p class="d">Emergencias ocurridas desde el ${fmt(ini)} · ${(CFG.departamentosPriorizados || []).length ? 'primero los departamentos priorizados, luego ' : ''}ordenado por las que siguen sin resolver</p>
@@ -510,19 +512,25 @@ function graficoAcumulado(P, ini, fen){
 }
 
 // ── Semanal: semanas de 7 días que terminan en la fecha de los datos ──────
+let NOTA_SEM = '';
 function graficoSemanal(P, ini, fen){
+  NOTA_SEM = '';
   const sem = [];
   // Semanas calendario fijas de lunes a domingo; la primera y la última pueden quedar recortadas
   for (let lun = lunesDe(ini); lun <= FDATOS; lun += 7) sem.push({ ini: Math.max(lun, ini), fin: Math.min(lun + 6, FDATOS), n:0, a:0, enCurso: lun + 6 > FDATOS });
   if (!sem.length || !P.length) return '<p class="nota">Sin datos para el periodo.</p>';
   const idx = d => sem.findIndex(w => d >= w.ini && d <= w.fin);
   P.forEach(r => { const i = idx(r.f); if (i >= 0) sem[i].n++; if (r.est === 'NORMAL' && r.fc != null){ const j = idx(r.fc); if (j >= 0) sem[j].a++; } });
-  const W = 1000, H = 280, L = 44, R = 10, T = 20, B = 46, pw = W - L - R, ph = H - T - B;
+  const W = 1000, H = 262, L = 44, R = 10, T = 20, B = 30, pw = W - L - R, ph = H - T - B;
   const { top, paso } = escala(Math.max(...sem.map(w => Math.max(w.n, w.a))));
   const bw = pw / sem.length, Y = v => T + ph - v / top * ph, barra = Math.min(bw * 0.36, 40);
   let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Emergencias nuevas y resueltas por semana">`;
   for (let v = 0; v <= top; v += paso) s += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="#E5E9EF"/><text x="${L - 8}" y="${Y(v) + 4}" font-size="12" fill="#6b7a90" text-anchor="end">${n0(v)}</text>`;
   const etiquetas = sem.length <= 14, cada = Math.ceil(sem.length / 10);
+  // Semanas rotuladas en el eje: una de cada «cada»; la última siempre, quitando la anterior si quedaría encima
+  const rotular = new Set(sem.map((w, i) => i).filter(i => i % cada === 0));
+  const ultimo = sem.length - 1;
+  if (!rotular.has(ultimo)){ const prev = Math.max(...rotular); if (ultimo - prev < cada) rotular.delete(prev); rotular.add(ultimo); }
   sem.forEach((w, i) => {
     const cx = L + i * bw + bw / 2;
     s += `<rect x="${cx - barra - 1}" y="${Y(w.n)}" width="${barra}" height="${T + ph - Y(w.n)}" rx="2" fill="var(--c-nuevas)"><title>${fmt(w.ini)} al ${fmt(w.fin)}: ${w.n} nuevas</title></rect>`;
@@ -531,18 +539,18 @@ function graficoSemanal(P, ini, fen){
       s += `<text x="${cx - barra / 2 - 1}" y="${Y(w.n) - 5}" font-size="12" fill="#4a5568" text-anchor="middle">${w.n}</text>`;
       s += `<text x="${cx + barra / 2 + 1}" y="${Y(w.a) - 5}" font-size="12" fill="var(--c-aten)" text-anchor="middle">${w.a}</text>`;
     }
-    if (i % cada === 0 || i === sem.length - 1) s += `<text x="${cx}" y="${T + ph + 18}" font-size="12" fill="#6b7a90" text-anchor="middle">${w.ini === w.fin ? fmtCorto(w.ini) : fmtCorto(w.ini) + '–' + fmtCorto(w.fin)}</text>`;
+    if (rotular.has(i)) s += `<text x="${cx}" y="${T + ph + 18}" font-size="12" fill="#6b7a90" text-anchor="middle">${w.ini === w.fin ? fmtCorto(w.ini) : fmtCorto(w.ini) + '–' + fmtCorto(w.fin)}</text>`;
   });
   s += `<line x1="${L}" x2="${L + pw}" y1="${T + ph}" y2="${T + ph}" stroke="#B9C6D8"/>`;
   if (fen != null && fen > ini && fen <= FDATOS){
     const i = idx(fen), w = sem[i], frac = (fen - w.ini) / (w.fin - w.ini + 1);
     s += lineaFen(L + i * bw + frac * bw, T - 8, T + ph, CFG.nombrePeriodo || 'periodo', fen);
   }
-  const corta = sem[0].fin - sem[0].ini + 1, ult = sem[sem.length - 1], notas = [];
-  if (corta < 7 && sem.length > 1) notas.push(`la primera semana tiene ${corta} ${pl(corta, 'día', 'días')} (el periodo empieza el ${fmtCorto(ini)})`);
-  if (ult.enCurso) notas.push(`la última semana está en curso (lunes ${fmtCorto(ult.ini)} a ${fmtCorto(ult.fin)})`);
-  if (notas.length) s += `<text x="${L}" y="${H - 4}" font-size="12" fill="#6b7a90">Semanas de lunes a domingo; ${notas.join('; ')}.</text>`;
-  else s += `<text x="${L}" y="${H - 4}" font-size="12" fill="#6b7a90">Semanas de lunes a domingo.</text>`;
+  // Nota breve, fuera del gráfico, en la esquina inferior derecha
+  const corta = sem[0].fin - sem[0].ini + 1, ult = sem[sem.length - 1], notas = ['Semanas de lunes a domingo'];
+  if (corta < 7 && sem.length > 1) notas.push(`1.ª semana: ${corta} ${pl(corta, 'día', 'días')}`);
+  if (ult.enCurso) notas.push('última en curso');
+  NOTA_SEM = notas.join(' · ');
   return s + '</svg>';
 }
 
