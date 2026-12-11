@@ -181,9 +181,11 @@
 //  - Resuelta = ESTADO_ACTUAL NORMAL. No resuelta = cualquier otro estado
 //    (RESTRINGIDO = con paso restringido; INTERRUMPIDO = sin paso vehicular).
 //  - Tiempo promedio de las resueltas = FECHA_CIERRE − FECHA, en días enteros.
-//  - Tiempo promedio de las no resueltas = fecha de CONSULTA (hoy) − FECHA, promedio
-//    en días enteros: sigue sumando aunque la fuente no se haya actualizado.
-//  - Última semana y gráficos: hasta la fecha de los datos («Datos actualizados al»).
+//  - Tiempo promedio de las no resueltas = fecha de los DATOS («Datos al») − FECHA, promedio en días enteros.
+//    Todo el módulo (Hub y ayuda memoria) usa una sola fecha de referencia: la de los datos descargados. No se
+//    cuenta el día de consulta porque no se sabe si una emergencia se resolvió hasta la siguiente descarga (16:30).
+//  - Últimos 7 días e intervalos del gráfico: bloques de 7 días contados hacia atrás desde la fecha de
+//    los DATOS («Datos al», incluida); el primer bloque del periodo puede quedar más corto.
 //  - Los datos se muestran tal como vienen de la fuente (sin corregir).
 // ═══════════════════════════════════════════════════════════════════════════
 const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzEknZlo6i6_JoDVP0ssi9xbydb6rV7EI_DT6CJ3acX7yBeAISgeqLftBzY9z_08NsI/exec';
@@ -210,8 +212,15 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&
 const n0 = v => Math.round(v).toLocaleString('es-PE');
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const pl = (n, s, p) => n === 1 ? s : p;
-// Lunes de la semana calendario (lunes a domingo) que contiene el día d (días desde 1970-01-01, que fue jueves)
-const lunesDe = d => d - (((d + 3) % 7) + 7) % 7;
+// Intervalos de 7 días contados hacia atrás desde la fecha de los datos («Datos al», incluida); el primero puede ser más corto.
+// Cuenta las nuevas por fecha de ocurrencia y las resueltas por fecha de cierre.
+function intervalos7(P, ini){
+  const sem = [];
+  for (let fin = FDATOS; fin >= ini; fin -= 7) sem.unshift({ ini: Math.max(fin - 6, ini), fin, n:0, a:0, completa: fin - 6 >= ini });
+  const idx = d => sem.findIndex(w => d >= w.ini && d <= w.fin);
+  P.forEach(r => { const i = idx(r.f); if (i >= 0) sem[i].n++; if (r.est === 'NORMAL' && r.fc != null){ const j = idx(r.fc); if (j >= 0) sem[j].a++; } });
+  return sem;
+}
 
 // ── Carga ──────────────────────────────────────────────────────────────────
 async function cargar(){
@@ -259,10 +268,10 @@ function indicadores(P){
   const interr = pe.filter(r => r.est === 'INTERRUMPIDO').length;
   const restr = pe.filter(r => r.est === 'RESTRINGIDO').length;
   const dur = at.filter(r => r.fc != null).map(r => r.fc - r.f);
-  const edad = pe.map(r => HOY - r.f);
+  const edad = pe.map(r => FDATOS - r.f);
   const prom = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
-  // Última semana COMPLETA de lunes a domingo hasta la fecha de los datos
-  const lunAct = lunesDe(FDATOS), finSem = (lunAct + 6 <= FDATOS) ? lunAct + 6 : lunAct - 1, s0 = finSem - 6;
+  // Últimos 7 días hasta la fecha de los datos (incluida)
+  const finSem = FDATOS, s0 = FDATOS - 6;
   return {
     n: P.length, at: at.length, pe: pe.length, interr, restr, otros: pe.length - interr - restr,
     tAten: prom(dur), tPend: prom(edad), dur,
@@ -291,7 +300,7 @@ function pintar(){
     : K.semAten < K.semNuevas ? 'ocurrieron más de las que se resolvieron' : 'se resolvieron tantas como ocurrieron';
 
   const enPlazo = K.dur.filter(d => d <= UI.plazo).length;
-  const prolongadas = P.filter(r => r.est !== 'NORMAL' && HOY - r.f > UI.umbral).length;
+  const prolongadas = P.filter(r => r.est !== 'NORMAL' && FDATOS - r.f > UI.umbral).length;
   const opcUmbral = [...new Set(OPCIONES_UMBRAL.concat(UI.umbral))].sort((a, b) => a - b)
     .map(v => `<option value="${v}"${v === UI.umbral ? ' selected' : ''}>${v} ${pl(v, 'día', 'días')}</option>`).join('');
   const opcPlazo = [...new Set(OPCIONES_PLAZO.concat(UI.plazo))].sort((a, b) => a - b)
@@ -305,7 +314,7 @@ function pintar(){
 
   document.getElementById('contenido').innerHTML = `
   <div style="display:flex;flex-direction:column;gap:22px">
-    <div class="fuente"><b>Datos al ${esc(dAct)}</b><small>Consultado el ${fmt(HOY)}</small>
+    <div class="fuente"><b>Datos al ${esc(dAct)}</b>
       ${errorFuente ? '<small>La última verificación de la fuente no se completó; se muestran los datos de la última carga correcta.</small>' : ''}</div>
 
     <div class="filtros">
@@ -321,7 +330,7 @@ function pintar(){
       <div class="kpi"><span class="t">Ocurridas</span><span class="v">${n0(K.n)}</span><span class="n">desde el ${fmt(ini)}</span></div>
       <div class="kpi aten"><span class="t">Resueltas</span><span class="v">${n0(K.at)}</span><span class="n">${pct(K.at, K.n)} % de las ocurridas</span></div>
       <div class="kpi pend"><span class="t">No resueltas</span><span class="v">${n0(K.pe)}</span><span class="n">${pct(K.pe, K.n)} % de las ocurridas</span></div>
-      <div class="kpi"><span class="t">Última semana completa (lun ${fmtCorto(K.semIni)} al dom ${fmtCorto(K.semFin)})</span>
+      <div class="kpi"><span class="t">Últimos 7 días (${fmtCorto(K.semIni)} al ${fmtCorto(K.semFin)})</span>
         <span class="v">${n0(K.semNuevas)} <small>nuevas</small> · ${n0(K.semAten)} <small>resueltas</small></span><span class="n">${balance}</span></div>
     </div>
 
@@ -332,7 +341,7 @@ function pintar(){
         <div class="gt">Tiempo promedio</div>
         <div class="pares">
           <div><div class="t">Resueltas</div><div class="v">${K.tAten == null ? '–' : n0(K.tAten) + ' ' + pl(Math.round(K.tAten), 'día', 'días')}</div><div class="n">desde que ocurrió hasta que se resolvió · ${n0(K.at)} ${pl(K.at, 'resuelta', 'resueltas')}</div></div>
-          <div><div class="t">No resueltas</div><div class="v">${K.tPend == null ? '–' : n0(K.tPend) + ' ' + pl(Math.round(K.tPend), 'día', 'días')}</div><div class="n">transcurridos al ${fmt(HOY)} · ${n0(K.pe)} ${pl(K.pe, 'no resuelta', 'no resueltas')}</div></div>
+          <div><div class="t">No resueltas</div><div class="v">${K.tPend == null ? '–' : n0(K.tPend) + ' ' + pl(Math.round(K.tPend), 'día', 'días')}</div><div class="n">transcurridos al ${fmt(FDATOS)} · ${n0(K.pe)} ${pl(K.pe, 'no resuelta', 'no resueltas')}</div></div>
         </div>
       </div>
       <div class="sep" aria-hidden="true"></div>
@@ -342,7 +351,7 @@ function pintar(){
           <div><div class="t">Resueltas en <select class="plazo" id="f-plazo" aria-label="Plazo de resolución">${opcPlazo}</select> o menos</div>
             <div class="v pos">${n0(enPlazo)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(enPlazo, K.n)} % de las ocurridas</div></div>
           <div><div class="t">No resueltas con más de <select class="plazo" id="f-umbral" aria-label="Días sin resolver para resaltar">${opcUmbral}</select></div>
-            <div class="v crit">${n0(prolongadas)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(prolongadas, K.n)} % de las ocurridas · al ${fmt(HOY)}</div></div>
+            <div class="v crit">${n0(prolongadas)} <small>de ${n0(K.n)}</small></div><div class="n">${pct(prolongadas, K.n)} % de las ocurridas · al ${fmt(FDATOS)}</div></div>
         </div>
       </div>
     </div></div>
@@ -354,7 +363,7 @@ function pintar(){
         ${fen != null && fen > ini && fen <= FDATOS ? `<span><i class="lin"></i>Inicio ${esc(nomFen)} (${fmtCorto(fen)})</span>` : ''}</div>
       ${fen != null && fen > ini && fen <= FDATOS && CFG.notaPeriodo ? `<p class="nota">${esc(CFG.notaPeriodo)}</p>` : ''}</div>
 
-    <div class="caja"><h2>Nuevas y resueltas por semana</h2>
+    <div class="caja"><h2>Nuevas y resueltas cada 7 días</h2>
       <p class="d">Cuando la barra azul supera a la gris, se resolvieron más emergencias de las que ocurrieron</p>
       ${graficoSemanal(P, ini, fen)}
       <div class="leyenda"><span><i style="background:var(--c-nuevas)"></i>Nuevas</span><span><i style="background:var(--c-aten)"></i>Resueltas</span>
@@ -414,7 +423,7 @@ function pintarTabla(){
   const vis = F.slice(UI.pag * POR_PAGINA, (UI.pag + 1) * POR_PAGINA);
   const fila = r => {
     const res = r.est === 'NORMAL';
-    const dias = res ? (r.fc != null && r.f != null ? r.fc - r.f : null) : (r.f != null ? HOY - r.f : null);
+    const dias = res ? (r.fc != null && r.f != null ? r.fc - r.f : null) : (r.f != null ? FDATOS - r.f : null);
     const badge = res ? '<span class="badge n">Resuelta</span>'
       : r.est === 'INTERRUMPIDO' ? '<span class="badge i">Sin resolver · interrumpido</span>' : '<span class="badge r">Sin resolver · restringido</span>';
     const crit = !res && dias != null && dias > UI.umbral;
@@ -524,23 +533,20 @@ function graficoAcumulado(P, ini, fen){
   return s + '</svg>';
 }
 
-// ── Semanal: semanas de 7 días que terminan en la fecha de los datos ──────
+// ── Intervalos de 7 días contados hacia atrás desde la fecha de los datos ──
 let NOTA_SEM = '';
 function graficoSemanal(P, ini, fen){
   NOTA_SEM = '';
-  const sem = [];
-  // Semanas calendario fijas de lunes a domingo; la primera y la última pueden quedar recortadas
-  for (let lun = lunesDe(ini); lun <= FDATOS; lun += 7) sem.push({ ini: Math.max(lun, ini), fin: Math.min(lun + 6, FDATOS), n:0, a:0, enCurso: lun + 6 > FDATOS });
+  const sem = intervalos7(P, ini);
   if (!sem.length || !P.length) return '<p class="nota">Sin datos para el periodo.</p>';
   const idx = d => sem.findIndex(w => d >= w.ini && d <= w.fin);
-  P.forEach(r => { const i = idx(r.f); if (i >= 0) sem[i].n++; if (r.est === 'NORMAL' && r.fc != null){ const j = idx(r.fc); if (j >= 0) sem[j].a++; } });
   const W = 1000, H = 262, L = 44, R = 10, T = 20, B = 30, pw = W - L - R, ph = H - T - B;
   const { top, paso } = escala(Math.max(...sem.map(w => Math.max(w.n, w.a))));
   const bw = pw / sem.length, Y = v => T + ph - v / top * ph, barra = Math.min(bw * 0.36, 40);
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Emergencias nuevas y resueltas por semana">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Emergencias nuevas y resueltas cada 7 días">`;
   for (let v = 0; v <= top; v += paso) s += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="#E5E9EF"/><text x="${L - 8}" y="${Y(v) + 4}" font-size="12" fill="#6b7a90" text-anchor="end">${n0(v)}</text>`;
   const etiquetas = sem.length <= 14, cada = Math.ceil(sem.length / 10);
-  // Semanas rotuladas en el eje: una de cada «cada»; la última siempre, quitando la anterior si quedaría encima
+  // Intervalos rotulados en el eje: una de cada «cada»; la última siempre, quitando la anterior si quedaría encima
   const rotular = new Set(sem.map((w, i) => i).filter(i => i % cada === 0));
   const ultimo = sem.length - 1;
   if (!rotular.has(ultimo)){ const prev = Math.max(...rotular); if (ultimo - prev < cada) rotular.delete(prev); rotular.add(ultimo); }
@@ -560,9 +566,8 @@ function graficoSemanal(P, ini, fen){
     s += lineaFen(L + i * bw + frac * bw, T - 8, T + ph, CFG.nombrePeriodo || 'periodo', fen);
   }
   // Nota breve, fuera del gráfico, en la esquina inferior derecha
-  const corta = sem[0].fin - sem[0].ini + 1, ult = sem[sem.length - 1], notas = ['Semanas de lunes a domingo'];
-  if (corta < 7 && sem.length > 1) notas.push(`1.ª semana: ${corta} ${pl(corta, 'día', 'días')}`);
-  if (ult.enCurso) notas.push('última en curso');
+  const corta = sem[0].fin - sem[0].ini + 1, notas = [`Intervalos de 7 días hasta el ${fmtCorto(FDATOS)} (fecha de los datos)`];
+  if (corta < 7 && sem.length > 1) notas.push(`1.er intervalo: ${corta} ${pl(corta, 'día', 'días')}`);
   NOTA_SEM = notas.join(' · ');
   return s + '</svg>';
 }
@@ -574,7 +579,7 @@ function graficoDepartamentos(P){
     const d = r.dep || '(sin departamento)';
     g[d] = g[d] || { dep:d, at:0, restr:0, interr:0, edad:[] };
     if (r.est === 'NORMAL') g[d].at++;
-    else { if (r.est === 'INTERRUMPIDO') g[d].interr++; else g[d].restr++; g[d].edad.push(HOY - r.f); }
+    else { if (r.est === 'INTERRUMPIDO') g[d].interr++; else g[d].restr++; g[d].edad.push(FDATOS - r.f); }
   });
   const lista = Object.values(g); if (!lista.length) return '<p class="nota">Sin emergencias en el periodo.</p>';
   const pri = (CFG.departamentosPriorizados || []).map(d => String(d).toUpperCase().trim());
@@ -596,7 +601,7 @@ function graficoDepartamentos(P){
 // ═══════════════════════════════════════════════════════════════════════════
 // AYUDA MEMORIA (Word) — mismo formato y orden que la ayuda memoria de Intervenciones MTC
 // Usa el periodo y el departamento elegidos en la página. Secciones:
-//  1. Capacidad de respuesta (texto, gráfico de brecha acumulada y tabla semanal)
+//  1. Capacidad de respuesta (texto, gráfico de brecha acumulada y tabla por intervalos de 7 días)
 //  2. Tramos interrumpidos (sin paso vehicular)
 //  3. Emergencias con más de N días sin resolver (las 10 con más días)
 //  4. Situación por departamento (o por distrito si se eligió un departamento)
@@ -609,28 +614,12 @@ const amCap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const amCorta = (t, max) => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t.length <= max) return t; const c = t.slice(0, max); return c.slice(0, c.lastIndexOf(' ') > max * 0.6 ? c.lastIndexOf(' ') : max).replace(/[,;:\s]+$/, '') + '…'; };
 const amJoin = a => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1];
 
-function semanasDe(P, ini){
-  const sem = [];
-  for (let lun = lunesDe(ini); lun <= FDATOS; lun += 7) sem.push({ ini: Math.max(lun, ini), fin: Math.min(lun + 6, FDATOS), n:0, a:0, enCurso: lun + 6 > FDATOS, completa: lun >= ini && lun + 6 <= FDATOS });
-  const idx = d => sem.findIndex(w => d >= w.ini && d <= w.fin);
-  P.forEach(r => { const i = idx(r.f); if (i >= 0) sem[i].n++; if (r.est === 'NORMAL' && r.fc != null){ const j = idx(r.fc); if (j >= 0) sem[j].a++; } });
-  return sem;
-}
-
-// Frase de capacidad: última semana completa y racha anterior
+// Frase de capacidad: últimos 7 días hasta la fecha de los datos
 function amCapacidad(sem){
-  const comp = sem.filter(w => w.completa);
-  if (!comp.length) return null;
-  const w = comp[comp.length - 1], signo = x => Math.sign(x.a - x.n);
-  const rango = `${fmtCorto(w.ini)} al ${fmtCorto(w.fin)}`;
-  let t = w.a === w.n ? `En la última semana completa (${rango}) se resolvieron tantas emergencias como ocurrieron (${n0(w.n)})`
-    : w.a > w.n ? `En la última semana completa (${rango}) se resolvieron ${n0(w.a)} emergencias y ocurrieron ${n0(w.n)}`
-    : `En la última semana completa (${rango}) ocurrieron ${n0(w.n)} emergencias y se resolvieron ${n0(w.a)}`;
-  const s = signo(w); let k = 0;
-  for (let i = comp.length - 2; i >= 0 && signo(comp[i]) < 0; i--) k++;
-  if (s >= 0 && k >= 2) t += `, luego de ${amN(k, true)} semanas en que las nuevas superaron a las resueltas`;
-  else if (s < 0){ let m = 1; for (let i = comp.length - 2; i >= 0 && signo(comp[i]) < 0; i--) m++; if (m >= 2) t += `; es la ${m}.ª semana consecutiva en que las nuevas superan a las resueltas`; }
-  return t + '.';
+  const w = sem[sem.length - 1];
+  if (!w) return null;
+  const comp = w.a === w.n ? 'igualó al' : w.a > w.n ? 'superó al' : 'fue menor al';
+  return `En los últimos siete días (${fmtCorto(w.ini)} al ${fmtCorto(w.fin)}), el número de emergencias resueltas (${n0(w.a)}) ${comp} número de nuevas emergencias viales (${n0(w.n)}) ocurridas en el mismo periodo.`;
 }
 
 // Gráfico de brecha acumulada como imagen PNG (para el Word)
@@ -657,37 +646,40 @@ async function amDatos(){
   const datosAl = est.datosActualizadosAl ? fmt(diaDe(est.datosActualizadosAl)) + ', ' + est.datosActualizadosAl.slice(11, 16) + ' h' : 'sin fecha';
   const pend = P.filter(r => r.est !== 'NORMAL');
   const interr = pend.filter(r => r.est === 'INTERRUMPIDO').sort((a, b) => a.f - b.f);
-  const largas = pend.filter(r => HOY - r.f > U).sort((a, b) => a.f - b.f);
-  const sem = semanasDe(P, ini);
+  const largas = pend.filter(r => FDATOS - r.f > U).sort((a, b) => a.f - b.f);
+  const sem = intervalos7(P, ini);
   const cap = amCapacidad(sem);
   const ubic = r => dep ? tc(r.o.DISTRITO) : nomDep(r.dep) + ' · ' + tc(r.o.DISTRITO);
   const dias = d => n0(d) + ' ' + pl(d, 'día', 'días');
   const am = { titulo: dep ? 'Departamento de ' + lugar : 'Ámbito nacional', key: [], kpis: [], secciones: [] };
   const periodoTxt = UI.periodo === 'fen' && CFG.nombrePeriodo ? `Periodo ${CFG.nombrePeriodo}, desde el ${fmt(ini)}` : `Desde el ${fmt(ini)}`;
+  // Mismo periodo que el Hub: desde el inicio elegido hasta la fecha de los datos («Datos al»)
+  am.periodoMsj = `Periodo ${fmt(ini)} – ${fmt(FDATOS)}`;
   am.sub = [periodoTxt, dep ? 'Departamento de ' + lugar : 'Ámbito nacional', 'Datos al ' + datosAl].join('  |  ');
   am.pie = 'Ayuda Memoria · Emergencias viales por lluvias' + (dep ? ' · ' + lugar : '');
 
   // Mensajes clave
-  const enLugar = dep ? ` en ${lugar}` : ' en la Red Vial Nacional';
-  am.key.push(`Desde el ${fmt(ini)} se registraron ${n0(K.n)} ${pl(K.n, 'emergencia', 'emergencias')}${enLugar}: ${n0(K.at)} (${pct(K.at, K.n)} %) ${pl(K.at, 'ya está resuelta', 'ya están resueltas')} y ${n0(K.pe)} (${pct(K.pe, K.n)} %) ${pl(K.pe, 'sigue', 'siguen')} sin resolver. ` +
-    (K.interr ? `${n0(K.n - K.interr)} tienen paso vehicular; ${n0(K.interr)} ${pl(K.interr, 'tramo está interrumpido', 'tramos están interrumpidos')}.` : 'Ningún tramo está sin paso vehicular.'));
+  const enLugar = dep ? ` en la Red Vial Nacional de ${lugar}` : ' en la Red Vial Nacional';
+  // El paso vehicular se refiere al total, por eso va junto a él (observación de la revisión del 11-dic)
+  const paso = K.interr ? ` (${n0(K.n - K.interr)} con paso vehicular y ${n0(K.interr)} con tránsito interrumpido)` : ' (todas con paso vehicular)';
+  am.key.push(`Se ${pl(K.n, 'registró', 'registraron')} ${n0(K.n)} ${pl(K.n, 'nueva emergencia vial', 'nuevas emergencias viales')} por lluvias${enLugar}${paso}, de las cuales ${n0(K.at)} (${pct(K.at, K.n)} %) ${pl(K.at, 'se encuentra resuelta', 'se encuentran resueltas')}, mientras ${n0(K.pe)} (${pct(K.pe, K.n)} %) ${pl(K.pe, 'continúa', 'continúan')} sin resolver.`);
   if (cap) am.key.push(cap);
-  if (K.n) am.key.push((K.tAten != null ? `Las emergencias resueltas tardaron ${dias(Math.round(K.tAten))} en promedio` : 'Aún no hay emergencias resueltas en el periodo') +
-    (K.pe ? `; ${pl(K.pe, 'la que sigue sin resolver lleva', 'las que siguen sin resolver llevan')} ${dias(Math.round(K.tPend))}${K.pe > 1 ? ' en promedio' : ''}` +
-      (largas.length ? ` y ${n0(largas.length)} ${pl(largas.length, 'lleva', 'llevan')} más de ${U} días sin resolver.` : `, y ninguna lleva más de ${U} días sin resolver.`) : '.'));
+  if (K.n) am.key.push((K.tAten != null ? `Las emergencias resueltas tardaron ${dias(Math.round(K.tAten))} en resolverse en promedio` : 'Aún no hay emergencias resueltas en el periodo') +
+    (K.pe ? `; mientras ${pl(K.pe, 'la emergencia no resuelta continúa', 'las emergencias no resueltas continúan')} ${dias(Math.round(K.tPend))} sin resolver${K.pe > 1 ? ' en promedio' : ''}. ` +
+      (largas.length ? `Asimismo, ${n0(largas.length)} ${pl(largas.length, 'emergencia vial lleva', 'emergencias viales llevan')} más de ${U} días sin resolver.` : `Asimismo, ninguna emergencia vial lleva más de ${U} días sin resolver.`) : '.'));
   // Concentración
   const grp = {}; pend.forEach(r => { const k = dep ? tc(r.o.DISTRITO) : r.dep; grp[k] = (grp[k] || 0) + 1; });
   const top = Object.entries(grp).sort((a, b) => b[1] - a[1]).slice(0, 3);
   if (top.length && K.pe){
     const nombre = k => dep ? k : nomDep(k), suma = top.reduce((s, x) => s + x[1], 0);
     let t = suma === K.pe
-      ? (K.pe === 1 ? `La emergencia sin resolver está en ${nombre(top[0][0])}.` : `Las ${n0(K.pe)} emergencias sin resolver están en ${amJoin(top.map(([k, v]) => `${nombre(k)} (${n0(v)})`))}.`)
-      : `${amJoin(top.map(([k, v]) => `${nombre(k)} (${n0(v)})`))} ${top.length > 1 ? 'concentran' : 'concentra'} el ${pct(suma, K.pe)} % de las emergencias sin resolver${dep ? ' del departamento' : ''}.`;
+      ? (K.pe === 1 ? `La emergencia aún no resuelta está en ${nombre(top[0][0])}.` : `Las ${n0(K.pe)} emergencias aún no resueltas están en ${amJoin(top.map(([k, v]) => `${nombre(k)} (${n0(v)})`))}.`)
+      : `${amJoin(top.map(([k, v]) => `${nombre(k)} (${n0(v)})`))} ${top.length > 1 ? 'concentran' : 'concentra'} el ${pct(suma, K.pe)} % de las emergencias aún no resueltas${dep ? ' del departamento' : ''}.`;
     if (!dep) (CFG.departamentosPriorizados || []).map(d => String(d).toUpperCase().trim()).forEach(d => {
       const g = P.filter(r => r.dep === d); if (!g.length) return;
       const pe = g.filter(r => r.est !== 'NORMAL'), it = pe.filter(r => r.est === 'INTERRUMPIDO');
-      t += ` En ${nomDep(d)}, departamento priorizado, ` + (pe.length ? `${n0(pe.length)} ${pl(pe.length, 'sigue', 'siguen')} sin resolver` +
-        (it.length ? `, ${it.length === pe.length ? (it.length === 1 ? 'interrumpida' : 'todas interrumpidas') : n0(it.length) + ' de ellas interrumpida' + (it.length > 1 ? 's' : '')}` +
+      t += ` En ${nomDep(d)}, departamento priorizado, ` + (pe.length ? `${n0(pe.length)} ${pl(pe.length, 'se encuentra', 'se encuentran')} sin resolver` +
+        (it.length ? `, ${it.length === pe.length ? (it.length === 1 ? 'con tránsito interrumpido' : 'todas con tránsito interrumpido') : n0(it.length) + ' de ellas con tránsito interrumpido'}` +
           (it.length === 1 ? ` (${it[0].o.RED_AFECTADA}, ${it[0].o.TRAMO_AFECADO})` : '') : '') + '.' : `todas sus emergencias (${n0(g.length)}) están resueltas.`);
     });
     am.key.push(t);
@@ -697,36 +689,36 @@ async function amDatos(){
   am.kpis = [[n0(K.n), 'Ocurridas', 'desde el ' + fmtCorto(ini)], [n0(K.pe), 'Sin resolver', pct(K.pe, K.n) + ' %'],
     [n0(K.interr), pl(K.interr, 'Tramo interrumpido', 'Tramos interrumpidos'), 'sin paso vehicular'],
     [K.tAten == null ? '–' : dias(Math.round(K.tAten)), 'Tiempo promedio de resolución', n0(K.at) + ' ' + pl(K.at, 'resuelta', 'resueltas')],
-    [n0(largas.length), `Sin resolver más de ${U} días`, 'al ' + fmtCorto(HOY)]];
+    [n0(largas.length), `Sin resolver más de ${U} días`, 'al ' + fmtCorto(FDATOS)]];
 
   // 1. Capacidad de respuesta
   const s1 = [];
   const comp = sem.filter(w => w.completa);
   const peores = comp.filter(w => w.n > w.a).sort((a, b) => (b.n - b.a) - (a.n - a.a));
-  let lead1 = `De las ${n0(K.n)} emergencias ocurridas desde el ${fmt(ini)}, ${n0(K.pe)} ${pl(K.pe, 'sigue', 'siguen')} sin resolver, que es la distancia entre las dos curvas del gráfico.`;
-  if (peores.length) lead1 += ` La semana en que más creció esa distancia fue la del ${fmtCorto(peores[0].ini)} al ${fmtCorto(peores[0].fin)}: ocurrieron ${n0(peores[0].n)} emergencias y se resolvieron ${n0(peores[0].a)}.`;
+  let lead1 = `De las ${n0(K.n)} ${pl(K.n, 'emergencia vial ocurrida', 'emergencias viales ocurridas')} desde el ${fmt(ini)}, ${n0(K.pe)} ${pl(K.pe, 'sigue', 'siguen')} sin resolver.`;
+  if (peores.length) lead1 += ` El intervalo de siete días en que más creció la diferencia entre ocurridas y resueltas fue el del ${fmtCorto(peores[0].ini)} al ${fmtCorto(peores[0].fin)}, en el que ocurrieron ${n0(peores[0].n)} ${pl(peores[0].n, 'nueva emergencia vial', 'nuevas emergencias viales')} y ${peores[0].a ? 'solo se ' + pl(peores[0].a, 'resolvió', 'resolvieron') + ' ' + n0(peores[0].a) + ' ' + pl(peores[0].a, 'emergencia', 'emergencias') : 'no se resolvió ninguna'}.`;
   s1.push({ p: lead1 });
   const img = await amImagenAcumulado(P, ini, fen);
   if (img){ s1.push({ img }); s1.push({ note: 'Acumulado diario de emergencias ocurridas (gris) y resueltas (azul); el área entre ambas líneas son las que siguen sin resolver.' + (fen != null && fen > ini && fen <= FDATOS && CFG.notaPeriodo ? ' ' + CFG.notaPeriodo : '') }); }
-  // Si la primera semana tiene menos de 3 días, se suma a la siguiente (p. ej., el domingo 01/11 va con 02/11–08/11)
+  // Si el primer intervalo tiene menos de 3 días, se suma al siguiente
   let filasSem = sem.map(w => ({ ...w }));
-  while (filasSem.length > 1 && !filasSem[0].n && !filasSem[0].a) filasSem.shift();   // sin semanas vacías al inicio
+  while (filasSem.length > 1 && !filasSem[0].n && !filasSem[0].a) filasSem.shift();   // sin intervalos vacíos al inicio
   if (filasSem.length > 1 && filasSem[0].fin - filasSem[0].ini < 2){
     const [a, b] = filasSem; filasSem.splice(0, 2, { ...b, ini: a.ini, n: a.n + b.n, a: a.a + b.a, unida: true });
   }
-  s1.push({ tabla: { h: ['Semana (lunes a domingo)', 'Nuevas', 'Resueltas', 'Diferencia'], w: [4638, 1666, 1667, 1667], al: ['l', 'r', 'r', 'r'],
-    rows: filasSem.map(w => [`${fmtCorto(w.ini)} – ${fmtCorto(w.fin)}${w.enCurso ? ' (en curso)' : !w.unida && w.fin - w.ini < 6 ? ' (parcial)' : ''}`, n0(w.n), n0(w.a), (w.a - w.n > 0 ? '+' : w.a - w.n < 0 ? '−' : '') + n0(Math.abs(w.a - w.n))]) } });
-  s1.push({ note: 'Diferencia = resueltas − nuevas; positiva cuando en la semana se resolvieron más de las que ocurrieron.' });
+  s1.push({ tabla: { h: ['Intervalo de 7 días', 'Nuevas', 'Resueltas', 'Diferencia'], w: [4638, 1666, 1667, 1667], al: ['l', 'r', 'r', 'r'],
+    rows: filasSem.map(w => [`${fmtCorto(w.ini)} – ${fmtCorto(w.fin)}${!w.unida && w.fin - w.ini < 6 ? ' (parcial)' : ''}`, n0(w.n), n0(w.a), (w.a - w.n > 0 ? '+' : w.a - w.n < 0 ? '−' : '') + n0(Math.abs(w.a - w.n))]) } });
+  s1.push({ note: `Intervalos de 7 días contados hacia atrás desde el ${fmt(FDATOS)} (fecha de los datos). Diferencia = resueltas − nuevas; positiva cuando en el intervalo se resolvieron más de las que ocurrieron.` });
   am.secciones.push({ titulo: 'Capacidad de respuesta', bloques: s1 });
 
   // 2. Tramos interrumpidos
   const s2 = [];
   if (interr.length){
-    const masAnt = HOY - interr[0].f;
+    const masAnt = FDATOS - interr[0].f;
     s2.push({ p: `${amCap(amN(interr.length, false))} ${pl(interr.length, 'tramo no tiene', 'tramos no tienen')} paso vehicular` +
       (interr.length > 1 ? `; el más antiguo lleva ${dias(masAnt)} (${interr[0].o.RED_AFECTADA}, ${ubic(interr[0])}).` : `; lleva ${dias(masAnt)}.`) });
-    s2.push({ tabla: { h: [dep ? 'Distrito' : 'Departamento · distrito', 'Vía y tramo', 'Evento', 'Días', 'Última novedad'], w: [1700, 2150, 1450, 520, 3818], al: ['l', 'l', 'l', 'r', 'l'], small: true,
-      rows: interr.sort((a, b) => a.f - b.f).map(r => [ubic(r), `${r.o.RED_AFECTADA} · ${amCorta(r.o.TRAMO_AFECADO, 30)}`, r.o.EVENTO, n0(HOY - r.f), amCorta(r.o.NOVEDADES, 90) || '—']) } });
+    s2.push({ tabla: { h: [dep ? 'Distrito' : 'Departamento · distrito', 'Vía y tramo', 'Evento', 'Días', 'Última novedad'], w: [1450, 1850, 1300, 580, 4458], al: ['l', 'l', 'l', 'r', 'l'], small: true,
+      rows: interr.sort((a, b) => a.f - b.f).map(r => [ubic(r), `${r.o.RED_AFECTADA} · ${String(r.o.TRAMO_AFECADO || '').trim()}`, r.o.EVENTO, n0(FDATOS - r.f), String(r.o.NOVEDADES || '').replace(/\s+/g, ' ').trim() || '—']) } });
   } else s2.push({ p: `Ningún tramo${dep ? ' del departamento' : ' de la Red Vial Nacional'} está sin paso vehicular en el periodo.` });
   am.secciones.push({ titulo: 'Tramos interrumpidos (sin paso vehicular)', bloques: s2 });
 
@@ -739,35 +731,26 @@ async function amDatos(){
     if (largas.length > 2 && v1 >= 2) t += ` (${amN(v1)} en ${dep ? k1 : nomDep(k1)})`;
     s3.push({ p: t + (largas.length > 10 ? '; se muestran las 10 con más días.' : '.') });
     s3.push({ tabla: { h: [dep ? 'Distrito' : 'Departamento · distrito', 'Vía y tramo', 'Evento', 'Estado', 'Días'], w: [2100, 2900, 2338, 1500, 800], al: ['l', 'l', 'l', 'l', 'r'], small: true,
-      rows: largas.slice(0, 10).map(r => [ubic(r), `${r.o.RED_AFECTADA} · ${amCorta(r.o.TRAMO_AFECADO, 30)}`, r.o.EVENTO, r.est === 'INTERRUMPIDO' ? 'Interrumpido' : 'Restringido', n0(HOY - r.f)]) } });
+      rows: largas.slice(0, 10).map(r => [ubic(r), `${r.o.RED_AFECTADA} · ${amCorta(r.o.TRAMO_AFECADO, 30)}`, r.o.EVENTO, r.est === 'INTERRUMPIDO' ? 'Interrumpido' : 'Restringido', n0(FDATOS - r.f)]) } });
   } else s3.push({ p: `Ninguna emergencia lleva más de ${U} días sin resolver.` });
   am.secciones.push({ titulo: `Emergencias con más de ${U} días sin resolver`, bloques: s3 });
 
   // 4. Situación por departamento / distrito
   const s4 = [], G = {};
   P.forEach(r => { const k = dep ? tc(r.o.DISTRITO) : r.dep; G[k] = G[k] || { k, n:0, at:0, pe:0, it:0, ed:[] }; const x = G[k]; x.n++;
-    if (r.est === 'NORMAL') x.at++; else { x.pe++; x.ed.push(HOY - r.f); if (r.est === 'INTERRUMPIDO') x.it++; } });
+    if (r.est === 'NORMAL') x.at++; else { x.pe++; x.ed.push(FDATOS - r.f); if (r.est === 'INTERRUMPIDO') x.it++; } });
   const pri = dep ? [] : (CFG.departamentosPriorizados || []).map(d => String(d).toUpperCase().trim()).filter(d => G[d]);
   const conPend = Object.values(G).filter(x => !pri.includes(x.k) && x.pe > 0).sort((a, b) => b.pe - a.pe || b.n - a.n);
-  const lista = conPend.slice(0, 4), restoPend = conPend.slice(4);
-  const sinPend = Object.values(G).filter(x => !pri.includes(x.k) && x.pe === 0);
+  // Listado completo (los totales deben coincidir con la suma de las filas): priorizados, con sin resolver y luego con todo resuelto
+  const sinPend = Object.values(G).filter(x => !pri.includes(x.k) && x.pe === 0).sort((a, b) => b.n - a.n || String(a.k).localeCompare(String(b.k), 'es'));
+  const lista = conPend.concat(sinPend);
   const fila = x => [(dep ? x.k : nomDep(x.k)) + (pri.includes(x.k) ? ' (priorizado)' : ''), n0(x.n), n0(x.at), n0(x.pe), n0(x.it), x.ed.length ? n0(Math.round(x.ed.reduce((s, v) => s + v, 0) / x.ed.length)) : '–'];
   const tot = ['Total', n0(K.n), n0(K.at), n0(K.pe), n0(K.interr), K.tPend == null ? '–' : n0(Math.round(K.tPend))];
   s4.push({ tabla: { h: [dep ? 'Distrito' : 'Departamento', 'Ocurridas', 'Resueltas', 'Sin resolver', 'Interrumpidos', 'Días prom. sin resolver'], w: [2838, 1250, 1250, 1300, 1350, 1650], al: ['l', 'r', 'r', 'r', 'r', 'r'],
     rows: pri.map(d => fila(G[d])).concat(lista.map(fila)), total: tot } });
-  // Una sola nota con el resto: los que aún tienen sin resolver y los que tienen todo resuelto
-  const unidad = dep ? ['distrito', 'distritos'] : ['departamento', 'departamentos'];
-  const partes = [];
-  if (restoPend.length){
-    const mn = Math.min(...restoPend.map(x => x.pe)), mx = Math.max(...restoPend.map(x => x.pe));
-    partes.push(restoPend.length === 1 ? `${dep ? restoPend[0].k : nomDep(restoPend[0].k)} tiene además ${n0(restoPend[0].pe)} sin resolver.`
-      : `Otros ${n0(restoPend.length)} ${unidad[1]} suman ${n0(restoPend.reduce((t, x) => t + x.pe, 0))} sin resolver (${mn === mx ? n0(mn) : 'de ' + n0(mn) + ' a ' + n0(mx)} cada uno).`);
-  }
-  if (sinPend.length) partes.push(`${n0(sinPend.length)} ${pl(sinPend.length, unidad[0] + ' tiene', unidad[1] + ' tienen')} todo resuelto.`);
-  if (partes.length) s4.push({ note: partes.join(' ') });
   am.secciones.push({ titulo: dep ? 'Situación por distrito' : 'Situación por departamento', bloques: s4 });
 
-  am.nota = `Resuelta: tránsito normal; sin resolver: tránsito restringido o interrumpido. Días sin resolver contados al ${fmt(HOY)}.`;
+  am.nota = `Resuelta: tránsito normal; sin resolver: tránsito restringido o interrumpido. Días sin resolver contados hasta la fecha de los datos (${fmt(FDATOS)}).`;
   am.fuente = `MTC – Oficina de Defensa Nacional, emergencias viales (datos al ${datosAl}).`;
   return am;
 }
@@ -810,8 +793,11 @@ function amDocumento(am){
   const keyBox = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [W], rows: [new TableRow({ children: [new TableCell({
     width: { size: W, type: WidthType.DXA }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LIGHT },
     margins: { top: 160, bottom: 120, left: 240, right: 240 }, borders: { ...noB, left: { style: BorderStyle.SINGLE, size: 36, color: RED } },
-    children: [new Paragraph({ spacing: { after: 100 }, children: [run('MENSAJES CLAVE', { size: 19, bold: true, color: BLUE })] }),
-      ...am.key.map((k, i) => para(k, { after: i === am.key.length - 1 ? 40 : 80 }))] })] })] });
+    children: [new Paragraph({ spacing: { after: 100 }, children: [run('MENSAJES CLAVE – ' + am.periodoMsj, { size: 19, bold: true, color: BLUE })] }),
+      // Mensajes clave como viñetas, con sangría francesa
+      ...am.key.map((k, i) => new Paragraph({ alignment: AlignmentType.JUSTIFIED, indent: { left: 284, hanging: 284 },
+        tabStops: [{ type: TabStopType.LEFT, position: 284 }], spacing: { after: i === am.key.length - 1 ? 40 : 80, line: 264 },
+        children: [run('•\t', { color: BLUE, bold: true }), run(k)] }))] })] })] });
   const n = am.kpis.length, kw = Math.floor(W / n), kws = am.kpis.map((_, i) => i < n - 1 ? kw : W - (n - 1) * kw);
   const kpiT = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: kws, rows: [new TableRow({ children: am.kpis.map((k, i) => new TableCell({
     width: { size: kws[i], type: WidthType.DXA }, margins: { top: 120, bottom: 120, left: 80, right: 80 },
@@ -857,7 +843,7 @@ document.getElementById('btn-am').addEventListener('click', async e => {
     const blob = await docx.Packer.toBlob(amDocumento(am));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'Ayuda_memoria_emergencias_viales_' + (UI.dep ? nomDep(UI.dep).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_') : 'Nacional') + '_' + isoDia(HOY) + '.docx';
+    a.download = 'Ayuda_memoria_emergencias_viales_' + (UI.dep ? nomDep(UI.dep).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_') : 'Nacional') + '_' + isoDia(FDATOS) + '.docx';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (err) { console.error(err); alert('No se pudo generar la ayuda memoria: ' + err.message); }
   finally { b.disabled = false; b.innerHTML = txt; }
@@ -871,7 +857,7 @@ const COLS_EXCEL = [
   ['Evento', r => r.o.EVENTO, 22], ['Estado inicial', r => r.o.ESTADO_INICIAL, 13], ['Estado actual', r => r.o.ESTADO_ACTUAL, 13],
   ['Fecha de cierre', r => r.fc != null ? fmt(r.fc) : (r.o.FECHA_CIERRE || ''), 12],
   ['Días hasta resolverse (resueltas)', r => r.est === 'NORMAL' && r.fc != null && r.f != null ? r.fc - r.f : '', 12],
-  ['Días sin resolver al día de consulta', r => r.est !== 'NORMAL' && r.f != null ? HOY - r.f : '', 12],
+  ['Días sin resolver a la fecha de los datos', r => r.est !== 'NORMAL' && r.f != null ? FDATOS - r.f : '', 12],
   ['Entidad a cargo', r => r.o.FUENTE, 30], ['Hechos', r => r.o.HECHOS, 60], ['Novedades', r => r.o.NOVEDADES, 70]
 ];
 document.getElementById('btn-excel').addEventListener('click', () => {
@@ -883,7 +869,7 @@ document.getElementById('btn-excel').addEventListener('click', () => {
   const headers = COLS_EXCEL.map(c => c[0]), nc = headers.length, est = RESP.estado || {};
   const rows = [
     ['Emergencias viales por lluvias · Red Vial Nacional · datos al ' + (est.datosActualizadosAl ? fmt(diaDe(est.datosActualizadosAl)) + ' ' + est.datosActualizadosAl.slice(11, 16) : '-')].concat(Array(nc - 1).fill('')),
-    ['Emergencias ocurridas desde el ' + fmt(inicioPeriodo()) + (UI.dep ? ' · ' + nomDep(UI.dep) : ' · todos los departamentos') + ' · consultado el ' + fmt(HOY) + ' · fuente: Oficina de Defensa Nacional'].concat(Array(nc - 1).fill('')),
+    ['Emergencias ocurridas desde el ' + fmt(inicioPeriodo()) + (UI.dep ? ' · ' + nomDep(UI.dep) : ' · todos los departamentos') + ' · datos al ' + fmt(FDATOS) + ' · fuente: Oficina de Defensa Nacional'].concat(Array(nc - 1).fill('')),
     headers
   ];
   filas.forEach(r => rows.push(COLS_EXCEL.map(c => { const v = c[1](r); return v == null ? '' : v; })));
@@ -898,7 +884,7 @@ document.getElementById('btn-excel').addEventListener('click', () => {
   for (let r = 3; r < rows.length; r++) for (let c = 0; c < nc; c++){ const ref = XLSX.utils.encode_cell({ r, c }); if (ws[ref]) ws[ref].s = estCel; }
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Emergencias');
-  XLSX.writeFile(wb, 'emergencias_viales_' + isoDia(HOY) + '.xlsx');
+  XLSX.writeFile(wb, 'emergencias_viales_' + isoDia(FDATOS) + '.xlsx');
 });
 
 // ── Mapa por departamento (y por distrito al elegir uno) ───────────────────
@@ -989,15 +975,15 @@ function pintarMapa(){
     // Tamaño según los días sin resolver (escala lineal, para que 20 y 30 días se distingan);
     // anillo oscuro para las que superan el umbral. Los grandes se dibujan primero.
     const radio = d => Math.min(2.5 + Math.max(d, 0) * 0.3, 16);
-    const orden = pts.slice().sort((a, b) => (HOY - b.f) - (HOY - a.f));
-    gP.selectAll('circle.anillo').data(orden.filter(r => HOY - r.f > UI.umbral)).join('circle').attr('class', 'anillo')
-      .attr('cx', r => pr(lonLat(r))[0]).attr('cy', r => pr(lonLat(r))[1]).attr('r', r => radio(HOY - r.f) + 2.6)
+    const orden = pts.slice().sort((a, b) => (FDATOS - b.f) - (FDATOS - a.f));
+    gP.selectAll('circle.anillo').data(orden.filter(r => FDATOS - r.f > UI.umbral)).join('circle').attr('class', 'anillo')
+      .attr('cx', r => pr(lonLat(r))[0]).attr('cy', r => pr(lonLat(r))[1]).attr('r', r => radio(FDATOS - r.f) + 2.6)
       .attr('fill', 'none').attr('stroke', '#7A1F1F').attr('stroke-width', 1.6);
     gP.selectAll('circle.pt').data(orden).join('circle').attr('class', 'pt')
       .attr('cx', r => pr(lonLat(r))[0]).attr('cy', r => pr(lonLat(r))[1])
-      .attr('r', r => radio(HOY - r.f)).attr('fill', r => r.est === 'INTERRUMPIDO' ? 'var(--c-interr)' : 'var(--c-restr)')
+      .attr('r', r => radio(FDATOS - r.f)).attr('fill', r => r.est === 'INTERRUMPIDO' ? 'var(--c-interr)' : 'var(--c-restr)')
       .attr('fill-opacity', .88).attr('stroke', '#fff').attr('stroke-width', .9)
-      .append('title').text(r => r.cod + ' · ' + (r.est === 'INTERRUMPIDO' ? 'Interrumpido' : 'Restringido') + '\n' + tc(r.o.DISTRITO) + ' · ' + (r.o.RED_AFECTADA || '') + ' · ' + (r.o.TRAMO_AFECADO || '') + '\n' + (HOY - r.f) + ' ' + pl(HOY - r.f, 'día', 'días') + ' sin resolver');
+      .append('title').text(r => r.cod + ' · ' + (r.est === 'INTERRUMPIDO' ? 'Interrumpido' : 'Restringido') + '\n' + tc(r.o.DISTRITO) + ' · ' + (r.o.RED_AFECTADA || '') + ' · ' + (r.o.TRAMO_AFECADO || '') + '\n' + (FDATOS - r.f) + ' ' + pl(FDATOS - r.f, 'día', 'días') + ' sin resolver');
     const usados = [];
     Object.entries(porDist).filter(([, x]) => x.n >= MIN_ROTULO_DISTRITO).sort((a, b) => b[1].n - a[1].n).forEach(([k, x]) => {
       const f = dists.find(f => distDe(f) === k);
