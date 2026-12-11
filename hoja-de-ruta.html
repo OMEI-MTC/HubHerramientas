@@ -3677,14 +3677,18 @@ function visibleParaOgame(i) {
 //   'espera'    → el órgano (Vice/SG/Despacho) aún no valida: no le toca a OGAME
 //   'corregir'  → el órgano lo observó: está devuelto a la unidad, pendiente de corrección
 //   'publicado' → lo que está en Prev ya está en la vista principal (mismo corte y mismo
-//                 estado situacional): no requiere acción
+//                 estado situacional): no requiere acción. Solo sin corte abierto: con un corte
+//                 abierto todo registro del corte necesita su visto bueno OGAME para «Publicar
+//                 corte» (así lo exige el Apps Script), aunque ya figure en Estado Actual.
 //   'pendiente' → validado por el órgano, no publicado y sin visto bueno OGAME
 function estadoOgame(codigo, est) {
   if (!est || !est.fechaReg) return 'sin';
   if (registroAnteriorAlCorte(codigo, est)) return 'anterior';   // registro de un corte anterior
   const pub = estadoInterv[codigo];
   const t = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
-  const publicado = !!(pub && t(pub.fechaReg) === t(est.fechaReg) && t(pub.estado) === t(est.estado));
+  const interv = intervenciones.find(i => i.codigo === codigo);
+  const conCorte = !!(interv && corteAbierto(cicloDe(interv)));
+  const publicado = !conCorte && !!(pub && t(pub.fechaReg) === t(est.fechaReg) && t(pub.estado) === t(est.estado));
   if (est.validadoOgame) return publicado ? 'publicado' : 'validado';
   // Sin órgano (adscritos): no hay nivel 1, el registro llega directo a OGAME
   if (est.estadoVal === 'Observado' && !intervSinOrgano(codigo)) return 'corregir';
