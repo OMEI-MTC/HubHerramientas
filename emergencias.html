@@ -82,6 +82,29 @@
   .dep.sel { background:var(--blue-lt); box-shadow:inset 0 0 0 1px var(--blue); }
   .dep.dim { opacity:.35; }
   .ayuda { font-size:12px; color:var(--text-3); }
+  /* Listado de emergencias */
+  .lista-ctrl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .lista-ctrl input { flex:1; min-width:220px; font-family:inherit; font-size:14px; padding:8px 12px; border:1px solid #C9D2DC; border-radius:8px; min-height:40px; }
+  .chip { font-family:inherit; font-size:13px; padding:6px 14px; border-radius:16px; border:1px solid #C9D2DC; background:#fff; color:var(--text-2); cursor:pointer; }
+  .chip.on { background:var(--blue-lt); border-color:var(--blue); color:var(--blue-dk); font-weight:600; }
+  .lista-wrap { overflow-x:auto; }
+  table.lista { width:100%; min-width:760px; border-collapse:collapse; table-layout:fixed; font-size:13px; }
+  table.lista th { text-align:left; font-size:12px; font-weight:700; color:var(--text-2); padding:8px; border-bottom:1px solid #B9C6D8; }
+  table.lista td { padding:9px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  table.lista .num { text-align:right; }
+  table.lista tr.lf { cursor:pointer; }
+  table.lista tr.lf:hover td { background:#F5F7FA; }
+  table.lista tr.lf.abierta td { background:var(--blue-lt); }
+  table.lista tr.det td { background:#F5F7FA; color:var(--text-2); font-size:13px; line-height:1.55; }
+  table.lista tr.det b { color:var(--text); }
+  .badge { display:inline-block; font-size:12px; padding:2px 9px; border-radius:11px; white-space:nowrap; }
+  .badge.n { background:#E6F1FB; color:#0C447C; } .badge.r { background:#FAEEDA; color:#633806; } .badge.i { background:#FCEBEB; color:#791F1F; }
+  .sub2 { font-size:12px; color:var(--text-3); }
+  .dos { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--text-2); }
+  .dias-crit { color:#A50E26; }
+  .lista-pie { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:13px; color:var(--text-2); }
+  .lista-pie button { font-family:inherit; font-size:13px; border:1px solid #C9D2DC; background:#fff; border-radius:6px; padding:4px 10px; cursor:pointer; margin-left:6px; }
+  .lista-pie button:disabled { opacity:.4; cursor:default; }
   /* Mapa junto a las barras por departamento */
   .dep-wrap { display:grid; grid-template-columns:minmax(0,0.85fr) minmax(0,1.15fr); gap:20px; align-items:start; }
   .mapa-tit { font-size:12.5px; font-weight:600; color:var(--text-2); margin-bottom:4px; }
@@ -162,7 +185,7 @@ const NOMBRES_DEP = { AMAZONAS:'Amazonas', ANCASH:'Áncash', APURIMAC:'Apurímac
   'SAN MARTIN':'San Martín', TACNA:'Tacna', TUMBES:'Tumbes', UCAYALI:'Ucayali' };
 
 let RESP = null, REG = [], HOY = 0, FDATOS = 0, CFG = {};
-const UI = { periodo:'fen', desde:null, dep:'', plazo:2, umbral:30 };
+const UI = { periodo:'fen', desde:null, dep:'', plazo:2, umbral:30, lista:'T', q:'', pag:0, abierta:null };
 
 // ── Fechas como número de día (UTC) para evitar desfases de zona horaria ───
 const diaDe = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
@@ -329,17 +352,87 @@ function pintar(){
       <div class="leyenda"><span><i style="background:var(--c-aten)"></i>Resueltas</span><span><i style="background:var(--c-restr)"></i>No resueltas, restringido</span><span><i style="background:var(--c-interr)"></i>No resueltas, interrumpido</span><span>«días» = tiempo promedio transcurrido de las no resueltas</span></div>
       <span class="ayuda">${UI.dep ? 'Haz clic en ' + esc(nomDep(UI.dep)) + ' para volver a ver todos los departamentos, o en otro departamento para cambiar el filtro.' : 'Haz clic en un departamento para filtrar toda la página por ese departamento.'}</span></div>
 
+    <div class="caja"><h2>Listado de emergencias</h2>
+      <p class="d">Ocurridas desde el ${fmt(ini)}${UI.dep ? ' en ' + esc(nomDep(UI.dep)) : ''} · clic en una fila para ver el detalle</p>
+      <div class="lista-ctrl"><span id="lista-chips"></span>
+        <input type="search" id="lista-q" placeholder="Buscar código, vía, distrito, evento…" value="${esc(UI.q)}" aria-label="Buscar en el listado"></div>
+      <div class="lista-wrap"><table class="lista">
+        <colgroup><col style="width:17%"><col style="width:9%"><col style="width:21%"><col style="width:35%"><col style="width:9%"><col style="width:9%"></colgroup>
+        <thead><tr><th>Estado</th><th>Ocurrió</th><th>Ubicación y vía</th><th>Evento y hechos</th><th>Cierre</th><th class="num">Días</th></tr></thead>
+        <tbody id="lista-tb"></tbody></table></div>
+      <div class="lista-pie"><span id="lista-cnt"></span><span id="lista-pag"></span></div></div>
+
 
   </div>`;
 
-  document.getElementById('f-per').addEventListener('change', e => { UI.periodo = e.target.value; if (UI.periodo === 'desde' && UI.desde == null) UI.desde = inicioPeriodo(); pintar(); });
+  document.getElementById('f-per').addEventListener('change', e => { UI.pag = 0; UI.abierta = null; UI.periodo = e.target.value; if (UI.periodo === 'desde' && UI.desde == null) UI.desde = inicioPeriodo(); pintar(); });
   const fd = document.getElementById('f-desde');
   if (fd) fd.addEventListener('change', e => { const d = diaDe(e.target.value); if (d != null && d <= FDATOS){ UI.desde = d; pintar(); } });
-  document.getElementById('f-dep').addEventListener('change', e => { UI.dep = e.target.value; pintar(); });
+  document.getElementById('f-dep').addEventListener('change', e => { UI.dep = e.target.value; UI.pag = 0; UI.abierta = null; pintar(); });
   document.getElementById('f-plazo').addEventListener('change', e => { UI.plazo = Number(e.target.value); pintar(); });
   document.getElementById('f-umbral').addEventListener('change', e => { UI.umbral = Number(e.target.value); pintar(); });
   pintarMapa();
+  const lq = document.getElementById('lista-q');
+  lq.addEventListener('input', e => { UI.q = e.target.value; UI.pag = 0; UI.abierta = null; pintarTabla(); });
+  pintarTabla();
 }
+
+// ── Listado de emergencias ─────────────────────────────────────────────────
+// Mismo alcance que la página (periodo y departamento). Orden: interrumpidas, restringidas
+// (cada grupo de más a menos días sin resolver) y al final las resueltas (cierre más reciente primero).
+const POR_PAGINA = 25;
+function pintarTabla(){
+  const tb = document.getElementById('lista-tb'); if (!tb) return;
+  const P = alcance();
+  const grupo = r => r.est === 'NORMAL' ? 'N' : 'P';
+  const nN = P.filter(r => grupo(r) === 'N').length, nP = P.length - nN;
+  document.getElementById('lista-chips').innerHTML = [['T', 'Todas', P.length], ['P', 'No resueltas', nP], ['N', 'Resueltas', nN]]
+    .map(([k, t, n]) => `<button type="button" class="chip${UI.lista === k ? ' on' : ''}" data-lk="${k}">${t} · ${n0(n)}</button>`).join(' ');
+  const q = normGeo(UI.q);
+  const texto = r => normGeo([r.cod, nomDep(r.dep), r.o.DISTRITO, r.o.PROVINCIA, r.o.RED_AFECTADA, r.o.TRAMO_AFECADO, r.o.EVENTO, r.o.HECHOS, r.o.FUENTE].join(' '));
+  const rango = r => r.est === 'INTERRUMPIDO' ? 0 : r.est === 'NORMAL' ? 2 : 1;
+  const F = P.filter(r => (UI.lista === 'T' || grupo(r) === UI.lista) && (!q || texto(r).includes(q)))
+    .sort((a, b) => rango(a) - rango(b) || (rango(a) < 2 ? a.f - b.f : (b.fc ?? -1e9) - (a.fc ?? -1e9) || b.f - a.f));
+  const paginas = Math.max(1, Math.ceil(F.length / POR_PAGINA));
+  UI.pag = Math.min(UI.pag, paginas - 1);
+  const vis = F.slice(UI.pag * POR_PAGINA, (UI.pag + 1) * POR_PAGINA);
+  const fila = r => {
+    const res = r.est === 'NORMAL';
+    const dias = res ? (r.fc != null && r.f != null ? r.fc - r.f : null) : (r.f != null ? HOY - r.f : null);
+    const badge = res ? '<span class="badge n">Resuelta</span>'
+      : r.est === 'INTERRUMPIDO' ? '<span class="badge i">Sin resolver · interrumpido</span>' : '<span class="badge r">Sin resolver · restringido</span>';
+    const crit = !res && dias != null && dias > UI.umbral;
+    const abierta = UI.abierta === r.cod;
+    let h = `<tr class="lf${abierta ? ' abierta' : ''}" data-cod="${esc(r.cod)}" tabindex="0" aria-expanded="${abierta}">
+      <td>${badge}</td>
+      <td>${r.f != null ? fmt(r.f) : esc(r.o.FECHA)}</td>
+      <td>${esc(nomDep(r.dep))} · ${esc(tc(r.o.DISTRITO))}<div class="sub2">${esc(r.o.RED_AFECTADA)} · ${esc(r.o.TRAMO_AFECADO)}</div></td>
+      <td><b style="font-weight:600">${esc(r.o.EVENTO)}</b><div class="dos">${esc(r.o.HECHOS)}</div></td>
+      <td>${r.fc != null ? fmt(r.fc) : '<span class="sub2">—</span>'}</td>
+      <td class="num"><b class="${crit ? 'dias-crit' : ''}" style="font-weight:700">${dias == null ? '–' : n0(dias)}</b><div class="sub2">${res ? 'resolución' : 'sin resolver'}</div></td></tr>`;
+    if (abierta) h += `<tr class="det"><td colspan="6"><div><b>${esc(r.cod)}</b> · ${esc(r.o.EVENTO)} · Entidad a cargo: ${esc(r.o.FUENTE)}</div>
+      <div style="margin-top:6px"><b>Hechos:</b> ${esc(r.o.HECHOS)}</div>
+      <div style="margin-top:6px"><b>Última novedad:</b> ${esc(r.o.NOVEDADES) || '—'}</div></td></tr>`;
+    return h;
+  };
+  tb.innerHTML = vis.length ? vis.map(fila).join('') : '<tr><td colspan="6" class="sub2" style="text-align:center;padding:20px">No hay emergencias con estos criterios.</td></tr>';
+  const desde = F.length ? UI.pag * POR_PAGINA + 1 : 0, hasta = Math.min((UI.pag + 1) * POR_PAGINA, F.length);
+  document.getElementById('lista-cnt').textContent = F.length ? `Mostrando ${n0(desde)}–${n0(hasta)} de ${n0(F.length)}` : '';
+  document.getElementById('lista-pag').innerHTML = paginas > 1
+    ? `Página ${UI.pag + 1} de ${paginas}<button type="button" data-pg="-1"${UI.pag === 0 ? ' disabled' : ''}>‹ Anterior</button><button type="button" data-pg="1"${UI.pag >= paginas - 1 ? ' disabled' : ''}>Siguiente ›</button>` : '';
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-lk]');
+  if (c){ UI.lista = c.dataset.lk; UI.pag = 0; UI.abierta = null; pintarTabla(); return; }
+  const pg = e.target.closest('[data-pg]');
+  if (pg){ UI.pag += Number(pg.dataset.pg); UI.abierta = null; pintarTabla(); return; }
+  const tr = e.target.closest('tr.lf[data-cod]');
+  if (tr){ UI.abierta = UI.abierta === tr.dataset.cod ? null : tr.dataset.cod; pintarTabla(); }
+});
+document.addEventListener('keydown', e => {
+  const tr = e.target.closest && e.target.closest('tr.lf[data-cod]');
+  if (tr && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); UI.abierta = UI.abierta === tr.dataset.cod ? null : tr.dataset.cod; pintarTabla(); }
+});
 
 // ── Barra de estado (resueltas | no resueltas: restringido · interrumpido) ──
 function barraEstado(K){
@@ -640,6 +733,7 @@ document.addEventListener('click', e => {
     if (!d) return;                                              // sin emergencias en el periodo: no filtra
   }
   UI.dep = UI.dep === d ? '' : d;
+  UI.pag = 0; UI.abierta = null;
   pintar();
 });
 
