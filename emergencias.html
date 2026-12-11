@@ -34,12 +34,15 @@
   .sub { font-size:14px; color:var(--text-2); margin-top:6px; }
   .btn { display:inline-flex; align-items:center; gap:7px; padding:10px 16px; border-radius:8px; font-family:inherit; font-size:14px; font-weight:700; cursor:pointer; border:0; min-height:42px; }
   /* Botón de descarga con la misma estética de Intervenciones MTC */
-  .btn-excel { display:inline-flex; align-items:center; gap:7px; padding:8px 16px; min-height:0; border-radius:8px; font-size:13px; font-weight:600; white-space:nowrap; background:#1D9E75; border:1.5px solid #1D9E75; color:#fff; transition:background .15s; }
-  .btn-excel:hover { background:#0F6E56; border-color:#0F6E56; }
+  .btn-excel { font-family:var(--sans); font-size:14px; font-weight:700; color:#fff; background:#1D9E75; border:none;
+    border-radius:21px; height:42px; padding:0 20px; cursor:pointer; white-space:nowrap; display:inline-flex; align-items:center; gap:8px; }
+  .btn-excel:hover { background:#0F6E56; }
   /* Botón Word con la misma estética de Intervenciones MTC */
-  .btn-doc { display:inline-flex; align-items:center; gap:7px; padding:8px 16px; min-height:0; border-radius:8px; font-size:13px; font-weight:600; white-space:nowrap; background:#fff; border:1.5px solid #2B579A; color:#2B579A; }
-  .btn-doc:hover { background:#e9eef7; }
-  .btn-doc:disabled { opacity:.6; cursor:wait; }
+  /* Ayuda memoria: mismo botón que la página Visor y Ayuda Memoria (departamentales.html) */
+  .btn-am { font-family:var(--sans); font-size:14px; font-weight:700; color:#fff; background:var(--red); border:none;
+    border-radius:21px; height:42px; padding:0 20px; cursor:pointer; white-space:nowrap; display:inline-flex; align-items:center; gap:8px; }
+  .btn-am:hover { background:#A50D26; }
+  .btn-am:disabled { background:#C9CFD8; cursor:wait; }
   .fuente { border-left:4px solid var(--blue); padding:4px 0 4px 14px; display:flex; flex-wrap:wrap; gap:4px 16px; align-items:baseline; }
   .fuente b { font-size:16px; }
   .fuente small { font-size:13px; color:var(--text-2); }
@@ -157,9 +160,9 @@
         <h1>Emergencias viales por lluvias</h1>
         <p class="sub">Red Vial Nacional · Fuente: Oficina de Defensa Nacional</p>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-doc" id="btn-am" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg> Ayuda memoria (Word)</button>
-      <button class="btn btn-excel" id="btn-excel" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn-am" id="btn-am" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Ayuda Memoria (Word)</button>
+      <button class="btn-excel" id="btn-excel" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
       </div>
     </div>
     <div id="contenido"><div class="estado">Cargando información…</div></div>
