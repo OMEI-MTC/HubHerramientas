@@ -504,7 +504,25 @@ function parseHitos(txt){
   }
   HITOS={};
   Object.values(porHito).forEach(h=>{ const k=normClave(h.interno); (HITOS[k]=HITOS[k]||[]).push(h); });
-  Object.values(HITOS).forEach(l=>l.sort((a,b)=>a.codHito.localeCompare(b.codHito,'es',{numeric:true})));
+  // Orden por fecha de cumplimiento (igual que el panel de la Hoja de Ruta): de la más antigua a la
+  // más reciente; en el mismo mes, por ID del hito; sin fecha, al final por ID.
+  Object.values(HITOS).forEach(l=>l.sort(compararHitosPorFecha));
+}
+const MES_HITO={ene:0,feb:1,mar:2,abr:3,may:4,jun:5,jul:6,ago:7,sep:8,sept:8,set:8,setiembre:8,septiembre:8,oct:9,nov:10,dic:11,
+  enero:0,febrero:1,marzo:2,abril:3,mayo:4,junio:5,julio:6,agosto:7,octubre:9,noviembre:10,diciembre:11};
+function ordenMesHito(v){
+  const m=String(v||'').trim().toLowerCase().match(/^([a-zé]+)[-\/]?(\d{2,4})$/);
+  if(!m || MES_HITO[m[1]]===undefined) return null;
+  let a=parseInt(m[2],10); if(a<100) a+=2000;
+  return a*12+MES_HITO[m[1]];
+}
+function compararHitosPorFecha(a,b){
+  const id=(a.codHito||'').localeCompare(b.codHito||'','es',{numeric:true});
+  const oa=ordenMesHito(a.fecha), ob=ordenMesHito(b.fecha);
+  if(oa===null && ob===null) return id;
+  if(oa===null) return 1;
+  if(ob===null) return -1;
+  return (oa-ob) || id;
 }
 function parseCredito(txt){
   const filas=leerTSV(txt);

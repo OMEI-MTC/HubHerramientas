@@ -1463,6 +1463,7 @@ async function cargarDatos() {
 
     // 2) Maestro de hitos — se cruza por COD INTERNO
     // cols: COD INTERNO, Intervención Estratégica, Departamento, CODHITOS, Hito(s) clave(s), Último, Cartera Priorizada, Vigente
+    // (la columna «Último» ya no se usa: el último hito se calcula por fecha, ver ultimoHito)
     parseTSV(tsvMaestroHitos).forEach(f => {
       const cod = f['COD INTERNO'];
       if (!cod || !f['CODHITOS']) return;
@@ -1472,9 +1473,7 @@ async function cargarDatos() {
       if (vigente === 'NO') return;
       mapa[cod].hitos.push({
         codhito: f['CODHITOS'],
-        nombre:  f['Hito(s) clave(s)'] || '',
-        ultimo:  (f['Último'] || f['Ultimo'] || '').trim().toLowerCase() === 'si' ||
-                 (f['Último'] || f['Ultimo'] || '').trim().toLowerCase() === 'sí'
+        nombre:  f['Hito(s) clave(s)'] || ''
       });
     });
 
@@ -2028,7 +2027,7 @@ function estadoHito(eh) {
 
 // Construye la lista de meses a partir de los hitos de las intervenciones
 // que pasan los demás filtros (cascada). Respeta también el checkbox "solo
-// último hito": si está activo, solo considera los hitos marcados como último.
+// último hito": si está activo, solo considera el último hito de cada intervención (ultimoHito).
 function construirFechasCumplimiento() {
   const set = new Map(); // label -> obj
   const base = intervenciones.length
@@ -2038,7 +2037,7 @@ function construirFechasCumplimiento() {
                      document.getElementById('f-ultimo-select')?.value === 'si';
   const vHito = document.getElementById('f-hito')?.value.trim().toLowerCase();
   base.forEach(i => {
-    var hitosBase = soloUltimo ? i.hitos.filter(h => h.ultimo) : i.hitos;
+    var hitosBase = soloUltimo ? i.hitos.filter(h => h.codhito === ultimoHito(i, vistaHitos)) : i.hitos;
     if (vHito) hitosBase = hitosBase.filter(h => (h.nombre || '').toLowerCase().includes(vHito));
     hitosBase.forEach(h => {
       const eh = vistaHitos[h.codhito];
@@ -2279,15 +2278,44 @@ function abrirMesesDropdown(e) {
   document.getElementById('meses-panel').classList.toggle('abierto');
 }
 
+// ── ORDEN DE LOS HITOS ──────────────────────────────────────────────────────
+// Por fecha de cumplimiento (mes-año), de la más antigua a la más reciente; en el mismo mes,
+// por ID del hito (CODHITOS); los hitos sin fecha van al final, por ID. «fuente» es el mapa
+// de fechas que muestra la vista (vistaHitos; la ayuda memoria usa lo publicado). Solo cambia
+// la presentación: el registro y la validación identifican cada hito por su CODHITOS.
+function compararIdHito(a, b) {
+  return String(a || '').localeCompare(String(b || ''), 'es', { numeric: true });
+}
+function ordenarHitos(lista, fuente) {
+  const f = fuente || vistaHitos;
+  const orden = h => { const p = parseCumplimiento((f[h.codhito] || {}).fechaCumplimiento); return p ? p.orden : null; };
+  return (lista || []).map(h => ({ h, o: orden(h) })).sort((a, b) => {
+    if (a.o === null && b.o === null) return compararIdHito(a.h.codhito, b.h.codhito);
+    if (a.o === null) return 1;
+    if (b.o === null) return -1;
+    return (a.o - b.o) || compararIdHito(a.h.codhito, b.h.codhito);
+  }).map(x => x.h);
+}
+// Último hito: el de fecha más tardía entre los que tienen fecha (en el mismo mes, el de mayor
+// ID); si ninguno tiene fecha, el de mayor ID. Reemplaza a la marca «Último» del Maestro.
+function ultimoHito(interv, fuente) {
+  const f = fuente || vistaHitos;
+  const hs = interv?.hitos || [];
+  if (!hs.length) return '';
+  const conFecha = ordenarHitos(hs, f).filter(h => parseCumplimiento((f[h.codhito] || {}).fechaCumplimiento));
+  if (conFecha.length) return conFecha[conFecha.length - 1].codhito;
+  return hs.map(h => h.codhito).sort(compararIdHito).pop();
+}
+
 // Hitos de una intervención que pasan los filtros de hito (Opción B: recorta).
 // Combina: filtro de meses, "solo último hito", y búsqueda de texto en el hito.
 function hitosVisibles(interv) {
-  let lista = interv.hitos;
+  let lista = ordenarHitos(interv.hitos, vistaHitos);
 
-  // solo el hito marcado como último en el maestro
+  // solo el último hito (el de fecha más tardía, ver ultimoHito)
   const soloUltimo = document.getElementById('f-ultimo')?.checked ||
                      document.getElementById('f-ultimo-select')?.value === 'si';
-  if (soloUltimo) lista = lista.filter(h => h.ultimo);
+  if (soloUltimo) { const u = ultimoHito(interv, vistaHitos); lista = lista.filter(h => h.codhito === u); }
 
   // búsqueda de texto en el nombre del hito
   const vHito = document.getElementById('f-hito')?.value.trim().toLowerCase();
@@ -3009,7 +3037,7 @@ function amDatos(interv) {
     monto = typeof dc.monto === 'number' ? 'S/ ' + amMiles(dc.monto) : '-';
     benef = typeof dc.benef === 'number' ? amMiles(dc.benef) : '-';
   }
-  const hitos = (interv.hitos || []).map(h => {
+  const hitos = ordenarHitos(interv.hitos, estadoHitos).map(h => {
     const eh = estadoHitos[h.codhito] || {};
     const p = parseCumplimiento(eh.fechaCumplimiento);
     const fecha = p ? p.label : (eh.fechaCumplimiento || 'sin fecha');
@@ -3176,7 +3204,8 @@ function abrirModal(codigo) {
 
   // hitos
   const tbody = document.getElementById('modal-hitos-body');
-  tbody.innerHTML = hitosBloqueados ? '' : intervModal.hitos.map(h => {
+  // Orden por fecha fijado al abrir la ventana: las filas no se mueven mientras se edita
+  tbody.innerHTML = hitosBloqueados ? '' : ordenarHitos(intervModal.hitos, vistaHitos).map(h => {
     const eh = vistaHitos[h.codhito] || {};
     // precarga el mes-año actual (ej. "oct-26") descomponiéndolo
     const p = parseCumplimiento(eh.fechaCumplimiento);
