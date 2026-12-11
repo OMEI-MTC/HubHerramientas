@@ -30,6 +30,12 @@
  *      falla), envía un correo simple al destinatario de «Configuración» con la fecha
  *      y hora de la descarga, el archivo y su versión, y una tabla de las observaciones.
  *      Menú: Emergencias › Enviar correo de observaciones ahora (para probarlo).
+ *   7. Escribe los indicadores de la tarjeta del Hub en «Configuración Hub OMEI» › pestaña
+ *      KPIS, sección «Emergencias Viales por Lluvias» (la crea al final si no existe), con
+ *      el mismo criterio del módulo: emergencias desde el inicio del periodo hasta la fecha
+ *      de los datos, días sin resolver contados hasta esa fecha y «Corte» = fecha de los datos.
+ *      La primera vez Google pide autorizar el acceso a esa hoja. Si falla, la carga sigue
+ *      siendo válida y el motivo queda en el Log.
  *
  * CUÁNDO
  *   - Automático: una vez al día a la hora de «Configuración» (16:30). Se
@@ -47,6 +53,15 @@
  */
 
 // ── CONFIGURACIÓN FIJA ─────────────────────────────────────────────────────
+// Indicadores de la portada del Hub (hoja «Configuración Hub OMEI», pestaña KPIS)
+var KPIS_HUB = {
+  ID: '1o9a-eKu8FqNb-OcsihkGDkBFQpnhXOgPXhpI61vadJA',
+  PESTANA: 'KPIS',
+  SECCION: 'Emergencias Viales por Lluvias',
+  PERIODICIDAD: 'Diaria'
+};
+var MESES_KPI = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
+
 var EMG = {
   ZONA: 'America/Lima',
   HOJA_DATOS: 'Datos',
@@ -230,6 +245,14 @@ function actualizar_(origen, enviarCorreo) {
       } catch (eCorreo) { avisoCorreo = 'No se pudo enviar el correo de observaciones: ' + eCorreo.message; }
     }
     if (avisoCorreo) detalle = (detalle ? detalle + ' ' : '') + avisoCorreo;
+    // 6. Indicadores de la portada del Hub (no detiene la carga si fallan)
+    var avisoKpis = '';
+    try {
+      var fDatos = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_ESTADO).getRange('B2').getValue();
+      if (fDatos instanceof Date) actualizarKpisHub_(calcularKpis_(idx, filas, cfg, fDatos), fDatos);
+      else avisoKpis = 'Indicadores del Hub no actualizados: falta la fecha de los datos en «Estado».';
+    } catch (eKpis) { avisoKpis = 'No se pudieron actualizar los indicadores del Hub: ' + eKpis.message; }
+    if (avisoKpis) detalle = (detalle ? detalle + ' ' : '') + avisoKpis;
     registrarLog_(origen, resultado, filas.length, cambio ? nuevos : '',
                   cambio ? cambiosEstado : '', obs.length, detalle);
     return { ok: true, mensaje: resultado + ': ' + filas.length + ' filas, ' +
@@ -524,6 +547,70 @@ function revisarCalidad_(cab, idx, filas, ahora) {
       add(cod, 'Coordenadas fuera del Perú', 'LATITUD / LONGITUD', lat + ' / ' + lon);
   });
   return obs;
+}
+
+// ── INDICADORES DE LA PORTADA DEL HUB ──────────────────────────────────────
+// Día calendario en Lima como número de días (para restar fechas sin problemas de hora)
+function diaNum_(d) {
+  return Date.UTC(+Utilities.formatDate(d, EMG.ZONA, 'yyyy'), +Utilities.formatDate(d, EMG.ZONA, 'MM') - 1,
+                  +Utilities.formatDate(d, EMG.ZONA, 'dd')) / 864e5;
+}
+// Mismo criterio que el módulo del Hub: ocurridas entre el inicio del periodo y la fecha de los datos;
+// sin resolver = estado actual distinto de NORMAL; días sin resolver contados hasta la fecha de los datos.
+function calcularKpis_(idx, filas, cfg, fDatos) {
+  var hasta = diaNum_(fDatos);
+  var ini = cfg.inicioPeriodo instanceof Date ? cfg.inicioPeriodo : new Date(+Utilities.formatDate(fDatos, EMG.ZONA, 'yyyy'), 0, 1, 12);
+  var desde = diaNum_(ini), U = cfg.umbralDias;
+  var n = 0, pe = 0, interr = 0, largas = 0;
+  filas.forEach(function (f) {
+    var fe = f[idx.FECHA];
+    if (!(fe instanceof Date)) return;
+    var d = diaNum_(fe);
+    if (d < desde || d > hasta) return;
+    n++;
+    var est = String(f[idx.ESTADO_ACTUAL] || '').trim();
+    if (est === 'NORMAL') return;
+    pe++;
+    if (est === 'INTERRUMPIDO') interr++;
+    if (hasta - d > U) largas++;
+  });
+  var dm = Utilities.formatDate(ini, EMG.ZONA, 'dd/MM');
+  return [
+    { variable: cfg.inicioPeriodo instanceof Date && cfg.nombrePeriodo ? 'Emergencias desde el inicio del ' + cfg.nombrePeriodo + ' (' + dm + ')' : 'Emergencias desde el ' + dm,
+      valor: n, unidad: 'Número', icono: 'emergencia-vial.png' },
+    { variable: 'Sin resolver', valor: pe, unidad: 'Número', icono: 'ALERTA.png' },
+    { variable: 'Tramos interrumpidos', valor: interr, unidad: 'Número', icono: 'via-interrumpida.png' },
+    { variable: 'Más de ' + U + ' días sin resolver', valor: largas, unidad: 'Número', icono: 'reloj.png' }
+  ];
+}
+// Escribe la sección en KPIS (Sección | Periodicidad | Corte | Variable | Valor | Unidad | Icono | Celda).
+// Los indicadores se escriben por orden dentro de la sección (así un cambio de texto, p. ej. del umbral,
+// no duplica filas); si faltan filas se insertan; no borra filas de otras secciones.
+function actualizarKpisHub_(kpis, fDatos) {
+  var corte = Utilities.formatDate(fDatos, EMG.ZONA, 'dd') + '-' + MESES_KPI[+Utilities.formatDate(fDatos, EMG.ZONA, 'M') - 1] + '-' +
+              Utilities.formatDate(fDatos, EMG.ZONA, 'yy');
+  var h = SpreadsheetApp.openById(KPIS_HUB.ID).getSheetByName(KPIS_HUB.PESTANA);
+  if (!h) throw new Error('No existe la pestaña ' + KPIS_HUB.PESTANA + ' en la hoja de configuración del Hub');
+  var vals = h.getDataRange().getDisplayValues();
+  var ini = -1, fin = vals.length;
+  for (var r = 0; r < vals.length; r++) {
+    var sec = String(vals[r][0] || '').trim();
+    if (ini < 0 && sec === KPIS_HUB.SECCION) { ini = r; continue; }
+    if (ini >= 0 && sec) { fin = r; break; }
+  }
+  var filas = kpis.map(function (k, i) {
+    return [i === 0 ? KPIS_HUB.SECCION : '', i === 0 ? KPIS_HUB.PERIODICIDAD : '', i === 0 ? corte : '', k.variable, k.valor, k.unidad, k.icono];
+  });
+  if (ini < 0) {   // la sección no existe: se agrega al final
+    h.getRange(h.getLastRow() + 1, 1, filas.length, 7).setValues(filas);
+    return;
+  }
+  var ultima = fin;   // fila (base 0) después de la última con contenido de la sección
+  for (var r2 = fin - 1; r2 > ini && !vals[r2].join('').trim(); r2--) ultima = r2;
+  var existentes = ultima - ini;
+  if (existentes < filas.length) h.insertRowsAfter(ultima, filas.length - existentes);
+  h.getRange(ini + 1, 2, 1, 2).setValues([[KPIS_HUB.PERIODICIDAD, corte]]);
+  h.getRange(ini + 1, 4, filas.length, 4).setValues(filas.map(function (f) { return f.slice(3); }));
 }
 
 // ── PUBLICACIÓN PARA EL HUB ────────────────────────────────────────────────
