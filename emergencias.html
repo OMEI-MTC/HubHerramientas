@@ -198,6 +198,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&
 const n0 = v => Math.round(v).toLocaleString('es-PE');
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const pl = (n, s, p) => n === 1 ? s : p;
+// Lunes de la semana calendario (lunes a domingo) que contiene el día d (días desde 1970-01-01, que fue jueves)
+const lunesDe = d => d - (((d + 3) % 7) + 7) % 7;
 
 // ── Carga ──────────────────────────────────────────────────────────────────
 async function cargar(){
@@ -247,13 +249,14 @@ function indicadores(P){
   const dur = at.filter(r => r.fc != null).map(r => r.fc - r.f);
   const edad = pe.map(r => HOY - r.f);
   const prom = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
-  const s0 = FDATOS - 6;
+  // Última semana COMPLETA de lunes a domingo hasta la fecha de los datos
+  const lunAct = lunesDe(FDATOS), finSem = (lunAct + 6 <= FDATOS) ? lunAct + 6 : lunAct - 1, s0 = finSem - 6;
   return {
     n: P.length, at: at.length, pe: pe.length, interr, restr, otros: pe.length - interr - restr,
     tAten: prom(dur), tPend: prom(edad), dur,
-    semNuevas: P.filter(r => r.f >= s0 && r.f <= FDATOS).length,
-    semAten: at.filter(r => r.fc != null && r.fc >= s0 && r.fc <= FDATOS).length,
-    semIni: Math.max(s0, inicioPeriodo())
+    semNuevas: P.filter(r => r.f >= s0 && r.f <= finSem).length,
+    semAten: at.filter(r => r.fc != null && r.fc >= s0 && r.fc <= finSem).length,
+    semIni: Math.max(s0, inicioPeriodo()), semFin: finSem
   };
 }
 
@@ -306,7 +309,7 @@ function pintar(){
       <div class="kpi"><span class="t">Ocurridas</span><span class="v">${n0(K.n)}</span><span class="n">desde el ${fmt(ini)}</span></div>
       <div class="kpi aten"><span class="t">Resueltas</span><span class="v">${n0(K.at)}</span><span class="n">${pct(K.at, K.n)} % de las ocurridas</span></div>
       <div class="kpi pend"><span class="t">No resueltas</span><span class="v">${n0(K.pe)}</span><span class="n">${pct(K.pe, K.n)} % de las ocurridas</span></div>
-      <div class="kpi"><span class="t">Última semana (${fmtCorto(K.semIni)} al ${fmtCorto(FDATOS)})</span>
+      <div class="kpi"><span class="t">Última semana completa (lun ${fmtCorto(K.semIni)} al dom ${fmtCorto(K.semFin)})</span>
         <span class="v">${n0(K.semNuevas)} <small>nuevas</small> · ${n0(K.semAten)} <small>resueltas</small></span><span class="n">${balance}</span></div>
     </div>
 
@@ -509,7 +512,8 @@ function graficoAcumulado(P, ini, fen){
 // ── Semanal: semanas de 7 días que terminan en la fecha de los datos ──────
 function graficoSemanal(P, ini, fen){
   const sem = [];
-  for (let fin = FDATOS; fin >= ini; fin -= 7) sem.unshift({ ini: Math.max(fin - 6, ini), fin, n:0, a:0 });
+  // Semanas calendario fijas de lunes a domingo; la primera y la última pueden quedar recortadas
+  for (let lun = lunesDe(ini); lun <= FDATOS; lun += 7) sem.push({ ini: Math.max(lun, ini), fin: Math.min(lun + 6, FDATOS), n:0, a:0, enCurso: lun + 6 > FDATOS });
   if (!sem.length || !P.length) return '<p class="nota">Sin datos para el periodo.</p>';
   const idx = d => sem.findIndex(w => d >= w.ini && d <= w.fin);
   P.forEach(r => { const i = idx(r.f); if (i >= 0) sem[i].n++; if (r.est === 'NORMAL' && r.fc != null){ const j = idx(r.fc); if (j >= 0) sem[j].a++; } });
@@ -527,15 +531,18 @@ function graficoSemanal(P, ini, fen){
       s += `<text x="${cx - barra / 2 - 1}" y="${Y(w.n) - 5}" font-size="12" fill="#4a5568" text-anchor="middle">${w.n}</text>`;
       s += `<text x="${cx + barra / 2 + 1}" y="${Y(w.a) - 5}" font-size="12" fill="var(--c-aten)" text-anchor="middle">${w.a}</text>`;
     }
-    if (i % cada === 0 || i === sem.length - 1) s += `<text x="${cx}" y="${T + ph + 18}" font-size="12" fill="#6b7a90" text-anchor="middle">${fmtCorto(w.ini)}–${fmtCorto(w.fin)}</text>`;
+    if (i % cada === 0 || i === sem.length - 1) s += `<text x="${cx}" y="${T + ph + 18}" font-size="12" fill="#6b7a90" text-anchor="middle">${w.ini === w.fin ? fmtCorto(w.ini) : fmtCorto(w.ini) + '–' + fmtCorto(w.fin)}</text>`;
   });
   s += `<line x1="${L}" x2="${L + pw}" y1="${T + ph}" y2="${T + ph}" stroke="#B9C6D8"/>`;
   if (fen != null && fen > ini && fen <= FDATOS){
     const i = idx(fen), w = sem[i], frac = (fen - w.ini) / (w.fin - w.ini + 1);
     s += lineaFen(L + i * bw + frac * bw, T - 8, T + ph, CFG.nombrePeriodo || 'periodo', fen);
   }
-  const corta = sem[0].fin - sem[0].ini + 1;
-  if (corta < 7) s += `<text x="${L}" y="${H - 4}" font-size="12" fill="#6b7a90">La primera semana tiene ${corta} ${pl(corta, 'día', 'días')}.</text>`;
+  const corta = sem[0].fin - sem[0].ini + 1, ult = sem[sem.length - 1], notas = [];
+  if (corta < 7 && sem.length > 1) notas.push(`la primera semana tiene ${corta} ${pl(corta, 'día', 'días')} (el periodo empieza el ${fmtCorto(ini)})`);
+  if (ult.enCurso) notas.push(`la última semana está en curso (lunes ${fmtCorto(ult.ini)} a ${fmtCorto(ult.fin)})`);
+  if (notas.length) s += `<text x="${L}" y="${H - 4}" font-size="12" fill="#6b7a90">Semanas de lunes a domingo; ${notas.join('; ')}.</text>`;
+  else s += `<text x="${L}" y="${H - 4}" font-size="12" fill="#6b7a90">Semanas de lunes a domingo.</text>`;
   return s + '</svg>';
 }
 
