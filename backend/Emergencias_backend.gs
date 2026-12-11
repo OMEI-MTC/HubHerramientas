@@ -6,13 +6,21 @@
  * ═══════════════════════════════════════════════════════════════════════════
  *
  * QUÉ HACE
- *   1. Lee la hoja de Defensa Nacional (ID y pestaña en «Configuración»).
- *      Solo la lee: nunca escribe en ella.
+ *   1. Busca el archivo de la Oficina de Defensa Nacional POR NOMBRE dentro de la
+ *      carpeta compartida (carpeta, nombre y pestaña en «Configuración»), para
+ *      que no importe si vuelven a subirlo y Drive le asigna otro ID. Si hay más
+ *      de uno con ese nombre, toma el modificado más recientemente y lo avisa en
+ *      el Log. Puede ser un Google Sheet o un Excel (.xlsx) guardado
+ *      en Drive: el Excel se convierte a una copia temporal de Google Sheet en
+ *      la carpeta del Consolidado, se lee y se envía a la papelera.
+ *      El archivo de origen solo se lee: nunca se escribe en él.
+ *      Requiere el servicio avanzado «Drive API» (Servicios → + → Drive API).
  *   2. Verifica que estén las columnas que usa el Hub (por NOMBRE, no por
  *      posición). Si falta alguna, no toca «Datos» (el Hub sigue con la última
  *      carga buena) y deja el error en «Log» y «Estado».
  *   3. Si la data cambió respecto de la carga anterior, la copia en «Datos» y
- *      marca «Datos actualizados al» con la fecha y hora de la carga. Si no
+ *      marca «Datos actualizados al» con la fecha y hora en que Defensa Nacional
+ *      guardó el archivo (última modificación en Drive). Si no
  *      cambió, solo registra la verificación: así el Hub no aparenta tener
  *      datos frescos cuando Defensa Nacional no actualizó.
  *   4. Reescribe «Calidad» con las observaciones de la data tal como viene
@@ -132,18 +140,13 @@ function actualizar_(origen) {
   var ahora = new Date();
   try {
     var cfg = leerConfig_();
-    if (!cfg.idOrigen) throw new Error('Falta el ID de la hoja de origen en «Configuración».');
+    if (!cfg.carpetaOrigen) throw new Error('Falta el ID de la carpeta de origen en «Configuración».');
+    if (!cfg.nombreOrigen) throw new Error('Falta el nombre del archivo de origen en «Configuración».');
 
-    // 1. Leer la fuente
-    var libro;
-    try {
-      libro = SpreadsheetApp.openById(cfg.idOrigen);
-    } catch (e) {
-      throw new Error('No se pudo abrir la hoja de origen. Revise el ID y que la cuenta OGAME tenga acceso de lector.');
-    }
-    var hoja = libro.getSheetByName(cfg.pestanaOrigen);
-    if (!hoja) throw new Error('La hoja de origen no tiene la pestaña «' + cfg.pestanaOrigen + '».');
-    var valores = hoja.getDataRange().getValues();
+    // 1. Leer la fuente (Google Sheet o Excel en Drive)
+    var hallado = buscarArchivo_(cfg.carpetaOrigen, cfg.nombreOrigen);
+    var fuente = leerFuente_(hallado.id, cfg.pestanaOrigen);
+    var valores = fuente.valores;
     if (valores.length < 2) throw new Error('La pestaña de origen no tiene datos.');
 
     var cab = valores[0].map(function (h) { return String(h).trim(); });
@@ -194,14 +197,14 @@ function actualizar_(origen) {
     // 5. Estado y Log
     var resultado = cambio ? 'Datos actualizados' : 'Sin cambios en la fuente';
     escribirEstado_({
-      actualizados: cambio ? ahora : null,
+      actualizados: cambio ? (fuente.modificado || ahora) : null,
       verificacion: ahora,
       resultado: resultado,
       filas: filas.length,
-      origen: libro.getName() + ' › ' + cfg.pestanaOrigen
+      origen: fuente.nombre + ' › ' + cfg.pestanaOrigen
     });
     registrarLog_(origen, resultado, filas.length, cambio ? nuevos : '',
-                  cambio ? cambiosEstado : '', obs.length, '');
+                  cambio ? cambiosEstado : '', obs.length, hallado.aviso);
     return { ok: true, mensaje: resultado + ': ' + filas.length + ' filas, ' +
              obs.length + ' observaciones de calidad.' };
 
@@ -211,6 +214,72 @@ function actualizar_(origen) {
     return { ok: false, mensaje: 'Error: ' + e.message };
   } finally {
     lock.releaseLock();
+  }
+}
+
+// ── BÚSQUEDA DEL ARCHIVO POR NOMBRE EN LA CARPETA ──────────────────────────
+// Compara el nombre sin extensión y sin distinguir mayúsculas («Emergencias.xlsx»
+// también encuentra «Emergencias» si lo convierten a Google Sheet). Ignora la papelera.
+function buscarArchivo_(idCarpeta, nombre) {
+  var carpeta;
+  try {
+    carpeta = DriveApp.getFolderById(idCarpeta);
+  } catch (e) {
+    throw new Error('No se pudo abrir la carpeta de origen. Revise el ID y que la cuenta OGAME tenga acceso.');
+  }
+  var base = function (n) { return String(n).replace(/\.(xlsx|xls|xlsm)$/i, '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+  var buscado = base(nombre), hallados = [], it = carpeta.getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    if (!f.isTrashed() && base(f.getName()) === buscado) hallados.push(f);
+  }
+  if (!hallados.length) {
+    throw new Error('No se encontró «' + nombre + '» en la carpeta «' + carpeta.getName() +
+                    '». No se actualizó «Datos»; el Hub sigue con la última carga.');
+  }
+  hallados.sort(function (a, b) { return b.getLastUpdated() - a.getLastUpdated(); });
+  var aviso = hallados.length > 1
+    ? 'Aviso: hay ' + hallados.length + ' archivos llamados «' + nombre + '» en la carpeta de origen; se usó el modificado más recientemente (' +
+      Utilities.formatDate(hallados[0].getLastUpdated(), EMG.ZONA, 'dd/MM/yyyy HH:mm') + ').'
+    : '';
+  return { id: hallados[0].getId(), aviso: aviso };
+}
+
+// ── LECTURA DE LA FUENTE ───────────────────────────────────────────────────
+// Devuelve { valores, nombre, modificado }. Si es Excel, lo convierte a una copia
+// temporal de Google Sheet (en la carpeta del Consolidado) y la envía a la papelera.
+function leerFuente_(id, pestana) {
+  var archivo;
+  try {
+    archivo = DriveApp.getFileById(id);
+  } catch (e) {
+    throw new Error('No se pudo abrir el archivo de origen. Revise el ID y que la cuenta OGAME tenga acceso.');
+  }
+  var nombre = archivo.getName(), modificado = archivo.getLastUpdated();
+  var tipo = archivo.getMimeType(), libro, idTemporal = null;
+  try {
+    if (tipo === MimeType.GOOGLE_SHEETS) {
+      libro = SpreadsheetApp.openById(id);
+    } else if (/spreadsheetml|ms-excel/.test(tipo)) {
+      if (typeof Drive === 'undefined') {
+        throw new Error('El origen es un Excel: active el servicio avanzado «Drive API» en Apps Script (Servicios → + → Drive API).');
+      }
+      var carpeta = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents();
+      var recurso = { name: 'TEMP – ' + nombre + ' (conversión automática)', mimeType: MimeType.GOOGLE_SHEETS };
+      if (carpeta.hasNext()) recurso.parents = [carpeta.next().getId()];
+      idTemporal = Drive.Files.copy(recurso, id, { supportsAllDrives: true }).id;
+      libro = SpreadsheetApp.openById(idTemporal);
+    } else {
+      throw new Error('El archivo de origen no es un Google Sheet ni un Excel (' + tipo + ').');
+    }
+    var hoja = libro.getSheetByName(pestana);
+    if (!hoja) throw new Error('El archivo de origen no tiene la pestaña «' + pestana + '».');
+    // getValues: las fechas reales llegan como fecha y las de texto (dd/mm/aaaa,
+    // como vienen hoy en el Excel) se interpretan después en aFecha_.
+    var valores = hoja.getDataRange().getValues();
+    return { valores: valores, nombre: nombre, modificado: modificado };
+  } finally {
+    if (idTemporal) { try { DriveApp.getFileById(idTemporal).setTrashed(true); } catch (e) {} }
   }
 }
 
@@ -233,7 +302,8 @@ function leerConfig_() {
     var p = String(hora).trim().split(':'); hh = +p[0]; mm = +p[1];
   }
   return {
-    idOrigen: String(mapa['ID de la hoja de origen'] || '').trim(),
+    carpetaOrigen: String(mapa['Carpeta de origen (ID)'] || '').trim(),
+    nombreOrigen: String(mapa['Nombre del archivo de origen'] || '').trim(),
     pestanaOrigen: String(mapa['Pestaña de origen'] || '').trim(),
     hora: hh, minuto: mm,
     plazo: Number(mapa['Plazo de atención por defecto (días)']) || 2,
