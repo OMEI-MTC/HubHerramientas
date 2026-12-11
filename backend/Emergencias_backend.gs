@@ -82,6 +82,7 @@ var EMG = {
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Emergencias')
     .addItem('Actualizar ahora', 'actualizarManual')
+    .addItem('Forzar recarga completa', 'forzarRecarga')
     .addSeparator()
     .addItem('Instalar actualización diaria', 'instalarActualizacionDiaria')
     .addItem('Quitar actualización diaria', 'quitarActualizacionDiaria')
@@ -90,6 +91,13 @@ function onOpen() {
 
 function actualizarManual() {
   var r = actualizar_('Manual');
+  SpreadsheetApp.getActive().toast(r.mensaje, 'Emergencias', 8);
+}
+
+// Vuelve a escribir «Datos» aunque la fuente no haya cambiado (borra la huella guardada).
+function forzarRecarga() {
+  PropertiesService.getScriptProperties().deleteProperty(EMG.PROP_HASH);
+  var r = actualizar_('Manual (recarga completa)');
   SpreadsheetApp.getActive().toast(r.mensaje, 'Emergencias', 8);
 }
 
@@ -318,17 +326,49 @@ function leerConfig_() {
 // ── ESCRITURA ──────────────────────────────────────────────────────────────
 function escribirDatos_(cab, filas) {
   var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_DATOS);
-  h.clearContents();
+  // Hoja limpia (contenido, formatos y validaciones) antes de escribir.
+  h.clear();
+  h.getDataRange().clearDataValidations();
   var necesarias = filas.length + 1;
   if (h.getMaxRows() < necesarias) h.insertRowsAfter(h.getMaxRows(), necesarias - h.getMaxRows());
   if (h.getMaxColumns() < cab.length) h.insertColumnsAfter(h.getMaxColumns(), cab.length - h.getMaxColumns());
+
+  // Las fechas se graban como número de fecha (serial de hoja de cálculo), no como objeto Date.
+  var colsFecha = EMG.COLUMNAS_FECHA.map(function (c) { return cab.indexOf(c); }).filter(function (i) { return i >= 0; });
+  var esperadas = 0;
+  var salida = filas.map(function (f) {
+    return f.map(function (v, i) {
+      if (colsFecha.indexOf(i) >= 0 && v instanceof Date && !isNaN(v.getTime())) { esperadas++; return serialFecha_(v); }
+      return v;
+    });
+  });
+
   h.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold');
-  if (filas.length) h.getRange(2, 1, filas.length, cab.length).setValues(filas);
-  EMG.COLUMNAS_FECHA.forEach(function (c) {
-    var col = cab.indexOf(c) + 1;
-    if (col > 0) h.getRange(2, col, Math.max(filas.length, 1), 1).setNumberFormat('dd/mm/yyyy');
+  if (salida.length) h.getRange(2, 1, salida.length, cab.length).setValues(salida);
+  colsFecha.forEach(function (i) {
+    h.getRange(2, i + 1, Math.max(salida.length, 1), 1).setNumberFormat('dd/mm/yyyy');
   });
   h.setFrozenRows(1);
+  SpreadsheetApp.flush();
+
+  // Verificación: deben quedar grabadas todas las fechas que se leyeron.
+  var grabadas = 0;
+  colsFecha.forEach(function (i) {
+    if (!salida.length) return;
+    h.getRange(2, i + 1, salida.length, 1).getValues().forEach(function (x) {
+      if (x[0] instanceof Date || typeof x[0] === 'number') grabadas++;
+    });
+  });
+  if (grabadas !== esperadas) {
+    throw new Error('Se leyeron ' + esperadas + ' fechas pero solo quedaron grabadas ' + grabadas +
+                    ' en «Datos». La carga no se dio por buena; se reintentará en la siguiente ejecución.');
+  }
+}
+
+// Número de fecha de hoja de cálculo (días desde el 30/12/1899) del día calendario de la fecha.
+function serialFecha_(d) {
+  var y = +Utilities.formatDate(d, EMG.ZONA, 'yyyy'), m = +Utilities.formatDate(d, EMG.ZONA, 'MM'), dd = +Utilities.formatDate(d, EMG.ZONA, 'dd');
+  return (Date.UTC(y, m - 1, dd) - Date.UTC(1899, 11, 30)) / 864e5;
 }
 
 function escribirEstado_(e) {
@@ -455,8 +495,9 @@ function aFecha_(v) {
   if (v instanceof Date) return v;
   if (v === '' || v === null || v === undefined) return '';
   var s = String(v).trim(), m;
-  if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/))) return new Date(+m[3], +m[2] - 1, +m[1]);
-  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return new Date(+m[1], +m[2] - 1, +m[3]);
+  // Al mediodía, para que el día calendario no cambie con la zona horaria.
+  if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/))) return new Date(+m[3], +m[2] - 1, +m[1], 12);
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return new Date(+m[1], +m[2] - 1, +m[3], 12);
   return s; // se deja tal cual y se reporta en Calidad
 }
 
