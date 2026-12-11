@@ -26,6 +26,10 @@
  *   4. Reescribe «Calidad» con las observaciones de la data tal como viene
  *      (no corrige nada: los errores se corrigen en la fuente).
  *   5. Agrega una fila al «Log» en cada ejecución.
+ *   6. En la carga automática diaria, si hay observaciones de calidad (o si la carga
+ *      falla), envía un correo simple al destinatario de «Configuración» con la fecha
+ *      y hora de la descarga, el archivo y su versión, y una tabla de las observaciones.
+ *      Menú: Emergencias › Enviar correo de observaciones ahora (para probarlo).
  *
  * CUÁNDO
  *   - Automático: una vez al día a la hora de «Configuración» (16:30). Se
@@ -83,6 +87,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Emergencias')
     .addItem('Actualizar ahora', 'actualizarManual')
     .addItem('Forzar recarga completa', 'forzarRecarga')
+    .addItem('Enviar correo de observaciones ahora', 'enviarCorreoAhora')
     .addSeparator()
     .addItem('Instalar actualización diaria', 'instalarActualizacionDiaria')
     .addItem('Quitar actualización diaria', 'quitarActualizacionDiaria')
@@ -101,8 +106,14 @@ function forzarRecarga() {
   SpreadsheetApp.getActive().toast(r.mensaje, 'Emergencias', 8);
 }
 
+// Hace una carga y envía el correo de observaciones aunque no sea la carga automática.
+function enviarCorreoAhora() {
+  var r = actualizar_('Manual (con correo)', true);
+  SpreadsheetApp.getActive().toast(r.mensaje, 'Emergencias', 8);
+}
+
 function actualizarAutomatico() {
-  actualizar_('Automática');
+  actualizar_('Automática', true);
 }
 
 // ── ACTIVADOR DIARIO ───────────────────────────────────────────────────────
@@ -140,20 +151,20 @@ function quitarActivadores_() {
 }
 
 // ── CARGA ──────────────────────────────────────────────────────────────────
-function actualizar_(origen) {
+function actualizar_(origen, enviarCorreo) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) {
     return { ok: false, mensaje: 'Hay otra actualización en curso. Intente en un minuto.' };
   }
-  var ahora = new Date();
+  var ahora = new Date(), cfg = null, hallado = null, fuente = null;
   try {
-    var cfg = leerConfig_();
+    cfg = leerConfig_();
     if (!cfg.carpetaOrigen) throw new Error('Falta el ID de la carpeta de origen en «Configuración».');
     if (!cfg.nombreOrigen) throw new Error('Falta el nombre del archivo de origen en «Configuración».');
 
     // 1. Leer la fuente (Google Sheet o Excel en Drive)
-    var hallado = buscarArchivo_(cfg.carpetaOrigen, cfg.nombreOrigen);
-    var fuente = leerFuente_(hallado.id, cfg.pestanaOrigen);
+    hallado = buscarArchivo_(cfg.carpetaOrigen, cfg.nombreOrigen);
+    fuente = leerFuente_(hallado.id, cfg.pestanaOrigen);
     var valores = fuente.valores;
     if (valores.length < 2) throw new Error('La pestaña de origen no tiene datos.');
 
@@ -211,14 +222,29 @@ function actualizar_(origen) {
       filas: filas.length,
       origen: fuente.nombre + ' › ' + cfg.pestanaOrigen
     });
+    var detalle = hallado.aviso, avisoCorreo = '';
+    if (enviarCorreo && obs.length && cfg.correoCalidad) {
+      try {
+        enviarCorreoCalidad_(cfg.correoCalidad, ahora, hallado, fuente, obs);
+        avisoCorreo = 'Correo de observaciones enviado a ' + cfg.correoCalidad + '.';
+      } catch (eCorreo) { avisoCorreo = 'No se pudo enviar el correo de observaciones: ' + eCorreo.message; }
+    }
+    if (avisoCorreo) detalle = (detalle ? detalle + ' ' : '') + avisoCorreo;
     registrarLog_(origen, resultado, filas.length, cambio ? nuevos : '',
-                  cambio ? cambiosEstado : '', obs.length, hallado.aviso);
+                  cambio ? cambiosEstado : '', obs.length, detalle);
     return { ok: true, mensaje: resultado + ': ' + filas.length + ' filas, ' +
-             obs.length + ' observaciones de calidad.' };
+             obs.length + ' observaciones de calidad.' + (avisoCorreo ? ' ' + avisoCorreo : '') };
 
   } catch (e) {
     escribirEstado_({ actualizados: null, verificacion: ahora, resultado: 'Error: ' + e.message });
-    registrarLog_(origen, 'Error', '', '', '', '', e.message);
+    var det = e.message;
+    if (enviarCorreo) {
+      try {
+        if (!cfg) cfg = leerConfig_();
+        if (cfg.correoCalidad) { enviarCorreoError_(cfg.correoCalidad, ahora, hallado, fuente, e.message); det += ' Correo de aviso enviado a ' + cfg.correoCalidad + '.'; }
+      } catch (eCorreo) { det += ' No se pudo enviar el correo de aviso: ' + eCorreo.message; }
+    }
+    registrarLog_(origen, 'Error', '', '', '', '', det);
     return { ok: false, mensaje: 'Error: ' + e.message };
   } finally {
     lock.releaseLock();
@@ -250,7 +276,7 @@ function buscarArchivo_(idCarpeta, nombre) {
     ? 'Aviso: hay ' + hallados.length + ' archivos llamados «' + nombre + '» en la carpeta de origen; se usó el modificado más recientemente (' +
       Utilities.formatDate(hallados[0].getLastUpdated(), EMG.ZONA, 'dd/MM/yyyy HH:mm') + ').'
     : '';
-  return { id: hallados[0].getId(), aviso: aviso };
+  return { id: hallados[0].getId(), url: hallados[0].getUrl(), aviso: aviso };
 }
 
 // ── LECTURA DE LA FUENTE ───────────────────────────────────────────────────
@@ -285,10 +311,60 @@ function leerFuente_(id, pestana) {
     // getValues: las fechas reales llegan como fecha y las de texto (dd/mm/aaaa,
     // como vienen hoy en el Excel) se interpretan después en aFecha_.
     var valores = hoja.getDataRange().getValues();
-    return { valores: valores, nombre: nombre, modificado: modificado };
+    return { valores: valores, nombre: nombre, modificado: modificado, version: versionArchivo_(id) };
   } finally {
     if (idTemporal) { try { DriveApp.getFileById(idTemporal).setTrashed(true); } catch (e) {} }
   }
+}
+
+// Versión del archivo en Drive (número de versión y fecha de última modificación)
+function versionArchivo_(id) {
+  try {
+    if (typeof Drive === 'undefined') return null;
+    var f = Drive.Files.get(id, { fields: 'version,modifiedTime', supportsAllDrives: true });
+    return { numero: f.version, modificado: f.modifiedTime ? new Date(f.modifiedTime) : null };
+  } catch (e) { return null; }
+}
+
+// ── CORREOS ────────────────────────────────────────────────────────────────
+function textoArchivo_(hallado, fuente) {
+  if (!fuente) return '';
+  var v = fuente.version, partes = [fuente.nombre];
+  if (v && v.numero) partes.push('versión ' + v.numero);
+  var mod = (v && v.modificado) || fuente.modificado;
+  if (mod) partes.push('modificado el ' + Utilities.formatDate(mod, EMG.ZONA, 'dd/MM/yyyy HH:mm'));
+  return partes.join(' · ');
+}
+
+function enviarCorreoCalidad_(destino, ahora, hallado, fuente, obs) {
+  var cuando = Utilities.formatDate(ahora, EMG.ZONA, 'dd/MM/yyyy HH:mm');
+  var esc = function (t) { return String(t === null || t === undefined ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var th = 'style="background:#0055A5;color:#fff;text-align:left;padding:6px 8px;font-size:12px"';
+  var td = 'style="border-bottom:1px solid #D5DDEA;padding:6px 8px;font-size:12px;vertical-align:top"';
+  var filas = obs.map(function (o) {
+    return '<tr><td ' + td + '>' + esc(o[0]) + '</td><td ' + td + '>' + esc(o[5]) + '</td><td ' + td + '>' + esc(o[6]) + '</td><td ' + td + '>' + esc(o[7]) +
+           '</td><td ' + td + '><b>' + esc(o[1]) + '</b></td><td ' + td + '>' + esc(o[2]) + '</td><td ' + td + '>' + (o[3] === '' ? '(vacío)' : esc(o[3])) + '</td></tr>';
+  }).join('');
+  var archivo = textoArchivo_(hallado, fuente);
+  var html = '<div style="font-family:Arial,sans-serif;font-size:13px;color:#1a1a1a">' +
+    '<p><b>Descarga de la información:</b> ' + cuando + '<br><b>Archivo:</b> ' +
+    (hallado && hallado.url ? '<a href="' + hallado.url + '">' + esc(archivo) + '</a>' : esc(archivo)) + '</p>' +
+    '<p><b>' + obs.length + (obs.length === 1 ? ' observación' : ' observaciones') + ' de calidad:</b></p>' +
+    '<table style="border-collapse:collapse"><tr><th ' + th + '>Código</th><th ' + th + '>Departamento</th><th ' + th + '>Distrito</th><th ' + th + '>Vía</th>' +
+    '<th ' + th + '>Inconsistencia</th><th ' + th + '>Campo</th><th ' + th + '>Valor en la fuente</th></tr>' + filas + '</table>' +
+    '<p style="color:#5A6472;font-size:11px">Correo automático del Consolidado de emergencias viales (OGAME). Los datos se muestran en el Hub tal como vienen de la fuente; estas observaciones deben corregirse en el archivo de origen.</p></div>';
+  var texto = 'Descarga de la información: ' + cuando + '\nArchivo: ' + archivo + '\n\n' +
+    obs.map(function (o) { return o[0] + ' | ' + o[5] + ' | ' + o[6] + ' | ' + o[7] + ' | ' + o[1] + ' | ' + o[2] + ': ' + (o[3] === '' ? '(vacío)' : o[3]); }).join('\n');
+  MailApp.sendEmail({ to: destino, subject: 'Emergencias viales: ' + obs.length + (obs.length === 1 ? ' observación' : ' observaciones') + ' de calidad (' + cuando + ')',
+                      htmlBody: html, body: texto, name: 'Consolidado de emergencias viales – OGAME' });
+}
+
+function enviarCorreoError_(destino, ahora, hallado, fuente, mensaje) {
+  var cuando = Utilities.formatDate(ahora, EMG.ZONA, 'dd/MM/yyyy HH:mm');
+  var archivo = textoArchivo_(hallado, fuente);
+  var texto = 'La carga de las ' + cuando + ' no se completó.\n\nMotivo: ' + mensaje + (archivo ? '\nArchivo: ' + archivo : '') +
+              '\n\nEl Hub sigue mostrando la última carga correcta.';
+  MailApp.sendEmail({ to: destino, subject: 'Emergencias viales: la carga no se completó (' + cuando + ')', body: texto, name: 'Consolidado de emergencias viales – OGAME' });
 }
 
 // ── LECTURA DE CONFIGURACIÓN ───────────────────────────────────────────────
@@ -319,6 +395,7 @@ function leerConfig_() {
     nombrePeriodo: String(mapa['Nombre del periodo por defecto'] || '').trim(),
     notaPeriodo: String(mapa['Nota del inicio del periodo'] || '').trim(),
     umbralDias: Number(mapa['Días sin resolver para resaltar']) || 30,
+    correoCalidad: String(mapa['Correo para observaciones de calidad'] || '').trim(),
     priorizados: priorizados
   };
 }
@@ -385,7 +462,7 @@ function escribirCalidad_(obs) {
   if (h.getLastRow() > 1) h.getRange(2, 1, h.getLastRow() - 1, 5).clearContent();
   if (!obs.length) return;
   if (h.getMaxRows() < obs.length + 1) h.insertRowsAfter(h.getMaxRows(), obs.length + 1 - h.getMaxRows());
-  h.getRange(2, 1, obs.length, 5).setValues(obs);
+  h.getRange(2, 1, obs.length, 5).setValues(obs.map(function (o) { return o.slice(0, 5); }));
 }
 
 function registrarLog_(origen, resultado, filas, nuevos, cambios, calidad, detalle) {
@@ -408,10 +485,13 @@ function estadosPrevios_() {
 function revisarCalidad_(cab, idx, filas, ahora) {
   var obs = [], vistos = {};
   var hoy = new Date(ahora); hoy.setHours(23, 59, 59, 999);
+  var actual = {};
   var add = function (cod, txt, campo, valor) {
-    obs.push([cod, txt, campo, valor instanceof Date ? fmt_(valor) : (valor === null ? '' : valor), ahora]);
+    obs.push([cod, txt, campo, valor instanceof Date ? fmt_(valor) : (valor === null ? '' : valor), ahora,
+              actual.dep || '', actual.dis || '', actual.via || '']);
   };
   filas.forEach(function (f) {
+    actual = { dep: f[idx.DEPARTEMENTO], dis: f[idx.DISTRITO], via: f[idx.RED_AFECTADA] };
     var cod = String(f[idx.CODIGO_REPORTE] || '');
     var fe = f[idx.FECHA], fc = f[idx.FECHA_CIERRE];
     var ei = f[idx.ESTADO_INICIAL], ea = f[idx.ESTADO_ACTUAL];
@@ -432,10 +512,10 @@ function revisarCalidad_(cab, idx, filas, ahora) {
 
     if (EMG.ESTADOS_VALIDOS.indexOf(ea) < 0) add(cod, 'Estado actual fuera de la lista (INTERRUMPIDO, RESTRINGIDO, NORMAL)', 'ESTADO_ACTUAL', ea);
     if (EMG.ESTADOS_VALIDOS.indexOf(ei) < 0) add(cod, 'Estado inicial fuera de la lista (INTERRUMPIDO, RESTRINGIDO, NORMAL)', 'ESTADO_INICIAL', ei);
-    else if (ei === 'NORMAL') add(cod, 'Estado inicial NORMAL (no corresponde a una emergencia)', 'ESTADO_INICIAL', ei);
+    else if (ei === 'NORMAL') add(cod, '¿Es correcto que una emergencia inicie con estado NORMAL?', 'ESTADO_INICIAL', ei);   // consulta, no error evidente
 
     if (ea === 'NORMAL' && !(fc instanceof Date)) add(cod, 'Estado NORMAL sin fecha de cierre', 'FECHA_CIERRE', '');
-    if ((ea === 'RESTRINGIDO' || ea === 'INTERRUMPIDO') && fc instanceof Date) add(cod, 'Emergencia en atención con fecha de cierre', 'FECHA_CIERRE', fc);
+    if ((ea === 'RESTRINGIDO' || ea === 'INTERRUMPIDO') && fc instanceof Date) add(cod, 'Emergencia sin resolver (restringida o interrumpida) con fecha de cierre', 'FECHA_CIERRE', fc);
 
     if (!f[idx.DEPARTEMENTO]) add(cod, 'Departamento vacío', 'DEPARTEMENTO', '');
 
