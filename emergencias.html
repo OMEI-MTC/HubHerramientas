@@ -70,10 +70,30 @@
   .tiempos2 .sep { background:var(--border); }
   .tiempos2 .gt { font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--text-3); margin-bottom:8px; }
   .tiempos2 .pares { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:16px; }
+  /* Línea fina entre los dos indicadores de cada grupo (p. ej. Resueltas | No resueltas) */
+  .tiempos2 .pares > div + div { border-left:1px dashed #D5DCE5; padding-left:16px; }
   .tiempos2 .t { font-size:13px; font-weight:700; color:var(--text-2); }
   .tiempos2 .v { font-size:26px; font-weight:700; }
   .tiempos2 .v small { font-size:14px; font-weight:500; color:var(--text-2); }
   .tiempos2 .n { font-size:13px; color:var(--text-2); }
+  /* Comparativo por entidad a cargo (PVN / Concesiones): compacto */
+  .comp { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
+  .comp .ent { background:#F5F7FA; border-radius:10px; padding:12px 14px; border:1px solid transparent; cursor:pointer; transition:background .15s, border-color .15s; }
+  .comp .ent:hover { border-color:#D5DCE5; }
+  .comp .ent:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  .comp .ent.sel { border-color:#B9C6D8; background:#EEF3F9; }
+  .comp .cab { display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
+  .comp .cab b { font-size:15px; color:var(--text); }
+  .comp .cab span { font-size:12px; color:var(--text-3); }
+  .comp .met { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:8px; }
+  .comp .met > div:nth-child(4) { border-left:1px dashed #D5DCE5; padding-left:10px; }
+  .comp .met .t { font-size:11.5px; font-weight:700; color:var(--text-2); white-space:nowrap; }
+  .comp .met .v { font-size:20px; font-weight:700; color:var(--text); line-height:1.2; }
+  .comp .met .v.pos { color:var(--c-aten); } .comp .met .v.crit { color:#A50E26; }
+  .comp .met .n { font-size:11.5px; color:var(--text-3); }
+  .comp .barra { height:6px; border-radius:3px; background:#F0C9CF; margin-top:10px; overflow:hidden; }
+  .comp .barra i { display:block; height:100%; background:var(--c-aten); }
+  @media (max-width:900px){ .comp { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:760px){ .tiempos2 { grid-template-columns:minmax(0,1fr); } .tiempos2 .sep { height:1px; } }
   /* El plazo se edita dentro del texto del indicador: no es un filtro */
   .plazo { font:inherit; font-weight:700; color:inherit; border:0; border-bottom:1.5px dashed #8a9ab0; border-radius:0; background:transparent; padding:0 2px; min-height:0; cursor:pointer; }
@@ -96,7 +116,7 @@
   .chip { font-family:inherit; font-size:13px; padding:6px 14px; border-radius:16px; border:1px solid #C9D2DC; background:#fff; color:var(--text-2); cursor:pointer; }
   .chip.on { background:var(--blue-lt); border-color:var(--blue); color:var(--blue-dk); font-weight:600; }
   .lista-wrap { overflow-x:auto; }
-  table.lista { width:100%; min-width:760px; border-collapse:collapse; table-layout:fixed; font-size:13px; }
+  table.lista { width:100%; min-width:880px; border-collapse:collapse; table-layout:fixed; font-size:13px; }
   table.lista th { text-align:left; font-size:12px; font-weight:700; color:var(--text-2); padding:8px; border-bottom:1px solid #B9C6D8; }
   table.lista td { padding:9px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
   table.lista .num { text-align:right; }
@@ -199,7 +219,7 @@ const NOMBRES_DEP = { AMAZONAS:'Amazonas', ANCASH:'Áncash', APURIMAC:'Apurímac
   'SAN MARTIN':'San Martín', TACNA:'Tacna', TUMBES:'Tumbes', UCAYALI:'Ucayali' };
 
 let RESP = null, REG = [], HOY = 0, FDATOS = 0, CFG = {};
-const UI = { periodo:'fen', desde:null, dep:'', plazo:2, umbral:30, lista:'T', q:'', pag:0, abierta:null };
+const UI = { periodo:'fen', desde:null, dep:'', ent:'', plazo:2, umbral:30, lista:'T', q:'', pag:0, abierta:null };
 
 // ── Fechas como número de día (UTC) para evitar desfases de zona horaria ───
 const diaDe = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
@@ -257,11 +277,55 @@ function inicioPeriodo(){
 }
 function alcanceSinDep(){
   const ini = inicioPeriodo();
-  return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS);
+  return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS && (!UI.ent || grupoFuente(r) === UI.ent));
+}
+// Texto del filtro de entidad (para la ayuda memoria y el Excel)
+const NOMBRE_ENT = { 'PVN': 'Proyecto Especial de Infraestructura de Transporte Nacional (PVN)', 'Concesión': 'Concesiones' };
+function alcanceSinEnt(){
+  const ini = inicioPeriodo();
+  return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS && (!UI.dep || r.dep === UI.dep));
 }
 function alcance(){ return alcanceSinDep().filter(r => !UI.dep || r.dep === UI.dep); }
 
 // ── Indicadores ────────────────────────────────────────────────────────────
+// Entidad a cargo (columna FUENTE): Provías Nacional (Proyecto Especial de Infraestructura de Transporte
+// Nacional) o una concesionaria. Se usa para comparar tiempos (PVN vs concesiones) y en el listado.
+const esPVN = r => /proyecto especial de infraestructura de transporte nacional|provias nacional|^pvn$/i.test(String(r.o.FUENTE || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim());
+// Nombre de la concesionaria legible, sin cambiar siglas (S.A., SAC, IIRSA, COVINCA)
+const nomFuente = f => tc(f).split(' ').map(w => /^(s\.?a\.?c?\.?|sa|sac|iirsa|covinca)$/i.test(w) ? w.toUpperCase() : w).join(' ');
+const grupoFuente = r => !String(r.o.FUENTE || '').trim() ? 'Sin dato' : esPVN(r) ? 'PVN' : 'Concesión';
+// Comparativo por entidad (mismo criterio que el total): ocurridas, resueltas, no resueltas y tiempos promedio
+function porEntidad(P){
+  const prom = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+  return ['PVN', 'Concesión', 'Sin dato'].map(g => {
+    const Q = P.filter(r => grupoFuente(r) === g);
+    const at = Q.filter(r => r.est === 'NORMAL'), pe = Q.filter(r => r.est !== 'NORMAL');
+    return { g, n: Q.length, at: at.length, pe: pe.length, interr: pe.filter(r => r.est === 'INTERRUMPIDO').length,
+      ents: new Set(Q.map(r => String(r.o.FUENTE || '').trim())).size,
+      tAten: prom(at.filter(r => r.fc != null).map(r => r.fc - r.f)), tPend: prom(pe.map(r => FDATOS - r.f)) };
+  }).filter(x => x.n || x.g !== 'Sin dato');
+}
+function seccionEntidad(){
+  // Respeta periodo y departamento; muestra siempre ambas entidades (la elegida en el filtro queda marcada)
+  const P = alcanceSinEnt();
+  if (!P.length) return '';
+  const dd = v => v == null ? '–' : n0(v) + ' <small style="font-size:12px;font-weight:500">' + pl(Math.round(v), 'día', 'días') + '</small>';
+  const tarjeta = x => `<div class="ent${UI.ent === x.g ? ' sel' : ''}" data-ent="${esc(x.g)}" role="button" tabindex="0" aria-pressed="${UI.ent === x.g}"
+      title="${UI.ent === x.g ? 'Quitar el filtro de entidad' : 'Filtrar por esta entidad'}">
+      <div class="cab"><b>${x.g === 'PVN' ? 'PVN' : x.g === 'Concesión' ? 'Concesiones' : 'Sin entidad'}</b>
+        <span>${x.g === 'PVN' ? 'Proyecto Especial de Infraestructura de Transporte Nacional' : x.g === 'Concesión' ? n0(x.ents) + ' ' + pl(x.ents, 'concesionaria', 'concesionarias') : ''}</span></div>
+      <div class="met">
+        <div><div class="t">Emergencias</div><div class="v">${n0(x.n)}</div><div class="n">${pct(x.n, P.length)} % del total</div></div>
+        <div><div class="t">Resueltas</div><div class="v pos">${n0(x.at)}</div><div class="n">${pct(x.at, x.n)} %</div></div>
+        <div><div class="t">No resueltas</div><div class="v crit">${n0(x.pe)}</div><div class="n">${pct(x.pe, x.n)} %${x.interr ? ' · ' + n0(x.interr) + ' ' + pl(x.interr, 'interrumpida', 'interrumpidas') : ''}</div></div>
+        <div><div class="t">Resolución</div><div class="v">${dd(x.tAten)}</div><div class="n">promedio</div></div>
+        <div><div class="t">Sin resolver</div><div class="v">${dd(x.tPend)}</div><div class="n">promedio</div></div>
+      </div>
+      <div class="barra" title="${pct(x.at, x.n)} % resueltas"><i style="width:${x.n ? (100 * x.at / x.n).toFixed(1) : 0}%"></i></div></div>`;
+  return `<div class="caja"><h2>Comparativo por entidad a cargo</h2>
+    <p class="d">Emergencias ocurridas desde el ${fmt(inicioPeriodo())}${UI.dep ? ' en ' + esc(nomDep(UI.dep)) : ''} · tiempos al ${fmt(FDATOS)} · clic en una tarjeta para filtrar</p>
+    <div class="comp">${porEntidad(P).map(tarjeta).join('')}</div></div>`;
+}
 function indicadores(P){
   const at = P.filter(r => r.est === 'NORMAL');
   const pe = P.filter(r => r.est !== 'NORMAL');
@@ -320,6 +384,8 @@ function pintar(){
     <div class="filtros">
       <div class="f"><label for="f-per">Periodo</label><select id="f-per">${optPer}</select>
         ${UI.periodo === 'desde' ? `<input type="date" id="f-desde" value="${isoDia(ini)}" max="${isoDia(FDATOS)}" aria-label="Desde">` : ''}</div>
+      <div class="f"><label for="f-ent">Entidad a cargo</label><select id="f-ent">
+        <option value="">Todas</option><option value="PVN"${UI.ent === 'PVN' ? ' selected' : ''}>Proyecto Especial (PVN)</option><option value="Concesión"${UI.ent === 'Concesión' ? ' selected' : ''}>Concesiones</option></select></div>
       <div class="f"><label for="f-dep">Departamento</label><select id="f-dep"><option value="">Todos</option>
         ${deps.map(d => `<option value="${esc(d)}"${d === UI.dep ? ' selected' : ''}>${esc(nomDep(d))}</option>`).join('')}</select></div>
     </div>
@@ -340,8 +406,8 @@ function pintar(){
       <div class="grupo">
         <div class="gt">Tiempo promedio</div>
         <div class="pares">
-          <div><div class="t">Resueltas</div><div class="v">${K.tAten == null ? '–' : n0(K.tAten) + ' ' + pl(Math.round(K.tAten), 'día', 'días')}</div><div class="n">desde que ocurrió hasta que se resolvió · ${n0(K.at)} ${pl(K.at, 'resuelta', 'resueltas')}</div></div>
-          <div><div class="t">No resueltas</div><div class="v">${K.tPend == null ? '–' : n0(K.tPend) + ' ' + pl(Math.round(K.tPend), 'día', 'días')}</div><div class="n">transcurridos al ${fmt(FDATOS)} · ${n0(K.pe)} ${pl(K.pe, 'no resuelta', 'no resueltas')}</div></div>
+          <div><div class="t">Resueltas</div><div class="v">${K.tAten == null ? '–' : n0(K.tAten) + ' ' + pl(Math.round(K.tAten), 'día', 'días')}</div><div class="n">de la ocurrencia al cierre · ${n0(K.at)} ${pl(K.at, 'resuelta', 'resueltas')}</div></div>
+          <div><div class="t">No resueltas</div><div class="v">${K.tPend == null ? '–' : n0(K.tPend) + ' ' + pl(Math.round(K.tPend), 'día', 'días')}</div><div class="n">al ${fmt(FDATOS)} · ${n0(K.pe)} ${pl(K.pe, 'no resuelta', 'no resueltas')}</div></div>
         </div>
       </div>
       <div class="sep" aria-hidden="true"></div>
@@ -355,6 +421,8 @@ function pintar(){
         </div>
       </div>
     </div></div>
+
+    ${seccionEntidad()}
 
     <div class="caja"><h2>Brecha entre emergencias ocurridas y resueltas</h2>
       <p class="d">Acumulado diario desde el ${fmt(ini)} · la distancia entre las dos líneas son las que siguen sin resolver</p>
@@ -382,8 +450,8 @@ function pintar(){
       <div class="lista-ctrl"><span id="lista-chips"></span>
         <input type="search" id="lista-q" placeholder="Buscar código, vía, distrito, evento…" value="${esc(UI.q)}" aria-label="Buscar en el listado"></div>
       <div class="lista-wrap"><table class="lista">
-        <colgroup><col style="width:17%"><col style="width:9%"><col style="width:21%"><col style="width:35%"><col style="width:9%"><col style="width:9%"></colgroup>
-        <thead><tr><th>Estado</th><th>Ocurrió</th><th>Ubicación y vía</th><th>Evento y hechos</th><th>Cierre</th><th class="num">Días</th></tr></thead>
+        <colgroup><col style="width:15%"><col style="width:9%"><col style="width:19%"><col style="width:13%"><col style="width:28%"><col style="width:8%"><col style="width:8%"></colgroup>
+        <thead><tr><th>Estado</th><th>Ocurrió</th><th>Ubicación y vía</th><th>Fuente</th><th>Evento y hechos</th><th>Cierre</th><th class="num">Días</th></tr></thead>
         <tbody id="lista-tb"></tbody></table></div>
       <div class="lista-pie"><span id="lista-cnt"></span><span id="lista-pag"></span></div></div>
 
@@ -393,6 +461,13 @@ function pintar(){
   document.getElementById('f-per').addEventListener('change', e => { UI.pag = 0; UI.abierta = null; UI.periodo = e.target.value; if (UI.periodo === 'desde' && UI.desde == null) UI.desde = inicioPeriodo(); pintar(); });
   const fd = document.getElementById('f-desde');
   if (fd) fd.addEventListener('change', e => { const d = diaDe(e.target.value); if (d != null && d <= FDATOS){ UI.desde = d; pintar(); } });
+  document.getElementById('f-ent').addEventListener('change', e => { UI.ent = e.target.value; UI.pag = 0; UI.abierta = null; pintar(); });
+  // Tarjetas del comparativo: clic filtra por esa entidad; otro clic quita el filtro (igual que los departamentos)
+  document.querySelectorAll('.comp .ent[data-ent]').forEach(el => {
+    const alternar = () => { const g = el.dataset.ent; UI.ent = UI.ent === g ? '' : g; UI.pag = 0; UI.abierta = null; pintar(); };
+    el.addEventListener('click', alternar);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(); } });
+  });
   document.getElementById('f-dep').addEventListener('change', e => { UI.dep = e.target.value; UI.pag = 0; UI.abierta = null; pintar(); });
   document.getElementById('f-plazo').addEventListener('change', e => { UI.plazo = Number(e.target.value); pintar(); });
   document.getElementById('f-umbral').addEventListener('change', e => { UI.umbral = Number(e.target.value); pintar(); });
@@ -432,15 +507,17 @@ function pintarTabla(){
       <td>${badge}</td>
       <td>${r.f != null ? fmt(r.f) : esc(r.o.FECHA)}</td>
       <td>${esc(nomDep(r.dep))} · ${esc(tc(r.o.DISTRITO))}<div class="sub2">${esc(r.o.RED_AFECTADA)} · ${esc(r.o.TRAMO_AFECADO)}</div></td>
+      <td>${grupoFuente(r) === 'PVN' ? 'Proyecto Especial de Infraestructura de Transporte Nacional<div class="sub2">PVN</div>'
+        : grupoFuente(r) === 'Concesión' ? `${esc(nomFuente(r.o.FUENTE))}<div class="sub2">Concesión</div>` : '<span class="sub2">—</span>'}</td>
       <td><b style="font-weight:600">${esc(r.o.EVENTO)}</b><div class="dos">${esc(r.o.HECHOS)}</div></td>
       <td>${r.fc != null ? fmt(r.fc) : '<span class="sub2">—</span>'}</td>
       <td class="num"><b class="${crit ? 'dias-crit' : ''}" style="font-weight:700">${dias == null ? '–' : n0(dias)}</b><div class="sub2">${res ? 'resolución' : 'sin resolver'}</div></td></tr>`;
-    if (abierta) h += `<tr class="det"><td colspan="6"><div><b>${esc(r.cod)}</b> · ${esc(r.o.EVENTO)} · Entidad a cargo: ${esc(r.o.FUENTE)}</div>
+    if (abierta) h += `<tr class="det"><td colspan="7"><div><b>${esc(r.cod)}</b> · ${esc(r.o.EVENTO)} · Entidad a cargo: ${esc(r.o.FUENTE)}</div>
       <div style="margin-top:6px"><b>Hechos:</b> ${esc(r.o.HECHOS)}</div>
       <div style="margin-top:6px"><b>Última novedad:</b> ${esc(r.o.NOVEDADES) || '—'}</div></td></tr>`;
     return h;
   };
-  tb.innerHTML = vis.length ? vis.map(fila).join('') : '<tr><td colspan="6" class="sub2" style="text-align:center;padding:20px">No hay emergencias con estos criterios.</td></tr>';
+  tb.innerHTML = vis.length ? vis.map(fila).join('') : '<tr><td colspan="7" class="sub2" style="text-align:center;padding:20px">No hay emergencias con estos criterios.</td></tr>';
   const desde = F.length ? UI.pag * POR_PAGINA + 1 : 0, hasta = Math.min((UI.pag + 1) * POR_PAGINA, F.length);
   document.getElementById('lista-cnt').textContent = F.length ? `Mostrando ${n0(desde)}–${n0(hasta)} de ${n0(F.length)}` : '';
   document.getElementById('lista-pag').innerHTML = paginas > 1
@@ -655,7 +732,7 @@ async function amDatos(){
   const periodoTxt = UI.periodo === 'fen' && CFG.nombrePeriodo ? `Periodo ${CFG.nombrePeriodo}, desde el ${fmt(ini)}` : `Desde el ${fmt(ini)}`;
   // Mismo periodo que el Hub: desde el inicio elegido hasta la fecha de los datos («Datos al»)
   am.periodoMsj = `Periodo ${fmt(ini)} – ${fmt(FDATOS)}`;
-  am.sub = [periodoTxt, dep ? 'Departamento de ' + lugar : 'Ámbito nacional', 'Datos al ' + datosAl].join('  |  ');
+  am.sub = [periodoTxt, dep ? 'Departamento de ' + lugar : 'Ámbito nacional'].concat(UI.ent ? [NOMBRE_ENT[UI.ent]] : [], ['Datos al ' + datosAl]).join('  |  ');
   am.pie = 'Ayuda Memoria · Emergencias viales por lluvias' + (dep ? ' · ' + lugar : '');
 
   // Mensajes clave
@@ -843,7 +920,7 @@ document.getElementById('btn-am').addEventListener('click', async e => {
     const blob = await docx.Packer.toBlob(amDocumento(am));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'Ayuda_memoria_emergencias_viales_' + (UI.dep ? nomDep(UI.dep).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_') : 'Nacional') + '_' + isoDia(FDATOS) + '.docx';
+    a.download = 'Ayuda_memoria_emergencias_viales_' + (UI.dep ? nomDep(UI.dep).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_') : 'Nacional') + (UI.ent === 'PVN' ? '_PVN' : UI.ent ? '_Concesiones' : '') + '_' + isoDia(FDATOS) + '.docx';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (err) { console.error(err); alert('No se pudo generar la ayuda memoria: ' + err.message); }
   finally { b.disabled = false; b.innerHTML = txt; }
@@ -858,18 +935,18 @@ const COLS_EXCEL = [
   ['Fecha de cierre', r => r.fc != null ? fmt(r.fc) : (r.o.FECHA_CIERRE || ''), 12],
   ['Días hasta resolverse (resueltas)', r => r.est === 'NORMAL' && r.fc != null && r.f != null ? r.fc - r.f : '', 12],
   ['Días sin resolver a la fecha de los datos', r => r.est !== 'NORMAL' && r.f != null ? FDATOS - r.f : '', 12],
-  ['Entidad a cargo', r => r.o.FUENTE, 30], ['Hechos', r => r.o.HECHOS, 60], ['Novedades', r => r.o.NOVEDADES, 70]
+  ['Fuente (PVN / Concesión)', r => grupoFuente(r), 14], ['Entidad a cargo', r => r.o.FUENTE, 30], ['Hechos', r => r.o.HECHOS, 60], ['Novedades', r => r.o.NOVEDADES, 70]
 ];
 document.getElementById('btn-excel').addEventListener('click', () => {
   if (typeof XLSX === 'undefined'){ alert('No se pudo cargar el componente de exportación.'); return; }
   if (!RESP){ alert('La información no está disponible.'); return; }
   const orden = { INTERRUMPIDO:0, RESTRINGIDO:1, NORMAL:3 };
   const filas = alcance().slice().sort((a, b) => (orden[a.est] ?? 2) - (orden[b.est] ?? 2) || b.f - a.f);
-  if (!filas.length){ alert('No hay emergencias para exportar con el periodo y departamento elegidos.'); return; }
+  if (!filas.length){ alert('No hay emergencias para exportar con los filtros elegidos.'); return; }
   const headers = COLS_EXCEL.map(c => c[0]), nc = headers.length, est = RESP.estado || {};
   const rows = [
     ['Emergencias viales por lluvias · Red Vial Nacional · datos al ' + (est.datosActualizadosAl ? fmt(diaDe(est.datosActualizadosAl)) + ' ' + est.datosActualizadosAl.slice(11, 16) : '-')].concat(Array(nc - 1).fill('')),
-    ['Emergencias ocurridas desde el ' + fmt(inicioPeriodo()) + (UI.dep ? ' · ' + nomDep(UI.dep) : ' · todos los departamentos') + ' · datos al ' + fmt(FDATOS) + ' · fuente: Oficina de Defensa Nacional'].concat(Array(nc - 1).fill('')),
+    ['Emergencias ocurridas desde el ' + fmt(inicioPeriodo()) + (UI.dep ? ' · ' + nomDep(UI.dep) : ' · todos los departamentos') + (UI.ent ? ' · ' + NOMBRE_ENT[UI.ent] : '') + ' · datos al ' + fmt(FDATOS) + ' · fuente: Oficina de Defensa Nacional'].concat(Array(nc - 1).fill('')),
     headers
   ];
   filas.forEach(r => rows.push(COLS_EXCEL.map(c => { const v = c[1](r); return v == null ? '' : v; })));
