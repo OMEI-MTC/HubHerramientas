@@ -89,8 +89,11 @@
   .comp .cab { display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
   .comp .cab b { font-size:15px; color:var(--text); }
   .comp .cab span { font-size:12px; color:var(--text-3); }
-  .comp .met { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:8px; }
-  .comp .met > div:nth-child(4) { border-left:1px dashed #D5DCE5; padding-left:10px; }
+  .comp .met { display:grid; grid-template-columns:3fr 2fr; gap:10px; }
+  .comp .met .g { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; padding-top:17px; }
+  .comp .met .gt-wrap { border-left:1px dashed #D5DCE5; padding-left:10px; }
+  .comp .met .gt { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--text-3); height:17px; }
+  .comp .met .gt-wrap .g { grid-template-columns:repeat(2, minmax(0,1fr)); padding-top:0; }
   .comp .met .t { font-size:11.5px; font-weight:700; color:var(--text-2); white-space:nowrap; }
   .comp .met .v { font-size:20px; font-weight:700; color:var(--text); line-height:1.2; }
   .comp .met .v.pos { color:var(--c-aten); } .comp .met .v.crit { color:#A50E26; }
@@ -322,11 +325,13 @@ function seccionEntidad(){
       <div class="cab"><b>${x.g === 'PVN' ? 'PVN' : x.g === 'Concesión' ? 'Concesiones' : 'Sin entidad'}</b>
         <span>${x.g === 'PVN' ? 'Proyecto Especial de Infraestructura de Transporte Nacional' : x.g === 'Concesión' && !off ? n0(x.ents) + ' ' + pl(x.ents, 'concesionaria', 'concesionarias') : off ? 'clic para ver' : ''}</span></div>
       <div class="met">
-        <div><div class="t">Emergencias</div><div class="v">${off ? '–' : n0(x.n)}</div><div class="n">${off ? '&nbsp;' : pct(x.n, P.length) + ' % del total'}</div></div>
+        <div class="g"><div><div class="t">Emergencias</div><div class="v">${off ? '–' : n0(x.n)}</div><div class="n">${off ? '&nbsp;' : pct(x.n, P.length) + ' % del total'}</div></div>
         <div><div class="t">Resueltas</div><div class="v pos">${off ? '–' : n0(x.at)}</div><div class="n">${off ? '&nbsp;' : pct(x.at, x.n) + ' %'}</div></div>
         <div><div class="t">No resueltas</div><div class="v crit">${off ? '–' : n0(x.pe)}</div><div class="n">${off ? '&nbsp;' : pct(x.pe, x.n) + ' %' + (x.interr ? ' · ' + n0(x.interr) + ' ' + pl(x.interr, 'interrumpida', 'interrumpidas') : '')}</div></div>
-        <div><div class="t">Resolución</div><div class="v">${dd(x.tAten)}</div><div class="n">promedio</div></div>
-        <div><div class="t">Sin resolver</div><div class="v">${dd(x.tPend)}</div><div class="n">promedio</div></div>
+        </div>
+        <div class="gt-wrap"><div class="gt">Tiempo promedio</div><div class="g">
+          <div><div class="t">Resueltas</div><div class="v">${dd(x.tAten)}</div></div>
+          <div><div class="t">Sin resolver</div><div class="v">${dd(x.tPend)}</div></div></div></div>
       </div>
       <div class="barra"${off ? ' style="background:#E6EBF1"' : ` title="${pct(x.at, x.n)} % resueltas"`}><i style="width:${!off && x.n ? (100 * x.at / x.n).toFixed(1) : 0}%"></i></div></div>`; };
   return `<div class="caja"><h2>Comparativo por entidad a cargo</h2>
