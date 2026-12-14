@@ -77,9 +77,13 @@
   .tiempos2 .v small { font-size:14px; font-weight:500; color:var(--text-2); }
   .tiempos2 .n { font-size:13px; color:var(--text-2); }
   /* Comparativo por entidad a cargo (PVN / Concesiones): compacto */
+  #f-ent { width:300px; max-width:100%; text-overflow:ellipsis; }   /* el nombre largo del PVN no empuja los demás filtros */
   .comp { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
   .comp .ent { background:#F5F7FA; border-radius:10px; padding:12px 14px; border:1px solid transparent; cursor:pointer; transition:background .15s, border-color .15s; }
   .comp .ent:hover { border-color:#D5DCE5; }
+  .comp .ent.off { background:#FAFBFC; }
+  .comp .ent.off .met .v, .comp .ent.off .met .v.pos, .comp .ent.off .met .v.crit, .comp .ent.off .cab b { color:#B4BCC8; }
+  .comp .ent.off .met .n { visibility:hidden; }
   .comp .ent:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
   .comp .ent.sel { border-color:#B9C6D8; background:#EEF3F9; }
   .comp .cab { display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
@@ -280,7 +284,7 @@ function alcanceSinDep(){
   return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS && (!UI.ent || grupoFuente(r) === UI.ent));
 }
 // Texto del filtro de entidad (para la ayuda memoria y el Excel)
-const NOMBRE_ENT = { 'PVN': 'Proyecto Especial de Infraestructura de Transporte Nacional (PVN)', 'Concesión': 'Concesiones' };
+const NOMBRE_ENT = { 'PVN': 'PVN (Proyecto Especial de Infraestructura de Transporte Nacional)', 'Concesión': 'Concesiones' };
 function alcanceSinEnt(){
   const ini = inicioPeriodo();
   return REG.filter(r => r.f != null && r.f >= ini && r.f <= FDATOS && (!UI.dep || r.dep === UI.dep));
@@ -310,18 +314,21 @@ function seccionEntidad(){
   const P = alcanceSinEnt();
   if (!P.length) return '';
   const dd = v => v == null ? '–' : n0(v) + ' <small style="font-size:12px;font-weight:500">' + pl(Math.round(v), 'día', 'días') + '</small>';
-  const tarjeta = x => `<div class="ent${UI.ent === x.g ? ' sel' : ''}" data-ent="${esc(x.g)}" role="button" tabindex="0" aria-pressed="${UI.ent === x.g}"
+  // Con una entidad filtrada, la otra tarjeta queda vacía (consecuente con el filtro), pero se puede elegir con un clic
+  const tarjeta = x0 => { const off = UI.ent && UI.ent !== x0.g;
+    const x = off ? Object.assign({}, x0, { n: null, at: null, pe: null, interr: 0, tAten: null, tPend: null }) : x0;
+    return `<div class="ent${UI.ent === x.g ? ' sel' : ''}${off ? ' off' : ''}" data-ent="${esc(x.g)}" role="button" tabindex="0" aria-pressed="${UI.ent === x.g}"
       title="${UI.ent === x.g ? 'Quitar el filtro de entidad' : 'Filtrar por esta entidad'}">
       <div class="cab"><b>${x.g === 'PVN' ? 'PVN' : x.g === 'Concesión' ? 'Concesiones' : 'Sin entidad'}</b>
-        <span>${x.g === 'PVN' ? 'Proyecto Especial de Infraestructura de Transporte Nacional' : x.g === 'Concesión' ? n0(x.ents) + ' ' + pl(x.ents, 'concesionaria', 'concesionarias') : ''}</span></div>
+        <span>${x.g === 'PVN' ? 'Proyecto Especial de Infraestructura de Transporte Nacional' : x.g === 'Concesión' && !off ? n0(x.ents) + ' ' + pl(x.ents, 'concesionaria', 'concesionarias') : off ? 'clic para ver' : ''}</span></div>
       <div class="met">
-        <div><div class="t">Emergencias</div><div class="v">${n0(x.n)}</div><div class="n">${pct(x.n, P.length)} % del total</div></div>
-        <div><div class="t">Resueltas</div><div class="v pos">${n0(x.at)}</div><div class="n">${pct(x.at, x.n)} %</div></div>
-        <div><div class="t">No resueltas</div><div class="v crit">${n0(x.pe)}</div><div class="n">${pct(x.pe, x.n)} %${x.interr ? ' · ' + n0(x.interr) + ' ' + pl(x.interr, 'interrumpida', 'interrumpidas') : ''}</div></div>
+        <div><div class="t">Emergencias</div><div class="v">${off ? '–' : n0(x.n)}</div><div class="n">${off ? '&nbsp;' : pct(x.n, P.length) + ' % del total'}</div></div>
+        <div><div class="t">Resueltas</div><div class="v pos">${off ? '–' : n0(x.at)}</div><div class="n">${off ? '&nbsp;' : pct(x.at, x.n) + ' %'}</div></div>
+        <div><div class="t">No resueltas</div><div class="v crit">${off ? '–' : n0(x.pe)}</div><div class="n">${off ? '&nbsp;' : pct(x.pe, x.n) + ' %' + (x.interr ? ' · ' + n0(x.interr) + ' ' + pl(x.interr, 'interrumpida', 'interrumpidas') : '')}</div></div>
         <div><div class="t">Resolución</div><div class="v">${dd(x.tAten)}</div><div class="n">promedio</div></div>
         <div><div class="t">Sin resolver</div><div class="v">${dd(x.tPend)}</div><div class="n">promedio</div></div>
       </div>
-      <div class="barra" title="${pct(x.at, x.n)} % resueltas"><i style="width:${x.n ? (100 * x.at / x.n).toFixed(1) : 0}%"></i></div></div>`;
+      <div class="barra"${off ? ' style="background:#E6EBF1"' : ` title="${pct(x.at, x.n)} % resueltas"`}><i style="width:${!off && x.n ? (100 * x.at / x.n).toFixed(1) : 0}%"></i></div></div>`; };
   return `<div class="caja"><h2>Comparativo por entidad a cargo</h2>
     <p class="d">Emergencias ocurridas desde el ${fmt(inicioPeriodo())}${UI.dep ? ' en ' + esc(nomDep(UI.dep)) : ''} · tiempos al ${fmt(FDATOS)} · clic en una tarjeta para filtrar</p>
     <div class="comp">${porEntidad(P).map(tarjeta).join('')}</div></div>`;
@@ -385,7 +392,7 @@ function pintar(){
       <div class="f"><label for="f-per">Periodo</label><select id="f-per">${optPer}</select>
         ${UI.periodo === 'desde' ? `<input type="date" id="f-desde" value="${isoDia(ini)}" max="${isoDia(FDATOS)}" aria-label="Desde">` : ''}</div>
       <div class="f"><label for="f-ent">Entidad a cargo</label><select id="f-ent">
-        <option value="">Todas</option><option value="PVN"${UI.ent === 'PVN' ? ' selected' : ''}>Proyecto Especial (PVN)</option><option value="Concesión"${UI.ent === 'Concesión' ? ' selected' : ''}>Concesiones</option></select></div>
+        <option value="">Todas</option><option value="PVN"${UI.ent === 'PVN' ? ' selected' : ''}>PVN (Proyecto Especial de Infraestructura de Transporte Nacional)</option><option value="Concesión"${UI.ent === 'Concesión' ? ' selected' : ''}>Concesiones</option></select></div>
       <div class="f"><label for="f-dep">Departamento</label><select id="f-dep"><option value="">Todos</option>
         ${deps.map(d => `<option value="${esc(d)}"${d === UI.dep ? ' selected' : ''}>${esc(nomDep(d))}</option>`).join('')}</select></div>
     </div>
