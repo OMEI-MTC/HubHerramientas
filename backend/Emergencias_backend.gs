@@ -26,7 +26,7 @@
  *   4. Reescribe «Calidad» con las observaciones de la data tal como viene
  *      (no corrige nada: los errores se corrigen en la fuente).
  *   5. Agrega una fila al «Log» en cada ejecución.
- *   6. En la carga automática diaria, si hay observaciones de calidad (o si la carga
+ *   6. En la carga automática, si hay datos nuevos con observaciones de calidad (o si la carga
  *      falla), envía un correo simple al destinatario de «Configuración» con la fecha
  *      y hora de la descarga, el archivo y su versión, y una tabla de las observaciones.
  *      Menú: Emergencias › Enviar correo de observaciones ahora (para probarlo).
@@ -38,9 +38,12 @@
  *      siendo válida y el motivo queda en el Log.
  *
  * CUÁNDO
- *   - Automático: una vez al día a la hora de «Configuración» (16:30). Se
- *     instala con el menú Emergencias › Instalar actualización diaria.
- *     Google lo ejecuta dentro de un margen de ±15 minutos de esa hora.
+ *   - Automático: todos los días a una o varias horas (p. ej. 16:30 y 00:00, para tomar
+ *     también lo que Defensa Nacional guarde después de las 16:30). Menú Emergencias ›
+ *     Instalar actualización diaria pide la hora a agregar (las ya instaladas se mantienen);
+ *     Quitar actualización diaria pide la hora a quitar o «todas». Las horas instaladas
+ *     quedan anotadas en «Configuración» › «Hora de actualización automática».
+ *     Google lo ejecuta con ±15 minutos de margen.
  *   - Manual: menú Emergencias › Actualizar ahora.
  *
  * LECTURA DESDE EL HUB
@@ -132,27 +135,75 @@ function actualizarAutomatico() {
 }
 
 // ── ACTIVADOR DIARIO ───────────────────────────────────────────────────────
+// Las horas instaladas se guardan en «Configuración» › «Hora de actualización automática»
+// (Google no permite leer la hora de un activador ya creado). Los botones la mantienen al día.
 function instalarActualizacionDiaria() {
+  var ui = SpreadsheetApp.getUi(), cfg = leerConfig_();
+  var actuales = hayActivadores_() ? cfg.horas : [];
+  var r = ui.prompt('Agregar actualización diaria',
+    'Instaladas: ' + (actuales.length ? textoHoras_(actuales) : 'ninguna') +
+    '.\n\nEscribe la hora que quieres agregar (hh:mm, hora de Lima; p. ej. 00:00).', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  var nuevas = leerHoras_(r.getResponseText());
+  if (!nuevas.length) { ui.alert('Hora no válida. Usa el formato hh:mm (p. ej. 16:30 o 00:00).'); return; }
+  var horas = actuales.slice();
+  nuevas.forEach(function (x) {
+    if (!horas.some(function (y) { return y.h === x.h && y.m === x.m; })) horas.push(x);
+  });
+  aplicarHoras_(horas);
+}
+
+function quitarActualizacionDiaria() {
+  var ui = SpreadsheetApp.getUi(), cfg = leerConfig_();
+  if (!hayActivadores_()) { ui.alert('No hay actualización diaria instalada.'); return; }
+  var r = ui.prompt('Quitar actualización diaria',
+    'Instaladas: ' + textoHoras_(cfg.horas) + '.\n\nEscribe la hora que quieres quitar (hh:mm) o «todas».', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  var txt = String(r.getResponseText() || '').trim().toLowerCase();
+  if (txt === 'todas') { aplicarHoras_([]); return; }
+  var quitar = leerHoras_(txt);
+  if (!quitar.length) { ui.alert('Hora no válida. Usa el formato hh:mm o escribe «todas».'); return; }
+  var horas = cfg.horas.filter(function (x) { return !quitar.some(function (y) { return y.h === x.h && y.m === x.m; }); });
+  if (horas.length === cfg.horas.length) { ui.alert('Esa hora no está instalada (instaladas: ' + textoHoras_(cfg.horas) + ').'); return; }
+  aplicarHoras_(horas);
+}
+
+// Reinstala exactamente las horas indicadas y las anota en «Configuración».
+function aplicarHoras_(horas) {
+  horas.sort(function (a, b) { return ((a.h + 8) % 24) * 60 + a.m - (((b.h + 8) % 24) * 60 + b.m); }); // tarde → madrugada
   quitarActivadores_();
-  var cfg = leerConfig_();
-  ScriptApp.newTrigger(EMG.FUNCION_DIARIA)
-    .timeBased()
-    .everyDays(1)
-    .atHour(cfg.hora)
-    .nearMinute(cfg.minuto)
-    .inTimezone(EMG.ZONA)
-    .create();
-  var txt = 'Actualización diaria instalada: ' + pad_(cfg.hora) + ':' +
-            pad_(cfg.minuto) + ' (hora de Lima, ±15 min).';
+  horas.forEach(function (x) {
+    ScriptApp.newTrigger(EMG.FUNCION_DIARIA).timeBased().everyDays(1)
+      .atHour(x.h).nearMinute(x.m).inTimezone(EMG.ZONA).create();
+  });
+  if (horas.length) escribirHorasConfig_(textoHoras_(horas));
+  var txt = !horas.length ? 'Actualización diaria quitada.' :
+            (horas.length > 1 ? 'Actualizaciones diarias instaladas: ' : 'Actualización diaria instalada: ') +
+            textoHoras_(horas).replace(/, ([^,]*)$/, ' y $1') + ' (hora de Lima, ±15 min).';
   registrarLog_('Configuración', 'OK', '', '', '', '', txt);
   SpreadsheetApp.getActive().toast(txt, 'Emergencias', 8);
 }
 
-function quitarActualizacionDiaria() {
-  var n = quitarActivadores_();
-  var txt = n ? 'Actualización diaria quitada.' : 'No había actualización diaria instalada.';
-  registrarLog_('Configuración', 'OK', '', '', '', '', txt);
-  SpreadsheetApp.getActive().toast(txt, 'Emergencias', 8);
+function leerHoras_(v) {
+  var horas = [];
+  String(v || '').replace(/(\d{1,2}):(\d{2})/g, function (_, h, m) {
+    if (+h < 24 && +m < 60) horas.push({ h: +h, m: +m });
+  });
+  return horas;
+}
+function textoHoras_(horas) { return horas.map(function (x) { return pad_(x.h) + ':' + pad_(x.m); }).join(', '); }
+function hayActivadores_() {
+  return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === EMG.FUNCION_DIARIA; });
+}
+function escribirHorasConfig_(texto) {
+  var h = SpreadsheetApp.getActive().getSheetByName(EMG.HOJA_CONFIG);
+  var v = h.getRange(1, 1, h.getLastRow(), 1).getValues();
+  for (var i = 0; i < v.length; i++) {
+    if (String(v[i][0]).trim() === 'Hora de actualización automática') {
+      h.getRange(i + 1, 2).setNumberFormat('@').setValue(texto);
+      return;
+    }
+  }
 }
 
 function quitarActivadores_() {
@@ -238,7 +289,9 @@ function actualizar_(origen, enviarCorreo) {
       origen: fuente.nombre + ' › ' + cfg.pestanaOrigen
     });
     var detalle = hallado.aviso, avisoCorreo = '';
-    if (enviarCorreo && obs.length && cfg.correoCalidad) {
+    // En la carga automática el correo sale solo si hay datos nuevos (con varias cargas al día no se repite);
+    // «Enviar correo de observaciones ahora» lo envía siempre.
+    if (enviarCorreo && (cambio || origen !== 'Automática') && obs.length && cfg.correoCalidad) {
       try {
         enviarCorreoCalidad_(cfg.correoCalidad, ahora, hallado, fuente, obs);
         avisoCorreo = 'Correo de observaciones enviado a ' + cfg.correoCalidad + '.';
@@ -402,17 +455,17 @@ function leerConfig_() {
     if (enLista) priorizados.push(a.toUpperCase());
     else mapa[a] = f[1];
   });
-  var hora = mapa['Hora de actualización automática'];
-  var hh = 16, mm = 30;
-  if (hora instanceof Date) { hh = hora.getHours(); mm = hora.getMinutes(); }
-  else if (/^\d{1,2}:\d{2}$/.test(String(hora || '').trim())) {
-    var p = String(hora).trim().split(':'); hh = +p[0]; mm = +p[1];
-  }
+  // Una o varias horas separadas por coma (p. ej. «16:30, 00:00»); por defecto 16:30
+  var hora = mapa['Hora de actualización automática'], horas = [];
+  if (hora instanceof Date) horas.push({ h: hora.getHours(), m: hora.getMinutes() });
+  else horas = leerHoras_(hora);
+  if (!horas.length) horas.push({ h: 16, m: 30 });
+  var hh = horas[0].h, mm = horas[0].m;
   return {
     carpetaOrigen: String(mapa['Carpeta de origen (ID)'] || '').trim(),
     nombreOrigen: String(mapa['Nombre del archivo de origen'] || '').trim(),
     pestanaOrigen: String(mapa['Pestaña de origen'] || '').trim(),
-    hora: hh, minuto: mm,
+    hora: hh, minuto: mm, horas: horas,
     plazo: Number(mapa['Plazo de atención por defecto (días)']) || 2,
     inicioPeriodo: aFecha_(mapa['Inicio del periodo por defecto']),
     nombrePeriodo: String(mapa['Nombre del periodo por defecto'] || '').trim(),
