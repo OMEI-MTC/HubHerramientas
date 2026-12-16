@@ -16,19 +16,19 @@
     ['esp.vmt', 'VMT', 'Especialista 1', 'Validador VMT (demo)']
   ];
   const PERMISOS_DEMO = [
-    ['Unidad / Órgano', 'Rol', 'Ve datos de', 'Ve intervenciones sin asignación', 'Intervenciones MTC', 'Hoja de Ruta', 'Cartera Priorizada'],
-    ['DESPACHO', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
-    ['DESPACHO', 'Usuario', 'Todas', '', 'Ver', 'Ver', 'Ver'],
-    ['VMT', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
-    ['VMT', 'Usuario', 'Propia', '', 'Ver', 'Ver', 'Ver'],
-    ['VMC', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
-    ['VMC', 'Usuario', 'Propia', '', 'Ver', 'Ver', 'Ver'],
-    ['SG', 'Especialista 1', 'Propia', '', 'Ver', 'Validar N1', 'Validar N1'],
-    ['OGAME', 'Usuario', 'Todas', '', 'Ver', 'Ver', 'Ver'],
-    ['OMEI', 'Director', 'Todas', '', 'Abrir corte, Asignar, Validar N1', 'Ver', 'Ver'],
-    ['OMEI', 'Administrador', 'Todas', '', 'Abrir corte, Asignar, Publicar, Administrar, Validar N1', 'Asignar, Publicar, Administrar', 'Asignar, Publicar, Administrar'],
-    ['OMEI', 'Especialista 1', 'Asignadas', 'SI', 'Validar N1', 'Ver', 'Validar N2'],
-    ['OAI', 'Especialista 1', 'Asignadas', 'SI', 'Ver', 'Ver', 'Ver']
+    ['Unidad / Órgano', 'Rol', 'Alcance de edición', 'Edita sin asignación', 'Intervenciones MTC', 'Hoja de Ruta', 'Cartera Priorizada', 'Puentes MTC', 'Emergencias'],
+    ['DESPACHO', 'Especialista 1', 'Propia', 'NO', 'Consulta', 'Validar N1', 'Validar N1', 'Consulta', 'Consulta'],
+    ['DESPACHO', 'Usuario', 'Ninguno', 'NO', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
+    ['VMT', 'Especialista 1', 'Propia', 'NO', 'Consulta', 'Validar N1', 'Validar N1', 'Consulta', 'Consulta'],
+    ['VMT', 'Usuario', 'Ninguno', 'NO', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
+    ['VMC', 'Especialista 1', 'Propia', 'NO', 'Consulta', 'Validar N1', 'Validar N1', 'Consulta', 'Consulta'],
+    ['VMC', 'Usuario', 'Ninguno', 'NO', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
+    ['SG', 'Especialista 1', 'Propia', 'NO', 'Consulta', 'Validar N1', 'Validar N1', 'Consulta', 'Consulta'],
+    ['OGAME', 'Usuario', 'Ninguno', 'NO', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
+    ['OMEI', 'Director', 'Todas', 'NO', 'Abrir corte, Asignar, Validar N1', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
+    ['OMEI', 'Administrador', 'Todas', 'NO', 'Abrir corte, Asignar, Publicar, Administrar, Validar N1', 'Asignar, Publicar, Administrar', 'Asignar, Publicar, Administrar', 'Abrir corte, Publicar', 'Consulta'],
+    ['OMEI', 'Especialista 1', 'Asignadas', 'SI', 'Validar N1', 'Consulta', 'Validar N2', 'Consulta', 'Consulta'],
+    ['OAI', 'Especialista 1', 'Asignadas', 'SI', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta']
   ];
 
   const B = () => global.BACKEND_DEMO;
@@ -50,7 +50,7 @@
       .concat(USUARIOS_DEMO.map(([u, un, r, n]) => [u, CLAVE_DEMO, n, un, r, 'SI']))
       .concat(unidades.map(s => ['pf.' + s.toLowerCase(), CLAVE_DEMO, 'Punto focal ' + s + ' (demo)', s, 'Especialista 1', 'SI']));
     escribirMatriz('Usuarios', usuarios);
-    escribirMatriz('Permisos', PERMISOS_DEMO.concat(unidades.map(s => [s, 'Especialista 1', 'Propia', '', 'Registrar, Solicitar', 'Registrar', 'Registrar'])));
+    escribirMatriz('Permisos', PERMISOS_DEMO.concat(unidades.map(s => [s, 'Especialista 1', 'Propia', 'NO', 'Registrar, Solicitar', 'Registrar', 'Registrar', 'Consulta', 'Consulta'])));
     const t = B().ahora();
     const asign = B().leer(B().H.ASIGNACIONES).concat(
       ['PVN', 'DGPPT', 'PVD'].filter(s => unidades.includes(s)).map(s => ({ 'Ámbito': 'Carpeta Departamental', 'Clave': s, 'Especialista': 'esp.omei', 'Desde': t, 'Hasta': '', 'Asignado por': 'Demo' })));

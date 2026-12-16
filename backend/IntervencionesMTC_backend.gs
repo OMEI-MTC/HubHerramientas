@@ -86,7 +86,8 @@ ENC[H.CAT_LISTAS] = ['Lista', 'Valor'];
 // esas pestañas en este mismo Sheet (modo demo).
 // Permisos: una fila por «Unidad / Órgano» + «Rol»; la columna del módulo lista sus funciones.
 var MODULO = 'Intervenciones MTC';
-var FUNCIONES = ['Ver', 'Registrar', 'Solicitar', 'Validar N1', 'Validar N2', 'Asignar', 'Abrir corte', 'Publicar', 'Administrar'];
+// «Consulta» (antes «Ver») solo da lectura; se acepta «Ver» mientras se actualiza la matriz.
+var FUNCIONES = ['Consulta', 'Ver', 'Registrar', 'Solicitar', 'Validar N1', 'Validar N2', 'Asignar', 'Abrir corte', 'Publicar', 'Administrar'];
 // Perfil de pantalla que se deriva de las funciones (qué vistas muestra la página)
 var ROLES = { PF: 'Punto focal', ESP: 'Especialista', ADMIN: 'Administrador', DIR: 'Dirección', CONS: 'Consulta' };
 function libroAccesos() {
@@ -140,10 +141,21 @@ function leerAccesosHoja() {
     var fun = listaComas(p[MODULO]).filter(function (f) { return FUNCIONES.indexOf(f) >= 0 || /^Validar N\d+$/.test(f); });
     return {
       usuario: a['Usuario'], clave: a['Contraseña'], activo: clave(a['Activo']) !== 'NO', nombre: a['Nombre'] || a['Usuario'],
-      unidad: unidadDe(a), rolHub: a['Rol'], funciones: fun, alcance: listaComas(p['Ve datos de']),
-      veSinAsignar: esSi(p['Ve intervenciones sin asignación'])
+      unidad: unidadDe(a), rolHub: a['Rol'], funciones: fun, alcance: alcanceDe(p, fun),
+      veSinAsignar: esSi(colPermisos(p, 'Edita sin asignación', 'Ve intervenciones sin asignación'))
     };
   }) };
+}
+// Columnas de Permisos con nombre nuevo (16-dic-2026); se aceptan los nombres anteriores.
+function colPermisos(p, nuevo, anterior) { return (nuevo in p) ? p[nuevo] : p[anterior]; }
+// «Alcance de edición» limita solo los procesos (registrar, validar, solicitar…). Lo publicado lo ven todos.
+// En este módulo (corte en curso): con funciones de edición se ve solo el alcance; un usuario que solo
+// consulta (alcance «Ninguno» o vacío) ve todo en modo lectura.
+function alcanceDe(p, fun) {
+  var alc = listaComas(colPermisos(p, 'Alcance de edición', 'Ve datos de')).filter(function (x) { return clave(x) !== 'NINGUNO'; });
+  var soloConsulta = !fun.some(function (f) { return f !== 'Consulta' && f !== 'Ver'; });
+  if (soloConsulta && !alc.length) return ['Todas'];
+  return alc;
 }
 function perfilDe(fun) {
   if (fun.indexOf('Administrar') >= 0) return ROLES.ADMIN;
@@ -192,7 +204,7 @@ function situacionValidacion(rep, unidad, niveles, cob) {
 // Especialistas a los que se puede asignar: alcance «Asignadas» y alguna función más que ver en el módulo
 function asignables() {
   return leerAccesos().filter(function (a) {
-    return a.activo && a.alcance.indexOf('Asignadas') >= 0 && a.funciones.some(function (f) { return f !== 'Ver'; });
+    return a.activo && a.alcance.indexOf('Asignadas') >= 0 && a.funciones.some(function (f) { return f !== 'Ver' && f !== 'Consulta'; });
   });
 }
 var AMBITO_CARPETA = 'Carpeta Departamental', AMBITO_HR = 'Hoja de Ruta';
@@ -726,10 +738,10 @@ function accSalir(u, d) { CacheService.getScriptCache().remove('tok_' + d.token)
 function esGestor(u) { return ['Abrir corte', 'Publicar', 'Administrar', 'Asignar'].some(function (f) { return puede(u, f); }); }
 function puedeRevisar(u) { return esValidador(u) || esGestor(u); }
 
-// Unidades que ve el usuario según «Ve datos de»:
+// Unidades que ve el usuario según «Alcance de edición» (antes «Ve datos de»):
 //  Todas · Propia (la unidad o el órgano coincide con su Unidad / Órgano) · siglas de unidades ·
 //  Asignadas: solo lo que tiene asignado (Carpeta Departamental por unidad); sin asignaciones no ve nada.
-//  Con «Ve intervenciones sin asignación» = SI, ve además todo lo que no tiene especialista asignado.
+//  Con «Edita sin asignación» = SI, ve además todo lo que no tiene especialista asignado.
 function unidadesVisibles(u, cat, asign) {
   var todas = Object.keys(cat.unidades);
   var alc = u.alcance || [];
