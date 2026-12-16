@@ -637,11 +637,145 @@ function publicarCorte(datos) {
     // Cerrar el corte
     var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
     obtenerHojaCortes(ss, true).getRange(corte.fila, 6, 1, 3).setValues([['Publicado', usuario, ahora]]);
-    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, concluidas: rev.concluidas.length, publicadoEl: ahora };
+    SpreadsheetApp.flush();
+
+    // Indicadores de la portada del Hub (si falla, la publicación sigue siendo válida)
+    var kpis;
+    try { kpis = actualizarKpisHojaRuta(ss); marca('indicadores de la portada actualizados'); }
+    catch (err) { kpis = { ok: false, mensaje: err.message }; console.log('Indicadores de la portada: ' + err.message); }
+    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, concluidas: rev.concluidas.length, publicadoEl: ahora, kpis: kpis };
   } finally {
     lock.releaseLock();
     marca('fin');
   }
+}
+
+
+// ── INDICADORES DE LA PORTADA DEL HUB ─────────────────────────────────────
+// Sección «Hoja de Ruta Estratégica» de la pestaña KPIS de «Configuración Hub OMEI».
+// Se actualizan solos al publicar cada corte (mensual o quincenal); también se pueden
+// actualizar a mano desde el editor con actualizarIndicadoresPortada().
+// Mismas cifras que el panel público sin filtros (lo publicado en Estado Actual):
+//   Registros = intervenciones vigentes del Maestro (Vigente ≠ NO)
+//   Intervenciones = las de Tipo «Intervenciones»; Normativas, Acciones y Políticas = el resto
+//   Hitos Programados = hitos vigentes del Maestro de hitos de esas intervenciones
+//   Hitos Cumplidos = de esos, los «Cumplido» en Estado Actual - Hitos
+// Corte = fecha del último corte publicado, sea mensual o quincenal: su apertura o, en un
+// corte de transición (sin fecha de corte), el registro publicado más tardío del ciclo
+// (la misma fecha que el aviso «corte del …» del panel). Solo cambia Corte (C) y Valor (E):
+// no toca Periodicidad, Unidad, Icono ni Celda.
+var CONFIG_HUB_ID = '1o9a-eKu8FqNb-OcsihkGDkBFQpnhXOgPXhpI61vadJA';
+var KPIS_PESTANA = 'KPIS';
+var KPIS_SECCION = 'Hoja de Ruta Estratégica';
+var KPI_REGISTROS = 'Registros', KPI_INTERV = 'Intervenciones',
+    KPI_NORMATIVAS = 'Normativas, Acciones y Políticas Públicas',
+    KPI_HITOS = 'Hitos Programados', KPI_CUMPLIDOS = 'Hitos Cumplidos';
+var MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
+
+function calcularKpisHojaRuta(ss) {
+  // Intervenciones vigentes del Maestro (como el panel: una por COD INTERNO)
+  var datos = obtenerHojaMaestro(ss).getDataRange().getValues(), interv = {};
+  for (var h = 0; h < Math.min(5, datos.length); h++) {
+    var enc = datos[h].map(function(x) { return String(x).trim(); });
+    var cCod = enc.indexOf('COD INTERNO'), cTip = enc.indexOf('Tipo'), cVig = enc.indexOf('Vigente');
+    var cPer = enc.indexOf('Periodicidad');
+    if (cCod < 0) continue;
+    for (var r = h + 1; r < datos.length; r++) {
+      var cod = String(datos[r][cCod]).trim();
+      if (!cod || (cVig >= 0 && String(datos[r][cVig]).trim().toUpperCase() === 'NO')) continue;
+      interv[cod] = { tipo: (cTip >= 0 && String(datos[r][cTip]).trim()) || 'Intervenciones',
+                      ciclo: cicloDePer(cPer >= 0 ? datos[r][cPer] : '') };
+    }
+    break;
+  }
+  // Hitos vigentes del Maestro de hitos de esas intervenciones
+  var hojaMH = null;
+  ss.getSheets().forEach(function(s) { if (s.getSheetId() === GID_MAESTRO_HITOS) hojaMH = s; });
+  var mh = hojaMH ? hojaMH.getDataRange().getValues() : [], hitos = [];
+  for (var k = 0; k < Math.min(5, mh.length); k++) {
+    var e2 = mh[k].map(function(x) { return String(x).trim(); });
+    var hCod = e2.indexOf('COD INTERNO'), hHit = e2.indexOf('CODHITOS'), hVig = e2.indexOf('Vigente');
+    if (hCod < 0 || hHit < 0) continue;
+    for (var f = k + 1; f < mh.length; f++) {
+      var c2 = String(mh[f][hCod]).trim(), ch = String(mh[f][hHit]).trim();
+      if (!c2 || !ch || !interv[c2]) continue;
+      if (hVig >= 0 && String(mh[f][hVig]).trim().toUpperCase() === 'NO') continue;
+      hitos.push(ch);
+    }
+    break;
+  }
+  // Estado publicado de cada hito
+  var estado = {};
+  leerTabla(ss.getSheetByName(HOJA_ESTADO_HITOS), NCOL_HITOS).forEach(function(f) {
+    var ch = String(f[3]).trim();
+    if (ch) estado[ch] = String(f[6]).trim();
+  });
+  var cods = Object.keys(interv);
+  var nInterv = cods.filter(function(c) { return interv[c].tipo === 'Intervenciones'; }).length;
+  var nCumpl = hitos.filter(function(ch) { return estado[ch] === 'Cumplido'; }).length;
+  return {
+    corte: fechaUltimoCortePublicado(ss, interv),
+    valores: [[KPI_REGISTROS, cods.length], [KPI_INTERV, nInterv], [KPI_NORMATIVAS, cods.length - nInterv],
+              [KPI_HITOS, hitos.length], [KPI_CUMPLIDOS, nCumpl]]
+  };
+}
+
+// Fecha (Date) del último corte publicado entre los dos ciclos
+function fechaUltimoCortePublicado(ss, interv) {
+  var cortes = leerCortes(ss), est = leerTabla(ss.getSheetByName(HOJA_ESTADO_INTERV), 2), mejor = null;
+  CICLOS.forEach(function(ciclo) {
+    var p = cortes[ciclo].ultimoPublicado;
+    if (!p) return;
+    var fecha = p.apertura;
+    if (esCorteTransicion(p)) {   // sin fecha de corte: registro publicado más tardío del ciclo
+      var max = null;
+      est.forEach(function(f) {
+        var i = interv[String(f[1]).trim()], d = aFecha(f[0]);
+        if (i && i.ciclo === ciclo && d && (!max || d > max)) max = d;
+      });
+      if (max) fecha = max;
+    }
+    if (fecha && (!mejor || fecha > mejor)) mejor = fecha;
+  });
+  return mejor;
+}
+
+function textoCorteKpi(d) {
+  if (!d) return '';
+  return ('0' + d.getDate()).slice(-2) + '-' + MESES_CORTOS[d.getMonth()] + '-' + String(d.getFullYear()).slice(-2);
+}
+
+// Escribe Corte y Valor en la sección «Hoja de Ruta Estratégica» de la pestaña KPIS
+function actualizarKpisHojaRuta(ss) {
+  var k = calcularKpisHojaRuta(ss);
+  var h = SpreadsheetApp.openById(CONFIG_HUB_ID).getSheetByName(KPIS_PESTANA);
+  if (!h) throw new Error('No existe la pestaña ' + KPIS_PESTANA + ' en «Configuración Hub OMEI»');
+  var filtro = h.getFilter();   // filas ocultas por un filtro no se escriben
+  if (filtro) { var rf = filtro.getRange(); filtro.remove(); rf.createFilter(); SpreadsheetApp.flush(); }
+  var vals = h.getDataRange().getDisplayValues(), ini = -1, fin = vals.length;
+  for (var r = 0; r < vals.length; r++) {
+    var sec = String(vals[r][0] || '').trim();
+    if (ini < 0 && sec === KPIS_SECCION) { ini = r; continue; }
+    if (ini >= 0 && sec) { fin = r; break; }
+  }
+  if (ini < 0) throw new Error('No se encontró la sección «' + KPIS_SECCION + '» en KPIS');
+  var corte = textoCorteKpi(k.corte), faltan = [];
+  if (corte) h.getRange(ini + 1, 3).setValue(corte);
+  k.valores.forEach(function(v) {
+    for (var r2 = ini; r2 < fin; r2++) {
+      if (String(vals[r2][3] || '').trim() === v[0]) { h.getRange(r2 + 1, 5).setValue(v[1]); return; }
+    }
+    faltan.push(v[0]);
+  });
+  SpreadsheetApp.flush();
+  var res = { ok: !faltan.length, corte: corte, valores: k.valores.map(function(v) { return v[0] + ': ' + v[1]; }) };
+  if (faltan.length) res.mensaje = 'No se encontraron en KPIS: ' + faltan.join(', ');
+  return res;
+}
+
+// Ejecutar desde el editor para actualizar los indicadores sin publicar un corte
+function actualizarIndicadoresPortada() {
+  Logger.log(JSON.stringify(actualizarKpisHojaRuta(SpreadsheetApp.openById(SPREADSHEET_ID))));
 }
 
 
