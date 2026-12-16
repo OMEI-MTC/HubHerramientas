@@ -56,7 +56,9 @@ Los archivos de esta carpeta son **copias de referencia**. El código que realme
 
 ## Indicadores de la portada
 
-La mayoría de las secciones de la pestaña KPIS se digitan a mano. Estas las escribe su Apps Script, así que no conviene editarlas:
+La columna I «Actualización» de la pestaña KPIS indica en cada indicador si es **Manual** o **Automática**. La portada lee solo las columnas A a H por posición: la columna I es informativa y nuevas columnas solo se pueden agregar al final. Si un script crea un indicador nuevo, su fila queda con «Actualización» vacía: completarla a mano.
+
+La mayoría de las secciones se digitan a mano. Estas las escribe su Apps Script, así que no conviene editarlas:
 
 | Sección de KPIS | La escribe | Cuándo |
 | --- | --- | --- |
