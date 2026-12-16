@@ -99,7 +99,8 @@ var E_ = { pub: 0, fecha: 1, autor: 2, ant: 3, corte: 4, borr: 5, regEl: 6, regP
 // Hoy: pestaña "Accesos" del Sheet de la Hoja de Ruta (Órgano | Contraseña | Usuario | Tipo de Usuario).
 // Al unificar los accesos del Hub: en Configuración del proyecto → Propiedades del script, poner
 // ACCESOS_FUENTE = PILOTO y ACCESOS_ID = id del Sheet «Accesos del Hub OGAME» (pestañas Usuarios y
-// Permisos; en Permisos, la columna "Puentes MTC" con las funciones Registrar / Abrir corte / Publicar).
+// Permisos; en Permisos, la columna "Puentes MTC" con las funciones Registrar / Gestionar corte / Administrar;
+// se aceptan también los nombres anteriores Abrir corte / Publicar).
 var ACCESOS_HR = { id: '1Bjp130MWeO7sQx-EzrXh_hOs8GlGc2qg9Kq17WNLdcY', pestana: 'Accesos' };
 var ACCESOS_MODULO = 'Puentes MTC';
 var PESTANA_CORTES = 'Cortes';
@@ -345,7 +346,7 @@ function leerUsuariosPiloto_(id) {
     var p = permisos.filter(function (x) { return norm_(unidadDe(x)) === norm_(unidadDe(u)) && norm_(x['Rol']) === norm_(u['Rol']); })[0] || {};
     var fun = String(p[ACCESOS_MODULO] || '').split(/\s*,\s*/).map(norm_);
     var uni = norm_(unidadDe(u));
-    if (fun.indexOf('ABRIR CORTE') >= 0 || fun.indexOf('PUBLICAR') >= 0) out.push({ usuario: u['Usuario'], clave: u['Contraseña'] || '', oficina: 'OGAME', unidad: '', rol: 'OGAME' });
+    if (fun.indexOf('ADMINISTRAR') >= 0 || fun.indexOf('GESTIONAR CORTE') >= 0 || fun.indexOf('ABRIR CORTE') >= 0 || fun.indexOf('PUBLICAR') >= 0) out.push({ usuario: u['Usuario'], clave: u['Contraseña'] || '', oficina: 'OGAME', unidad: '', rol: 'OGAME' });
     else if (fun.indexOf('REGISTRAR') >= 0 && UNIDADES.indexOf(uni) >= 0) out.push({ usuario: u['Usuario'], clave: u['Contraseña'] || '', oficina: uni, unidad: uni, rol: 'UNIDAD' });
   });
   return out;

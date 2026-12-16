@@ -25,8 +25,8 @@
     ['VMC', 'Usuario', 'Ninguno', 'NO', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
     ['SG', 'Especialista 1', 'Propia', 'NO', 'Consulta', 'Validar N1', 'Validar N1', 'Consulta', 'Consulta'],
     ['OGAME', 'Usuario', 'Ninguno', 'NO', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
-    ['OMEI', 'Director', 'Todas', 'NO', 'Abrir corte, Asignar, Validar N1', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
-    ['OMEI', 'Administrador', 'Todas', 'NO', 'Abrir corte, Asignar, Publicar, Administrar, Validar N1', 'Asignar, Publicar, Administrar', 'Asignar, Publicar, Administrar', 'Abrir corte, Publicar', 'Consulta'],
+    ['OMEI', 'Director', 'Todas', 'NO', 'Gestionar corte, Asignar, Validar N1', 'Consulta', 'Consulta', 'Consulta', 'Consulta'],
+    ['OMEI', 'Administrador', 'Todas', 'NO', 'Administrar', 'Administrar', 'Administrar', 'Administrar', 'Administrar'],
     ['OMEI', 'Especialista 1', 'Asignadas', 'SI', 'Validar N1', 'Consulta', 'Validar N2', 'Consulta', 'Consulta'],
     ['OAI', 'Especialista 1', 'Asignadas', 'SI', 'Consulta', 'Consulta', 'Consulta', 'Consulta', 'Consulta']
   ];

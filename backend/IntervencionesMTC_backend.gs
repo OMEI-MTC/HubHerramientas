@@ -86,8 +86,24 @@ ENC[H.CAT_LISTAS] = ['Lista', 'Valor'];
 // esas pestañas en este mismo Sheet (modo demo).
 // Permisos: una fila por «Unidad / Órgano» + «Rol»; la columna del módulo lista sus funciones.
 var MODULO = 'Intervenciones MTC';
-// «Consulta» (antes «Ver») solo da lectura; se acepta «Ver» mientras se actualiza la matriz.
-var FUNCIONES = ['Consulta', 'Ver', 'Registrar', 'Solicitar', 'Validar N1', 'Validar N2', 'Asignar', 'Abrir corte', 'Publicar', 'Administrar'];
+// Funciones del módulo (columna «Intervenciones MTC» de Permisos). Regla (16-dic-2026):
+//  · cada función es independiente: ninguna incluye a otra (Consulta va implícita en todas);
+//  · «Administrar» incluye todas las funciones del módulo y valida en cualquier nivel, pero no cuenta
+//    como validador regular (los niveles y su cobertura salen solo de «Validar Nk»);
+//  · solo «Ver como» y el reinicio de datos de prueba son exclusivos de «Administrar».
+var FUNCIONES = ['Consulta', 'Registrar', 'Solicitar', 'Validar N1', 'Validar N2', 'Asignar', 'Gestionar corte', 'Cargar financiera', 'Editar universo', 'Administrar'];
+var INCLUYE_ADMIN = ['Consulta', 'Registrar', 'Solicitar', 'Asignar', 'Gestionar corte', 'Cargar financiera', 'Editar universo'];
+// Nombres anteriores que se siguen aceptando mientras se actualiza la matriz
+var ALIAS_FUNCIONES = { 'Ver': 'Consulta', 'Abrir corte': 'Gestionar corte', 'Publicar': 'Gestionar corte' };
+function funcionesDe(celda) {
+  var out = [];
+  listaComas(celda).forEach(function (f) {
+    f = ALIAS_FUNCIONES[f] || f;
+    if ((FUNCIONES.indexOf(f) >= 0 || /^Validar N\d+$/.test(f)) && out.indexOf(f) < 0) out.push(f);
+  });
+  if (out.indexOf('Administrar') >= 0) INCLUYE_ADMIN.forEach(function (f) { if (out.indexOf(f) < 0) out.push(f); });
+  return out;
+}
 // Perfil de pantalla que se deriva de las funciones (qué vistas muestra la página)
 var ROLES = { PF: 'Punto focal', ESP: 'Especialista', ADMIN: 'Administrador', DIR: 'Dirección', CONS: 'Consulta' };
 function libroAccesos() {
@@ -138,7 +154,7 @@ function leerAccesosHoja() {
   var niveles = Object.keys(set).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return 'N' + k; });
   return { niveles: niveles.length ? niveles : ['N1'], usuarios: leerTablaDe(ss, 'Usuarios').map(function (a) {
     var p = permisos.filter(function (x) { return clave(unidadDe(x)) === clave(unidadDe(a)) && clave(x['Rol']) === clave(a['Rol']); })[0] || {};
-    var fun = listaComas(p[MODULO]).filter(function (f) { return FUNCIONES.indexOf(f) >= 0 || /^Validar N\d+$/.test(f); });
+    var fun = funcionesDe(p[MODULO]);
     return {
       usuario: a['Usuario'], clave: a['Contraseña'], activo: clave(a['Activo']) !== 'NO', nombre: a['Nombre'] || a['Usuario'],
       unidad: unidadDe(a), rolHub: a['Rol'], funciones: fun, alcance: alcanceDe(p, fun),
@@ -159,7 +175,7 @@ function alcanceDe(p, fun) {
 }
 function perfilDe(fun) {
   if (fun.indexOf('Administrar') >= 0) return ROLES.ADMIN;
-  if (fun.indexOf('Abrir corte') >= 0 || fun.indexOf('Publicar') >= 0) return ROLES.DIR;
+  if (fun.indexOf('Gestionar corte') >= 0) return ROLES.DIR;
   if (fun.indexOf('Validar N1') >= 0) return ROLES.ESP;
   if (fun.indexOf('Registrar') >= 0 || fun.indexOf('Solicitar') >= 0) return ROLES.PF;
   return ROLES.CONS;
@@ -735,7 +751,7 @@ function accRestaurarPrueba(u, d) {
   return { ok: /reiniciados/.test(m), mensaje: m };
 }
 function accSalir(u, d) { CacheService.getScriptCache().remove('tok_' + d.token); return { ok: true }; }
-function esGestor(u) { return ['Abrir corte', 'Publicar', 'Administrar', 'Asignar'].some(function (f) { return puede(u, f); }); }
+function esGestor(u) { return ['Gestionar corte', 'Administrar', 'Asignar'].some(function (f) { return puede(u, f); }); }
 function puedeRevisar(u) { return esValidador(u) || esGestor(u); }
 
 // Unidades que ve el usuario según «Alcance de edición» (antes «Ve datos de»):
@@ -777,7 +793,7 @@ function alertasCorte(corte, cat, universo, reportes, niveles, cob) {
   // Unidades con intervenciones en el corte y sin ningún usuario activo (con contraseña) que pueda registrar
   var registran = {};
   leerAccesos().forEach(function (a) {
-    if (!a.activo || !a.conClave || a.funciones.indexOf('Registrar') < 0) return;
+    if (!a.activo || !a.conClave || a.funciones.indexOf('Registrar') < 0 || a.funciones.indexOf('Administrar') >= 0) return;   // el administrador no cuenta como usuario de la unidad
     unidadesVisibles({ usuario: a.usuario, unidad: a.unidad, alcance: a.alcance, veSinAsignar: a.veSinAsignar }, cat, []).forEach(function (s) { registran[s] = true; });
   });
   var unidades = {}; alcance.forEach(function (r) { unidades[r['Unidad reportante']] = true; });
@@ -833,7 +849,7 @@ function accDatos(u) {
       r['Nivel pendiente'] = sit.pendiente || ''; r['Sin validador'] = sit.sinValidador ? 'SI' : '';
       r['Puedo validar'] = (esAdm || puede(u, 'Validar ' + sit.pendiente)) ? 'SI' : 'NO';
     });
-    if (esAdm) res.alertas = alertasCorte(abierto, cat, universo, res.reportes, niveles, cob);   // solo el administrador
+    if (esAdm || puede(u, 'Gestionar corte')) res.alertas = alertasCorte(abierto, cat, universo, res.reportes, niveles, cob);   // quien gestiona el corte
     if (esGestor(u)) { var estP = estadoPublicacion(abierto, cat, universo, leer(H.REPORTES), leer(H.SOLICITUDES)); res.publicacion = { ok: true, listo: estP.listo, faltan: estP.faltan }; }
   }
   // Herramientas de prueba del administrador: «Ver como» y punto de restauración
@@ -1167,7 +1183,7 @@ function sugerirCodigo(sigla, universo, anio) {
 
 // ── ACCIÓN: ABRIR CORTE (Dirección o administrador) ────────────────────────
 function accAbrirCorte(u, d) {
-  if (!puede(u, 'Abrir corte')) return { ok: false, mensaje: 'Tu perfil no abre cortes' };
+  if (!puede(u, 'Gestionar corte')) return { ok: false, mensaje: 'Tu perfil no gestiona cortes (función «Gestionar corte»)' };
   if (corteAbierto()) return { ok: false, mensaje: 'Ya hay un corte abierto' };
   var corte = txt(d.corte), plazo = txt(d.plazo);
   if (!ordenFecha(corte) || !ordenFecha(plazo)) return { ok: false, mensaje: 'Fechas en formato dd/mm/aaaa' };
@@ -1183,10 +1199,10 @@ function accAbrirCorte(u, d) {
 }
 
 
-// ── ACCIÓN: CARGAR FINANCIERA (administrador) ──────────────────────────────
+// ── ACCIÓN: CARGAR FINANCIERA (función «Cargar financiera») ──────────────────────────────
 // d.filas = [{CUI, costo, pia, pim, dev, fuente}], d.fechaConsulta
 function accCargarFinanciera(u, d) {
-  if (!puede(u, 'Administrar')) return { ok: false, mensaje: 'Solo el administrador de la plataforma carga la financiera' };
+  if (!puede(u, 'Cargar financiera')) return { ok: false, mensaje: 'Tu perfil no carga la financiera (función «Cargar financiera»)' };
   var corte = corteAbierto(); if (!corte) return { ok: false, mensaje: 'Abre el corte antes de cargar la financiera' };
   var vistos = {}, filas = [], errores = [];
   (d.filas || []).forEach(function (f, i) {
@@ -1328,7 +1344,7 @@ function accPublicarCorte(u, d) {
   var cat = leerCatalogos(); var universo = leer(H.UNIVERSO); var reportes = leer(H.REPORTES);
   var est = estadoPublicacion(corte, cat, universo, reportes, leer(H.SOLICITUDES));
   if (d.soloVerificar) return { ok: true, listo: est.listo, faltan: est.faltan };
-  if (!puede(u, 'Publicar')) return { ok: false, mensaje: 'Tu perfil no publica el corte' };
+  if (!puede(u, 'Gestionar corte')) return { ok: false, mensaje: 'Tu perfil no publica el corte (función «Gestionar corte»)' };
   if (!est.listo) return { ok: false, mensaje: 'Aún no se puede publicar: ' + est.faltan.join('; '), faltan: est.faltan };
   var calc = calcularActual(corte['Corte'], est.alcance, est.enCorte, leer(H.FINANCIERA), []);
   // 1) Respaldo de Actual anterior con la etiqueta de su corte
@@ -1393,9 +1409,9 @@ function accGuardarAsignaciones(u, d) {
 }
 
 
-// ── ACCIÓN: EDITAR UNIVERSO (administrador) ────────────────────────────────
+// ── ACCIÓN: EDITAR UNIVERSO (función «Editar universo») ────────────────────────────────
 function accEditarUniverso(u, d) {
-  if (!puede(u, 'Administrar')) return { ok: false, mensaje: 'Solo el administrador edita el universo directamente' };
+  if (!puede(u, 'Editar universo')) return { ok: false, mensaje: 'Tu perfil no edita el universo (función «Editar universo»)' };
   if (txt(d.sustento).length < 5) return { ok: false, mensaje: 'Indica el sustento del cambio' };
   var cat = leerCatalogos(); var universo = leer(H.UNIVERSO);
   var fila = universo.filter(function (r) { return r['COD INTERNO'] === d.cod; })[0];

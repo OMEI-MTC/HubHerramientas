@@ -549,6 +549,7 @@ async function verComo(usuario) {
     await recargar();
   });
 }
+function F_(f) { return ((S.usuario && S.usuario.funciones) || []).includes(f); }
 function render() {
   const u = S.usuario; barraVerComo();
   $('#tb-user').style.display = ''; $('#tb-salir').style.display = '';
@@ -559,12 +560,12 @@ function render() {
   // Pestañas según las funciones del perfil (Permisos del Sheet de accesos)
   const F = f => (u.funciones || []).includes(f);
   const tabs = [];
-  if (F('Publicar') || F('Administrar')) tabs.push(['corte', 'Gestión del corte']);
+  if (F('Gestionar corte') || F('Cargar financiera') || F('Administrar')) tabs.push(['corte', 'Gestión del corte']);
   else if (u.rol !== 'Especialista') tabs.push(['seguimiento', 'Seguimiento del corte']);
   if (u.rol !== 'Consulta') tabs.push(['revision', F('Validar N1') && u.rol === 'Especialista' ? 'Revisión del corte' : 'Revisión']);
-  if (F('Validar N1') || F('Asignar') || F('Abrir corte') || F('Administrar')) tabs.push(['solicitudes', 'Solicitudes']);
+  if (F('Validar N1') || F('Asignar') || F('Gestionar corte') || F('Administrar')) tabs.push(['solicitudes', 'Solicitudes']);
   if (F('Asignar')) tabs.push(['asignaciones', 'Asignaciones']);
-  if (u.rol !== 'Especialista') tabs.push(['universo', 'Universo']);
+  if (u.rol !== 'Especialista' || F('Editar universo')) tabs.push(['universo', 'Universo']);
   window.TABS = tabs.map(t => t[0]);
   if (!VISTA.tab || !tabs.some(t => t[0] === VISTA.tab)) VISTA.tab = tabs[0][0];
   $('#tb-titulo').textContent = (u.rol === 'Especialista' ? 'Revisión del corte' : u.rol === 'Administrador' ? 'Gestión del corte' : 'Seguimiento del corte') + ' · Intervenciones MTC';
@@ -1309,6 +1310,7 @@ function cuisVigentes() {
 function vistaCorte() {
   const v = $('#vista'); const c = S.corte;
   let h = (S.puntoRestauracion && !S.usuario.verComoDe && !MODO_DEMO) ? `<div class="toolbar" style="justify-content:flex-end;margin:0 0 6px"><span class="meta">Pruebas:</span><button class="btn s r" onclick="reiniciarPrueba()">↺ Reiniciar datos de prueba</button></div>` : '';
+  if (!c && !F_('Gestionar corte')) { v.innerHTML = h + '<div class="nota">No hay un corte abierto. Lo abre quien tiene la función «Gestionar corte».</div>' + historialCortes(); return; }
   if (!c) {
     h += `<div class="card" style="max-width:640px"><h1>Abrir un nuevo corte</h1><p class="sub">Fija la fecha de corte y el plazo de entrega. Luego envía a las unidades el correo de solicitud con el enlace de esta página.</p>
       <div class="fg" style="margin-top:12px"><div class="f"><label>Fecha de corte *</label><input class="inp" id="nc-c" type="date"></div><div class="f"><label>Plazo de entrega *</label><input class="inp" id="nc-p" type="date"></div></div>
@@ -1328,11 +1330,11 @@ function vistaCorte() {
       <div class="dos" style="grid-template-columns:1fr 1fr">
       <div class="panel" style="position:static"><div class="tit">Paso 4 · Información financiera</div>
         <p class="sub" style="margin:4px 0 10px">1) Descarga la plantilla: trae los CUI vigentes (sin repetir) y las columnas a completar. 2) El especialista financiero completa costo, PIA, PIM, devengado y fuente. 3) Carga la misma plantilla completa (pestaña <b>base</b>).</p>
-        <div class="toolbar"><button class="btn" onclick="descargarCuis()">⬇ Plantilla con los CUI vigentes (${cuisV.size})</button><button class="btn p" onclick="cargarFinanciera()">⬆ Cargar archivo de la consulta masiva</button></div>
+        <div class="toolbar"><button class="btn" onclick="descargarCuis()">⬇ Plantilla con los CUI vigentes (${cuisV.size})</button>${F_('Cargar financiera') ? '<button class="btn p" onclick="cargarFinanciera()">⬆ Cargar archivo de la consulta masiva</button>' : ''}</div>
         <div class="nota">${c['Financiera cargada'] === 'SI' ? '<span class="ok">✓ Financiera cargada para este corte</span> · ' + esc(c['Fecha financiera']) : '<span class="warn">Pendiente de cargar en este corte</span>'}${S.financiera ? ' · ' + S.financiera.n + ' CUI en la base · consulta ' + esc(S.financiera.fecha) : ''}</div></div>
       <div class="panel" style="position:static"><div class="tit">Pasos 7–8 · Publicar el corte</div><div id="pub-est" class="muted" style="margin:8px 0">Verificando…</div>
         <div class="nota">Al publicar: la pestaña Actual anterior se guarda como «${esc(S.ultimoPublicado ? etiqueta(S.ultimoPublicado['Corte']) : 'dd-mm')}», se escribe la nueva Actual con el criterio único del monto, se actualizan CUI vigentes y los KPIs, y los reportes pasan al histórico.</div>
-        <div class="acciones"><button class="btn g" id="pub-ok" disabled>Publicar corte</button></div></div></div>
+        <div class="acciones"><button class="btn g" id="pub-ok" disabled${F_('Gestionar corte') ? '' : ' style="display:none"'}>Publicar corte</button></div></div></div>
       <h2>Avance por unidad reportante</h2>${tablaResumen(res)}`;
   }
   v.innerHTML = h + historialCortes();
@@ -1495,7 +1497,7 @@ function vistaUniverso() {
   $('#un-q').oninput = e => { VISTA.busca = e.target.value; clearTimeout(window._unq); window._unq = setTimeout(() => { vistaUniverso(); const i = $('#un-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };
 }
 function editarUniverso(cod) {
-  const r = S.porCod[cod]; const st = Object.assign({}, r); const admin = S.usuario.rol === 'Administrador';
+  const r = S.porCod[cod]; const st = Object.assign({}, r); const admin = F_('Editar universo');
   modal('Universo · ' + esc(cod), '', admin ? `<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" id="un-ok">Guardar cambios</button>` : '<button class="btn" onclick="cerrarModal()">Cerrar</button>');
   $('#modal-cuerpo').insertAdjacentHTML('beforebegin', `<div class="meta" style="margin:8px 0">Alta: ${esc(r['Fecha de alta'])} · ${esc(r['Registrado por'])}${r['Última modificación'] ? ' · Última modificación: ' + esc(r['Última modificación']) + ' por ' + esc(r['Modificado por']) : ''}</div>` +
     (admin ? `<div class="fg"><div class="f"><label>Vigente</label><select class="inp" id="un-vig"><option ${r['Vigente'] === 'SI' ? 'selected' : ''}>SI</option><option ${r['Vigente'] !== 'SI' ? 'selected' : ''}>NO</option></select></div><div class="f"><label>Sustento del cambio *</label>${inpMin('un-sus', 5)}</div></div>` : ''));
