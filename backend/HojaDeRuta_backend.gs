@@ -93,6 +93,35 @@ var NCOL_HITOS = 8;
 var ENC_MOTIVO = 'Motivo de reprogramación';
 var MAX_MOTIVO = 300;
 
+// Pestañas en las que escribe el script. Si alguien deja un filtro que oculta filas,
+// Apps Script NO escribe en esas filas y no da error (causa del corte mensual publicado
+// sin datos el 16-dic-2026). Por eso, antes de cada acción que escribe, se quitan los
+// criterios del filtro de estas pestañas (ver quitarFiltros). No se restauran.
+var HOJAS_CON_ESCRITURA = [HOJA_PREV_INTERV, HOJA_PREV_HITOS, HOJA_ESTADO_INTERV,
+                           HOJA_ESTADO_HITOS, HOJA_HIST_INTERV, HOJA_HIST_HITOS, HOJA_CORTES];
+
+
+// ── FILTROS: se quitan antes de escribir ──────────────────────────────────
+// Deja el filtro de cada pestaña sin criterios (todas las filas visibles) y con sus
+// botones, sobre todo el rango de datos. Quien necesite filtrar vuelve a aplicar su filtro.
+// Recomendado al equipo: usar «Vistas de filtro», que no ocultan filas a los demás.
+function quitarFiltros(ss) {
+  var quitados = [];
+  HOJAS_CON_ESCRITURA.forEach(function(nombre) {
+    var hoja = ss.getSheetByName(nombre);
+    var filtro = hoja && hoja.getFilter();
+    if (!filtro) return;
+    filtro.remove();
+    hoja.getDataRange().createFilter();
+    quitados.push(nombre);
+  });
+  if (quitados.length) {
+    SpreadsheetApp.flush();
+    console.log('Filtros quitados antes de escribir: ' + quitados.join(', '));
+  }
+  return quitados;
+}
+
 
 // ── HITOS: motivo de reprogramación ───────────────────────────────────────
 // El motivo solo se guarda si el estado es "Reprogramado"; en otro estado queda vacío.
@@ -595,6 +624,16 @@ function publicarCorte(datos) {
     if (estH.length) hojaEstH.getRange(2, 1, estH.length, NCOL_HITOS).setValues(estH);
     marca('estado actual hitos escrito');
 
+    // Comprobar que todo quedó grabado; si no, el corte NO se marca como publicado
+    SpreadsheetApp.flush();
+    var fallas = comprobarPublicacion(hojaEst, est, filaEst, codigos, hojaEstH, estH);
+    marca('comprobación: ' + fallas.length + ' fallas');
+    if (fallas.length) {
+      return { ok: false, mensaje: 'No se pudo publicar el corte: ' + fallas.length +
+        ' filas de Estado Actual no se grabaron (' + fallas.slice(0, 10).join(', ') +
+        (fallas.length > 10 ? '…' : '') + '). El corte sigue abierto: avisa al administrador.' };
+    }
+
     // Cerrar el corte
     var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
     obtenerHojaCortes(ss, true).getRange(corte.fila, 6, 1, 3).setValues([['Publicado', usuario, ahora]]);
@@ -606,10 +645,35 @@ function publicarCorte(datos) {
 }
 
 
+// Relee Estado Actual y compara con lo que se escribió (intervenciones publicadas y sus
+// hitos). Devuelve la lista de códigos cuya fila no quedó grabada.
+function comprobarPublicacion(hojaEst, est, filaEst, codigos, hojaEstH, estH) {
+  var fallas = [];
+  var clave = function(f, cols) { return cols.map(function(c) { return String(f[c]); }).join('|'); };
+  if (est.length) {
+    var leido = hojaEst.getRange(2, 1, est.length, est[0].length).getValues();
+    Object.keys(codigos).forEach(function(cod) {
+      var i = filaEst[cod];
+      if (clave(leido[i], [0, 1, 3]) !== clave(est[i], [0, 1, 3])) fallas.push(cod);
+    });
+  }
+  if (estH.length) {
+    var leidoH = hojaEstH.getRange(2, 1, estH.length, NCOL_HITOS).getValues();
+    estH.forEach(function(f, i) {
+      if (!codigos[String(f[1]).trim()]) return;
+      if (clave(leidoH[i], [0, 3, 5, 6]) !== clave(f, [0, 3, 5, 6])) fallas.push(String(f[3]));
+    });
+  }
+  return fallas;
+}
+
+
 // ── PUNTO DE ENTRADA ───────────────────────────────────────────────────────
 function doPost(e) {
   try {
     var datos = JSON.parse(e.postData.contents);
+    // Toda acción que escribe empieza quitando los filtros (filas ocultas = escritura perdida)
+    if (datos.accion !== 'leerCortes') quitarFiltros(SpreadsheetApp.openById(SPREADSHEET_ID));
     switch (datos.accion) {
       case 'registrarHojaRuta':        return responder(registrarHojaRuta(datos));
       case 'validarRegistro':          return responder(validarRegistro(datos));
