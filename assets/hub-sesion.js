@@ -68,7 +68,10 @@
   async function salir(irAPortada) {
     var s = leer(); borrar();
     if (s && s.token) { try { await llamar({ accion: 'salir', token: s.token }); } catch (e) {} }
-    if (irAPortada !== false) location.href = rutaPortada();
+    if (irAPortada === false) return;
+    // Desde una portada (index o la de prueba) se queda en ella y muestra el ingreso; desde un módulo, va a la portada
+    if (!moduloDePagina(paginaActual())) location.replace(location.pathname);
+    else location.href = rutaPortada();
   }
 
   function paginaActual() { return (location.pathname.split('/').pop() || PORTADA).toLowerCase(); }
