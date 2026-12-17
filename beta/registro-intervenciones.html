@@ -439,7 +439,8 @@ function dibujarIntervencion(st, op) {
   let h = '';
   h += '<span class="blk g">1 · IDENTIFICACIÓN</span><div class="fg">';
   const u = cat.unidades[st['Unidad reportante']] || {};
-  h += campo('Unidad reportante' + (op.unidad ? ' <span class="muted">(cámbiala solo si la intervención pasa a otra unidad)</span>' : ''), op.unidad ? fSel('Unidad reportante', Object.keys(cat.unidades).sort(), st['Unidad reportante'], 'Elige…') : fRo(st['Unidad reportante']));
+  // op.unidades: alta con alcance de varias unidades → se elige entre ellas
+  h += campo('Unidad reportante' + (op.unidad ? ' <span class="muted">(cámbiala solo si la intervención pasa a otra unidad)</span>' : op.unidades ? ' *' : ''), op.unidad ? fSel('Unidad reportante', Object.keys(cat.unidades).sort(), st['Unidad reportante'], 'Elige…') : op.unidades ? fSel('Unidad reportante', op.unidades, st['Unidad reportante'], 'Elige la unidad…') : fRo(st['Unidad reportante']));
   h += campo('Órgano · Grupo <span class="muted">(automático, según la unidad)</span>', fRo([u.organo, u.grupo].filter(Boolean).join(' · ')));
   if (op.unidad && op.unidadOrig && st['Unidad reportante'] && st['Unidad reportante'] !== op.unidadOrig) h += '<div class="full">' + avisoTraspaso(op.unidadOrig, st['Unidad reportante'], 'Al aprobarse, la intervención y su reporte del corte pasan a esa unidad, con el mismo COD INTERNO.') + '</div>';
   h += campo('Tipo *', fSeg('Tipo', Object.keys(cat.tipos), st['Tipo'], dis('Tipo')), 'full');
@@ -564,6 +565,7 @@ function render() {
   else if (u.rol !== 'Especialista') tabs.push(['seguimiento', 'Seguimiento del corte']);
   if (u.rol !== 'Consulta') tabs.push(['revision', F('Validar N1') && u.rol === 'Especialista' ? 'Revisión del corte' : 'Revisión']);
   if (F('Validar N1') || F('Asignar') || F('Gestionar corte') || F('Administrar')) tabs.push(['solicitudes', 'Solicitudes']);
+  if (F('Registrar') || F('Solicitar')) tabs.push(['reporte', 'Reporte de intervenciones']);
   if (F('Asignar')) tabs.push(['asignaciones', 'Asignaciones']);
   if (u.rol !== 'Especialista' || F('Editar universo')) tabs.push(['universo', 'Universo']);
   window.TABS = tabs.map(t => t[0]);
@@ -571,7 +573,7 @@ function render() {
   $('#tb-titulo').textContent = (u.rol === 'Especialista' ? 'Revisión del corte' : u.rol === 'Administrador' ? 'Gestión del corte' : 'Seguimiento del corte') + ' · Intervenciones MTC';
   const nPend = (S.solicitudes || []).filter(s => s['Estado'] === 'Pendiente').length;
   $('#app').innerHTML = '<div class="tabs">' + tabs.map(([k, l]) => `<button class="${VISTA.tab === k ? 'on' : ''}" onclick="VISTA.tab='${k}';VISTA.sel=null;VISTA.solUnidad='';render()">${l}${k === 'solicitudes' && nPend ? ' (' + nPend + ')' : ''}</button>`).join('') + '</div><div id="vista"></div>';
-  ({ revision: vistaRevision, solicitudes: vistaSolicitudes, corte: vistaCorte, seguimiento: vistaSeguimiento, asignaciones: vistaAsignaciones, universo: vistaUniverso })[VISTA.tab]();
+  ({ reporte: vistaPuntoFocal, revision: vistaRevision, solicitudes: vistaSolicitudes, corte: vistaCorte, seguimiento: vistaSeguimiento, asignaciones: vistaAsignaciones, universo: vistaUniverso })[VISTA.tab]();
 }
 function estadoDe(cod) {
   const r = S.rep[cod]; if (!r) return 'Pendiente';
@@ -588,6 +590,8 @@ function textoCodigo(r) { return r['Tipo de Código'] === 'CUI' || r['Tipo de C�
 // ═════════════════════════════════════════════════════════════════════════════
 // PUNTO FOCAL
 // ═════════════════════════════════════════════════════════════════════════════
+// Destino de la vista de registro: pantalla completa para quien solo registra; pestaña «Reporte» para quien además tiene otras funciones
+function destinoPF() { return S.usuario.rol === 'Punto focal' ? '#app' : '#vista'; }
 function vistaPuntoFocal() {
   const filas = S.universo.filter(enModulo);
   const altas = (S.solicitudes || []).filter(s => s['Tipo'] === 'Alta' && s['Estado'] === 'Pendiente');
@@ -606,7 +610,7 @@ function vistaPuntoFocal() {
     <div class="kpi"><div class="v">${esc(S.ultimoPublicado ? S.ultimoPublicado['Corte'].slice(0, 5) : '—')}</div><div class="l">Último corte publicado</div></div></div>`;
   h += `<div class="tabs"><button class="${VISTA.pfTab !== 'sol' ? 'on' : ''}" onclick="VISTA.pfTab='';vistaPuntoFocal()">Intervenciones (${filas.length})</button><button class="${VISTA.pfTab === 'sol' ? 'on' : ''}" onclick="VISTA.pfTab='sol';vistaPuntoFocal()">Solicitudes${pendSol ? ' · ' + pendSol + ' pendiente' + (pendSol > 1 ? 's' : '') : ''}</button></div>`;
   if (VISTA.pfTab === 'sol') {
-    $('#app').innerHTML = h + '<div class="toolbar"><button class="btn" onclick="formAlta()">＋ Nueva intervención</button><span class="muted">Las correcciones, cambios de unidad y bajas se piden desde cada intervención, en la pestaña «Intervenciones». Aquí también ves las intervenciones que otra unidad te traspasa.</span></div><div class="tbl" id="pf-sol"></div>';
+    $(destinoPF()).innerHTML = h + '<div class="toolbar">' + (F_('Solicitar') ? '<button class="btn" onclick="formAlta()">＋ Nueva intervención</button>' : '') + '<span class="muted">Las correcciones, cambios de unidad y bajas se piden desde cada intervención, en la pestaña «Intervenciones». Aquí también ves las intervenciones que otra unidad te traspasa.</span></div><div class="tbl" id="pf-sol"></div>';
     return pfSolicitudes();
   }
   h += `<div class="toolbar"><input class="inp filtro busca-ancha" id="pf-busca" placeholder="🔍 Buscar por código interno, nombre, CUI o código IDEA" value="${esc(VISTA.busca)}">
@@ -615,10 +619,10 @@ function vistaPuntoFocal() {
     <span class="sp"></span>
     <button class="btn" onclick="descargarMatriz()" ${S.corte ? '' : 'disabled'}>⬇ Descargar matriz</button>
     <button class="btn" onclick="cargarMatriz()" ${S.corte ? '' : 'disabled'}>⬆ Cargar matriz</button>
-    <button class="btn" onclick="formAlta()">＋ Nueva intervención</button>
+    ${F_('Solicitar') ? '<button class="btn" onclick="formAlta()">＋ Nueva intervención</button>' : ''}
     <button class="btn g" onclick="enviarBorradores()" ${S.corte && borr.length ? '' : 'disabled'}>Enviar borradores (${borr.length})</button></div>`;
   h += LEYENDA + '<div class="dos"><div><div class="tbl"><table><thead><tr><th>COD INTERNO</th><th>Intervención</th><th>Fase</th><th>Estado situacional</th><th>Estado</th></tr></thead><tbody id="pf-tb"></tbody></table></div></div><div id="pf-panel"></div></div>';
-  $('#app').innerHTML = h;
+  $(destinoPF()).innerHTML = h;
   $('#pf-busca').oninput = e => { VISTA.busca = e.target.value; pfTabla(); };
   $('#pf-estado').onchange = e => { VISTA.filtroEstado = e.target.value; pfTabla(); };
   $('#pf-alerta').onchange = e => { VISTA.alerta = e.target.value; pfTabla(); };
@@ -878,14 +882,16 @@ function confirmar(msg) { return window.confirm(msg); }
 
 // Alta (punto focal)
 function formAlta() {
-  const st = { 'Unidad reportante': S.usuario.unidad, 'Tipo': '', 'Tipo de Código': '', 'Crédito suplementario': '', 'Hoja de Ruta': '' };
-  modal('＋ Nueva intervención · ' + esc(S.usuario.unidad), '', `<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" id="alta-ok">Registrar y enviar a OMEI</button>`);
+  // La unidad sale del alcance: si abarca varias unidades, se elige
+  const uns = (S.unidadesAlcance && S.unidadesAlcance.length) ? S.unidadesAlcance : [S.usuario.unidad];
+  const st = { 'Unidad reportante': uns.length === 1 ? uns[0] : '', 'Tipo': '', 'Tipo de Código': '', 'Crédito suplementario': '', 'Hoja de Ruta': '' };
+  modal('＋ Nueva intervención' + (uns.length === 1 ? ' · ' + esc(uns[0]) : ''), '', `<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn p" id="alta-ok">Registrar y enviar a OMEI</button>`);
   $('#modal-cuerpo').insertAdjacentHTML('beforebegin', '<p class="sub" style="margin:8px 0">La unidad completa todos los datos; OMEI valida y asigna el COD INTERNO. Los campos se habilitan según lo que vas eligiendo.</p>');
-  const F = montarForm($('#modal-cuerpo'), st, s => dibujarIntervencion(s, { rep: !!S.corte }), (k, texto) => { if (k === 'Nombre de la intervención' && texto) { clearTimeout(F._t); F._t = setTimeout(() => { const pos = document.activeElement && document.activeElement.selectionStart; F.repintar(); const i = $('#modal-cuerpo [data-k="Nombre de la intervención"]'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (e) {} } }, 700); } });
+  const F = montarForm($('#modal-cuerpo'), st, s => dibujarIntervencion(s, { rep: !!S.corte, unidades: uns.length > 1 ? uns.slice().sort() : null }), (k, texto) => { if (k === 'Nombre de la intervención' && texto) { clearTimeout(F._t); F._t = setTimeout(() => { const pos = document.activeElement && document.activeElement.selectionStart; F.repintar(); const i = $('#modal-cuerpo [data-k="Nombre de la intervención"]'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (e) {} } }, 700); } });
   $('#alta-ok').onclick = () => conCarga(async () => {
-    const errs = erroresIdentidad(st).concat(S.corte ? erroresReporte(st, st['Tipo'], st['Tipo de Código']) : []);
+    const errs = (st['Unidad reportante'] ? [] : ['Elige la unidad reportante']).concat(erroresIdentidad(st)).concat(S.corte ? erroresReporte(st, st['Tipo'], st['Tipo de Código']) : []);
     if (errs.length) return mostrarErrores('#modal-err', errs);
-    const r = await api('registrarAlta', { identidad: pick(st, CAMPOS_ID), reporte: pick(st, CAMPOS_REP) });
+    const r = await api('registrarAlta', { identidad: Object.assign(pick(st, CAMPOS_ID), { 'Unidad reportante': st['Unidad reportante'] }), reporte: pick(st, CAMPOS_REP) });
     if (!r.ok) return mostrarErrores('#modal-err', r.errores || [r.mensaje]);
     cerrarModal(); toast(r.mensaje); await recargar();
   });

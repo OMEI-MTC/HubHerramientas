@@ -803,6 +803,11 @@ function alertasCorte(corte, cat, universo, reportes, niveles, cob) {
     sinEnviar: Object.keys(sinEnviar).sort().map(function (s) { return { unidad: s, n: sinEnviar[s] }; })
   };
 }
+// Unidades dentro del «Alcance de edición» del usuario (rige todas sus funciones: registrar, solicitar, validar…)
+function alcanceUnidades(u, cat, asign) {
+  var vis = {}; unidadesVisibles(u, cat || leerCatalogos(), asign || leer(H.ASIGNACIONES)).forEach(function (s) { vis[s] = true; });
+  return vis;
+}
 function corteAbierto() {
   return leer(H.CORTES).filter(function (c) { return c['Estado'] === 'Abierto'; })[0] || null;
 }
@@ -820,7 +825,7 @@ function accDatos(u) {
   var publicados = cortes.filter(function (c) { return c['Estado'] === 'Publicado'; })
     .sort(function (a, b) { return ordenFecha(b['Corte']) - ordenFecha(a['Corte']); });
   var res = {
-    ok: true, usuario: u, catalogos: cat, corte: abierto, ultimoPublicado: publicados[0] || null,
+    ok: true, usuario: u, catalogos: cat, corte: abierto, ultimoPublicado: publicados[0] || null, unidadesAlcance: visibles,
     universo: universo.filter(function (r) { return vis[r['Unidad reportante']]; }),
     reportes: abierto ? leer(H.REPORTES).filter(function (r) { return r['Corte'] === abierto['Corte'] && vis[r['Unidad reportante']]; }) : [],
     ultimos: leer(H.ULTIMO).filter(function (r) { return vis[r['Unidad reportante']]; }),
@@ -881,11 +886,12 @@ function accGuardarReportes(u, d) {
   var reportes = leer(H.REPORTES); var idx = {};
   reportes.forEach(function (r, i) { if (r['Corte'] === corte['Corte'] && r['COD INTERNO']) idx[r['COD INTERNO']] = i; });
   var errores = [], guardados = 0, cambiados = [], salida = [];
+  var alc = alcanceUnidades(u, cat);
   (d.items || []).forEach(function (it) {
     var fila = porCod[it.cod];
     if (!fila) { errores.push(it.cod + ': no existe en el universo'); return; }
     if (!puede(u, 'Registrar')) { errores.push('Tu perfil no registra reportes; las correcciones se hacen al validar'); return; }
-    if (fila['Unidad reportante'] !== u.unidad) { errores.push(it.cod + ': no es de tu unidad'); return; }
+    if (!alc[fila['Unidad reportante']]) { errores.push(it.cod + ': no está dentro de tu alcance'); return; }
     if (!enModulo(cat, fila)) { errores.push(it.cod + ': no forma parte del módulo'); return; }
     var previo = idx[it.cod] !== undefined ? reportes[idx[it.cod]] : null;
     if (previo && previo['Estado'] === 'Validado') { errores.push(it.cod + ': ya fue validado'); return; }
@@ -922,19 +928,24 @@ function accGuardarReportes(u, d) {
 }
 
 
-// ── ACCIÓN: ALTA DE INTERVENCIÓN (punto focal) ─────────────────────────────
+// ── ACCIÓN: ALTA DE INTERVENCIÓN (función «Solicitar», dentro del alcance) ─────────────────────────────
 // d.identidad = {CAMPOS_IDENTIDAD}, d.reporte = {CAMPOS_REPORTE}
 function accRegistrarAlta(u, d) {
   if (!puede(u, 'Solicitar')) return { ok: false, mensaje: 'Tu perfil no registra altas; las registra la unidad y OMEI las valida' };
   var cat = leerCatalogos(); var corte = corteAbierto();
-  var ident = normalizarIdentidad(aplicarCambios(d.identidad || {}, { 'Unidad reportante': u.unidad }), cat);
-  ident['Unidad reportante'] = u.unidad;
+  // Unidad del alta: la elegida (si el alcance abarca varias) o la única del alcance
+  var alc = alcanceUnidades(u, cat), unidades = Object.keys(alc);
+  var unidad = txt((d.identidad || {})['Unidad reportante']) || (unidades.length === 1 ? unidades[0] : '');
+  if (!unidad) return { ok: false, mensaje: 'Elige la unidad reportante de la nueva intervención' };
+  if (!alc[unidad]) return { ok: false, mensaje: 'La unidad ' + unidad + ' no está dentro de tu alcance' };
+  var ident = normalizarIdentidad(aplicarCambios(d.identidad || {}, { 'Unidad reportante': unidad }), cat);
+  ident['Unidad reportante'] = unidad;
   var rep = normalizarReporte(d.reporte || {}, ident['Tipo'], cat);
   var err = validarIdentidad(ident, cat).concat(validarReporte(rep, ident['Tipo'], ident['Tipo de Código'], cat));
   if (err.length) return { ok: false, mensaje: err.join('; '), errores: err };
   var datos = { identidad: ident, reporte: rep };
   var s = { 'ID solicitud': idSolicitud(), 'Tipo': 'Alta', 'Corte': corte ? corte['Corte'] : '', 'COD INTERNO': '',
-    'Unidad reportante': u.unidad, 'Datos': JSON.stringify(datos), 'Motivo': txt(d.motivo), 'Estado': 'Pendiente',
+    'Unidad reportante': unidad, 'Datos': JSON.stringify(datos), 'Motivo': txt(d.motivo), 'Estado': 'Pendiente',
     'Solicitado por': u.usuario, 'Fecha de solicitud': ahora() };
   agregar(H.SOLICITUDES, [s]);
   anotar(u.usuario, 'Alta solicitada', s['ID solicitud'] + ' · ' + ident['Nombre de la intervención']);
@@ -942,12 +953,12 @@ function accRegistrarAlta(u, d) {
 }
 
 
-// ── ACCIÓN: SOLICITAR BAJA O CORRECCIÓN (punto focal) ──────────────────────
+// ── ACCIÓN: SOLICITAR BAJA O CORRECCIÓN (función «Solicitar», dentro del alcance) ──────────────────────
 function accSolicitar(u, d) {
   if (!puede(u, 'Solicitar')) return { ok: false, mensaje: 'Tu perfil no registra solicitudes' };
   if (['Baja', 'Corrección'].indexOf(d.tipo) < 0) return { ok: false, mensaje: 'Tipo de solicitud no válido' };
   var fila = leer(H.UNIVERSO).filter(function (r) { return r['COD INTERNO'] === d.cod; })[0];
-  if (!fila || fila['Unidad reportante'] !== u.unidad) return { ok: false, mensaje: 'La intervención no es de tu unidad' };
+  if (!fila || !alcanceUnidades(u)[fila['Unidad reportante']]) return { ok: false, mensaje: 'La intervención no está dentro de tu alcance' };
   if (txt(d.motivo).length < 5) return { ok: false, mensaje: 'Indica el motivo' };
   var datos = {};
   if (d.tipo === 'Corrección') {
@@ -966,7 +977,7 @@ function accSolicitar(u, d) {
   if (pend) return { ok: false, mensaje: 'Ya hay una solicitud de ' + d.tipo.toLowerCase() + ' pendiente para ' + d.cod };
   var corte = corteAbierto();
   var s = { 'ID solicitud': idSolicitud(), 'Tipo': d.tipo, 'Corte': corte ? corte['Corte'] : '', 'COD INTERNO': d.cod,
-    'Unidad reportante': u.unidad, 'Datos': JSON.stringify(datos), 'Motivo': txt(d.motivo), 'Estado': 'Pendiente',
+    'Unidad reportante': fila['Unidad reportante'], 'Datos': JSON.stringify(datos), 'Motivo': txt(d.motivo), 'Estado': 'Pendiente',
     'Solicitado por': u.usuario, 'Fecha de solicitud': ahora() };
   agregar(H.SOLICITUDES, [s]);
   anotar(u.usuario, d.tipo + ' solicitada', s['ID solicitud'] + ' · ' + d.cod);
