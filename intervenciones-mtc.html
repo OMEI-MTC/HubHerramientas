@@ -132,6 +132,11 @@
   .pill-no { background:#fdecee; color:#a50d26; }
   .pill-otro { background:#f0f1f3; color:#5f6b7a; }
   .pill-mod { background:var(--blue-lt); color:var(--blue); font-weight:600; white-space:normal; }
+  /* Nivel de alerta: fondo suave y un punto de color; el texto toma un tono del mismo color */
+  .alerta { display:inline-flex; align-items:center; gap:6px; padding:2px 9px 2px 7px; border-radius:12px; font-size:11.5px; font-weight:600; line-height:1.35; background:var(--a-bg); color:var(--a-tx); }
+  .alerta::before, .ms-punto::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--a-pt); flex:none; }
+  .ms-punto { display:inline-flex; align-items:center; gap:7px; }
+  .alerta.una-linea { white-space:nowrap; }
   .c-prio { white-space:nowrap; text-align:center; }
   .btn-lupa { background:none; border:none; cursor:pointer; color:var(--blue); padding:4px; border-radius:6px; vertical-align:middle; margin-left:4px; }
   .btn-lupa:hover { background:var(--blue-lt); }
@@ -200,7 +205,7 @@
           <button class="btn-head bh-pdf" onclick="exportarPDF()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Descargar PDF</button>
           <button class="btn-head bh-doc" onclick="exportarWord()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg> Descargar Word</button>
           <button class="btn-head bh-xls" onclick="exportarXLSX()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Descargar Excel</button>
-          <a class="btn-pbi" href="https://app.powerbi.com/view?r=eyJrIjoiNWIxMTVkYWUtMDMwMi00YWRmLTg5MzEtMzY1ZDVmYzVjMjFmIiwidCI6IjUzYWNiMjY1LTkxMjgtNDQ2ZC1hNWJlLWI4Mzg2MDBhYTY1NyJ9&language=en-US" target="_blank" rel="noopener">
+          <a class="btn-pbi" href="https://app.powerbi.com/view?r=eyJrIjoiNWIxMTVkYWUtMDMwMi00YWRmLTg5MzEtMzY1ZDVmYzVjMjFmIiwidCI6IjUzYWNiMjY1LTkxMjgtNDQ2ZC1hNWJlLWI4Mzg2MDBhYTY1NyJ9&language=es-ES" target="_blank" rel="noopener">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
             Ver en Power BI
           </a>
@@ -237,6 +242,7 @@
 
         <div class="fpanel fp-otras">
           <div class="fpanel-tit">Otras categorías</div>
+          <div class="field"><label class="lbl">Nivel de alerta</label><div class="ms" id="ms-alerta"></div></div>
           <div class="field"><label class="lbl">Modalidad de ejecución</label><div class="ms" id="ms-modalidad"></div></div>
           <div class="field"><label class="lbl">Fase</label><div class="ms" id="ms-fase"></div></div>
         </div>
@@ -259,14 +265,15 @@
           <thead>
             <tr>
               <th style="width:6%">Corte</th>
-              <th style="width:19%">Intervención</th>
+              <th style="width:18%">Intervención</th>
               <th style="width:7%">Responsable</th>
-              <th style="width:10%">Área de influencia</th>
-              <th style="width:10%">Modalidad de ejecución</th>
-              <th style="width:10%">Fase</th>
-              <th style="width:22%">Estado situacional</th>
+              <th style="width:9%">Área de influencia</th>
+              <th style="width:9%">Modalidad de ejecución</th>
+              <th style="width:9%">Fase</th>
+              <th style="width:9%">Nivel de alerta</th>
+              <th style="width:20%">Estado situacional</th>
               <th style="width:7%">Financiamiento 2026</th>
-              <th style="width:9%">Hoja de Ruta</th>
+              <th style="width:6%">Hoja de Ruta</th>
             </tr>
           </thead>
           <tbody id="tbody"></tbody>
@@ -379,8 +386,20 @@ const COLS = {
   modalidad:  'Modalidad de ejecución',
   fase:       'Fase (Depende de la Modalidad)',
   finan:      'Financiamiento 2026 (SI/NO)',
-  situacional:'Estado Situacional'
+  situacional:'Estado Situacional',
+  alerta:     'Nivel de alerta'
 };
+
+// Nivel de alerta (reporte libre de la unidad; hoja «Niveles de alerta» de la matriz). Orden de la matriz.
+const NIVELES_ALERTA = [
+  { v:'POR INICIAR',              bg:'#F1F2F4', tx:'#5F6B7A', pt:'#A3ABB5' },
+  { v:'NORMAL',                   bg:'#EAF4EE', tx:'#2F6B4F', pt:'#5FA07D' },
+  { v:'EN OBSERVACIÓN',           bg:'#FBF5DF', tx:'#76601A', pt:'#D6B444' },
+  { v:'EN ALERTA',                bg:'#FCEEE2', tx:'#8A4B1C', pt:'#E08F4F' },
+  { v:'CRÍTICO',                  bg:'#FAE6E8', tx:'#962A3A', pt:'#CF5468' },
+  { v:'CONCLUIDO / EN OPERACIÓN', bg:'#E8EFF7', tx:'#2D5380', pt:'#6A8FBF' }
+];
+const SIN_NIVEL = 'Sin nivel de alerta';
 
 let DATA = [];
 let ULTIMO_CORTE = '';
@@ -412,7 +431,8 @@ const MS = {
   entidad:   { id:'ms-entidad',   sel:new Set(), todos:'Todas', obtener:r=>[r.entidad] },
   depto:     { id:'ms-depto',     sel:new Set(), todos:'Todos', obtener:r=>r.deptos, buscador:true, busca:'' },
   modalidad: { id:'ms-modalidad', sel:new Set(), todos:'Todas', obtener:r=>[r.modalidad] },
-  fase:      { id:'ms-fase',      sel:new Set(), todos:'Todas', obtener:r=>[r.fase] }
+  fase:      { id:'ms-fase',      sel:new Set(), todos:'Todas', obtener:r=>[r.fase] },
+  alerta:    { id:'ms-alerta',    sel:new Set(), todos:'Todos', obtener:r=>[r.alerta||SIN_NIVEL], orden:ordenAlerta, etiqueta:etiquetaAlerta }
 };
 
 // ====== CARGA ======
@@ -655,7 +675,8 @@ function parseData(txt){
       modalidad: norm(get(c,'modalidad')).toUpperCase(),
       fase: norm(get(c,'fase')).toUpperCase(),
       finan: norm(get(c,'finan')).toUpperCase(),
-      situacional: limpiarTexto(get(c,'situacional'))
+      situacional: limpiarTexto(get(c,'situacional')),
+      alerta: nivelAlerta(get(c,'alerta'))
     });
   }
 }
@@ -768,6 +789,22 @@ function textoCodigo(r){
   const t=r.tipoCodigo && !/^(no aplica|pendiente)$/i.test(r.tipoCodigo) ? r.tipoCodigo : 'Código';
   return t+': '+r.codigo;
 }
+// Nivel de alerta: se reconoce sin importar tildes o mayúsculas; un valor fuera de la lista se muestra tal cual, en gris
+function datosNivel(v){ return NIVELES_ALERTA.find(n=>normClave(n.v)===normClave(v)); }
+function nivelAlerta(v){ const t=norm(v); if(!t || t==='-') return ''; const n=datosNivel(t); return n ? n.v : t.toUpperCase(); }
+function estiloNivel(v){ const n=datosNivel(v)||{bg:'#f0f1f3',tx:'#5f6b7a',pt:'#c3c9d1'}; return '--a-bg:'+n.bg+';--a-tx:'+n.tx+';--a-pt:'+n.pt; }
+function pillAlerta(v){
+  if(!v) return '<span style="color:var(--text-3)">—</span>';
+  return '<span class="alerta'+(v.length>16?'':' una-linea')+'" style="'+estiloNivel(v)+'">'+escapeHtml(v)+'</span>';
+}
+function ordenAlerta(vals){
+  const pos=v=>{ if(v===SIN_NIVEL) return 99; const i=NIVELES_ALERTA.findIndex(n=>n.v===v); return i<0?50:i; };
+  return [...new Set(vals.filter(Boolean))].sort((a,b)=>pos(a)-pos(b) || a.localeCompare(b,'es'));
+}
+function etiquetaAlerta(v){
+  if(v===SIN_NIVEL) return '<span style="color:var(--text-3)">'+escapeHtml(v)+'</span>';
+  return '<span class="ms-punto" style="'+estiloNivel(v)+'">'+escapeHtml(v)+'</span>';
+}
 function pillFinan(v){
   if(!v) return '<span class="pill pill-otro">—</span>';
   if(v.startsWith('SI')) return '<span class="pill pill-si">'+escapeHtml(v)+'</span>';
@@ -848,9 +885,9 @@ function abrirMulti(e, k){
 function renderMultiLista(k, valores){
   const cfg=MS[k]; const cont=document.getElementById(cfg.id+'-items');
   // Mantener visibles las opciones marcadas aunque la cascada ya no las ofrezca
-  const todos=uniqSort([...valores, ...cfg.sel]);
+  const todos=cfg.orden ? cfg.orden([...valores, ...cfg.sel]) : uniqSort([...valores, ...cfg.sel]);
   cont.innerHTML = todos.length ? todos.map(v=>
-    '<label class="ms-item"><input type="checkbox" data-k="'+k+'" value="'+escapeHtml(v)+'"'+(cfg.sel.has(v)?' checked':'')+' onchange="toggleMulti(this)"><span>'+escapeHtml(v)+'</span></label>'
+    '<label class="ms-item"><input type="checkbox" data-k="'+k+'" value="'+escapeHtml(v)+'"'+(cfg.sel.has(v)?' checked':'')+' onchange="toggleMulti(this)"><span>'+(cfg.etiqueta?cfg.etiqueta(v):escapeHtml(v))+'</span></label>'
   ).join('') : '<div class="ms-vacio">Sin opciones</div>';
   const lbl=document.getElementById(cfg.id+'-lbl'); const n=cfg.sel.size;
   lbl.textContent = n===0 ? cfg.todos : (n===1 ? [...cfg.sel][0] : n+' seleccionados');
@@ -910,7 +947,7 @@ function render(filas){
     '<strong>'+filas.length+'</strong> intervenciones · <strong>'+nProy+'</strong> proyectos · <strong>'+nServ+'</strong> servicios';
 
   const tbody=document.getElementById('tbody');
-  if(!filas.length){ tbody.innerHTML='<tr><td colspan="9" class="vacio">No hay intervenciones con estos filtros. Prueba quitando alguno con "Limpiar filtros".</td></tr>'; return; }
+  if(!filas.length){ tbody.innerHTML='<tr><td colspan="10" class="vacio">No hay intervenciones con estos filtros. Prueba quitando alguno con "Limpiar filtros".</td></tr>'; return; }
 
   const comp=compartidasEn(filas);
   tbody.innerHTML = filas.map(r=>{
@@ -926,6 +963,7 @@ function render(filas){
       '<td class="c-area">'+escapeHtml(r.areaTxt||'—')+'</td>'+
       '<td>'+(r.modalidad?'<span class="pill pill-mod">'+escapeHtml(r.modalidad)+'</span>':'—')+'</td>'+
       '<td>'+escapeHtml(r.fase||'—')+'</td>'+
+      '<td>'+pillAlerta(r.alerta)+'</td>'+
       '<td>'+(r.situacional?'<div class="c-sit">'+escapeHtml(r.situacional)+'</div>'+(largo?'<button class="ver-mas" onclick="abrirSit('+i+')">Ver completo</button>':''):'<span style="color:var(--text-3)">Sin registro</span>')+'</td>'+
       '<td>'+pillFinan(r.finan)+'</td>'+
       '<td class="c-prio">'+(tieneHitos(r)?'<button class="btn-lupa" onclick="abrirHitos('+i+')" title="Ver hitos" aria-label="Ver hitos"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>':'<span style="color:var(--text-3)">—</span>')+'</td>'+
@@ -1021,6 +1059,7 @@ function resumenFiltros(){
   const t=document.getElementById('fTipo').value; if(t) p.push('Infraestructura: '+t);
   if(MS.modalidad.sel.size) p.push('Modalidad: '+[...MS.modalidad.sel].join(', '));
   if(MS.fase.sel.size)      p.push('Fase: '+[...MS.fase.sel].join(', '));
+  if(MS.alerta.sel.size)    p.push('Nivel de alerta: '+ordenAlerta([...MS.alerta.sel]).join(', '));
   return p.length ? 'Filtros aplicados: '+p.join(' · ') : 'Sin filtros aplicados';
 }
 
@@ -1088,6 +1127,7 @@ function filtrosNarrativos(){
   const cs=v('fCredito'); if(cs) p.push(cs==='SI'?'con crédito suplementario':'sin crédito suplementario');
   if(MS.modalidad.sel.size) p.push('modalidad '+listaY([...MS.modalidad.sel]));
   if(MS.fase.sel.size) p.push('fase '+listaY([...MS.fase.sel]));
+  if(MS.alerta.sel.size) p.push('nivel de alerta '+listaY(ordenAlerta([...MS.alerta.sel])));
   if(v('fTipo')) p.push('infraestructura '+v('fTipo'));
   const ps=v('fProySer'); if(ps) p.push(ps==='PROYECTO'?'solo proyectos':ps==='SERVICIO'?'solo servicios':ps);
   if(!p.length) return 'Sin filtros (universo completo).';
