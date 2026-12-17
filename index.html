@@ -51,6 +51,14 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
   cursor:pointer; white-space:nowrap; transition:background .12s;
 }
 .btn-share:hover { background:#002D5C; border-color:#002D5C; }
+.topbar-acciones { display:flex; align-items:center; gap:10px; }
+.sesion-chip { display:none; align-items:center; gap:10px; background:rgba(0,0,0,0.18); border-radius:24px; padding:6px 14px 6px 6px; }
+.sesion-ini { width:34px; height:34px; border-radius:50%; background:#fff; color:var(--red); font-weight:800; font-size:13px; display:flex; align-items:center; justify-content:center; }
+.sesion-nom { font-size:14px; font-weight:700; color:#fff; line-height:1.25; }
+.sesion-det { font-size:12px; color:rgba(255,255,255,0.9); line-height:1.25; }
+.btn-salir { display:none; background:transparent; color:#fff; border:2px solid #fff; border-radius:24px; padding:8px 18px; font-family:var(--sans); font-size:15px; font-weight:700; cursor:pointer; }
+.btn-salir:hover { background:rgba(255,255,255,0.12); }
+.access-btn:disabled { opacity:.6; cursor:default; }
 
 /* ── Bienvenida ── */
 .home-greeting { font-family:var(--serif); font-size:35px; color:var(--text); margin-bottom:2px; }
@@ -453,6 +461,7 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
   .main { padding:16px; }
 }
 </style>
+<script src="assets/hub-sesion.js"></script>
 </head>
 <body>
 <div id="accessScreen">
@@ -484,7 +493,7 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
         </button>
       </div>
       <div class="access-error" id="accessError"></div>
-      <button class="access-btn" onclick="checkAccess()">Ingresar</button>
+      <button class="access-btn" id="accessBtn" onclick="checkAccess()">Ingresar</button>
     </div>
     <div class="access-footer">MTC · OGAME · Uso interno</div>
   </div>
@@ -500,14 +509,18 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
         <div class="topbar-sub">Oficina General de Articulación, Monitoreo, y Evaluación de Impacto</div>
       </div>
     </div>
+    <div class="topbar-acciones">
+    <div class="sesion-chip" id="sesionChip"><div class="sesion-ini" id="sesionIni" aria-hidden="true"></div><div><div class="sesion-nom" id="sesionNom"></div><div class="sesion-det" id="sesionDet"></div></div></div>
+    <button class="btn-salir" id="btnSalir" onclick="HubSesion.salir()">Salir</button>
     <button class="btn-share" onclick="shareHub()">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
       <span id="shareLabel">Compartir enlace</span>
     </button>
+    </div>
   </header>
 
   <main class="main">
-    <div class="home-greeting">Bienvenida/o</div>
+    <div class="home-greeting" id="homeGreeting">Bienvenida/o</div>
     <div id="homeLoadingMsg">
       <span class="hub-loading"><span class="spin"></span> Cargando configuración desde Google Sheets…</span>
     </div>
@@ -530,59 +543,54 @@ body { font-family:var(--sans); background:var(--bg); color:var(--text); font-si
 </div>
 
 <script>
-// ── Acceso ──
-const ACCESS_KEY   = 'hub_ogame_access';
-const USERS_URL    = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSHTO1hRBtKw9_5B6lTJBkSV8APp-PNIpV0EsrpmfZtJvv9ewU-41cEdwO1nY7uv52it6UauwoQ5EcZ/pub?gid=1230572390&single=true&output=tsv';
+// ── Acceso: ingreso único del Hub (contraseña verificada en el Apps Script «Acceso al Hub») ──
+const PARAMS = new URLSearchParams(location.search);
 
-let usersMap = {};   // { usuario: contraseña }
-let usersLoaded = false;
-
-async function loadUsers() {
-  try {
-    const res = await fetch(USERS_URL, { cache: 'no-store' });
-    const text = await res.text();
-    const lines = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
-    lines.forEach(line => {
-      const cols = line.split('\t').map(c => (c||'').trim());
-      const contrasena = cols[1]; // columna B
-      const usuario    = cols[2]; // columna C
-      if (usuario && contrasena && usuario !== 'Usuario') {
-        usersMap[usuario.toLowerCase()] = contrasena;
-      }
-    });
-    usersLoaded = true;
-  } catch(e) {
-    // Si falla la carga, bloquear acceso
-    document.getElementById('accessError').textContent = 'Error al cargar credenciales. Recarga la página.';
-  }
+function mostrarSesion(s) {
+  const x = s.sesion;
+  const ini = String(x.nombre || x.usuario).split(/\s+/).filter(w => w && !/\.$/.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  document.getElementById('sesionIni').textContent = ini;
+  document.getElementById('sesionNom').textContent = x.nombre || x.usuario;
+  document.getElementById('sesionDet').textContent = [x.unidad, x.rol].filter(Boolean).join(' · ');
+  document.getElementById('sesionChip').style.display = 'flex';
+  document.getElementById('btnSalir').style.display = 'inline-block';
+  document.getElementById('homeGreeting').textContent = 'Bienvenida/o' + (x.saludo ? ', ' + x.saludo : '');
+  if (DATA.herramientas.length) renderCards();
+}
+function quitarCaratula(animada) {
+  const screen = document.getElementById('accessScreen');
+  if (!screen) return;
+  if (!animada) { screen.remove(); return; }
+  screen.style.transition = 'opacity .4s ease'; screen.style.opacity = '0';
+  setTimeout(() => screen.remove(), 400);
+}
+// Tras ingresar: si se llegó desde el enlace de un módulo, volver a él
+function irADestino() {
+  const v = HubSesion.destinoSeguro(PARAMS.get('volver'));
+  if (v) { location.replace(v); return true; }
+  if (PARAMS.has('volver') || PARAMS.has('expirada')) history.replaceState(null, '', location.pathname);
+  return false;
 }
 
-function checkAccess() {
-  if (!usersLoaded) {
-    document.getElementById('accessError').textContent = 'Cargando credenciales, espera un momento…';
-    return;
-  }
-  const rawUser = document.getElementById('accessUser').value.trim();
-  const rawPass = document.getElementById('accessInput').value;
-  const input   = document.getElementById('accessInput');
-  const err     = document.getElementById('accessError');
-
-  const expectedPass = usersMap[rawUser.toLowerCase()];
-  if (expectedPass && rawPass === expectedPass) {
-    sessionStorage.setItem(ACCESS_KEY, '1');
-    const screen = document.getElementById('accessScreen');
-    screen.style.opacity = '0';
-    screen.style.transition = 'opacity .4s ease';
-    setTimeout(() => screen.remove(), 400);
-  } else {
-    input.classList.remove('error');
-    void input.offsetWidth;
-    input.classList.add('error');
-    err.textContent = 'Usuario o contraseña incorrectos. Vuelve a intentarlo.';
-    input.value = '';
-    input.focus();
+async function checkAccess() {
+  const user = document.getElementById('accessUser').value.trim();
+  const input = document.getElementById('accessInput');
+  const err = document.getElementById('accessError');
+  const btn = document.getElementById('accessBtn');
+  err.textContent = '';
+  if (!user || !input.value) { err.textContent = 'Escribe tu usuario y tu contraseña.'; return; }
+  btn.disabled = true; btn.textContent = 'Ingresando…';
+  try {
+    const s = await HubSesion.ingresar(user, input.value);
+    if (irADestino()) return;
+    mostrarSesion(s);
+    quitarCaratula(true);
+  } catch (e) {
+    input.classList.remove('error'); void input.offsetWidth; input.classList.add('error');
+    err.textContent = e.message || 'Usuario o contraseña incorrectos.';
+    input.value = ''; input.focus();
     setTimeout(() => input.classList.remove('error'), 500);
-  }
+  } finally { btn.disabled = false; btn.textContent = 'Ingresar'; }
 }
 
 function toggleEye() {
@@ -597,12 +605,20 @@ function toggleEye() {
   }
 }
 
-// Si ya accedió en esta sesión, ocultar carátula directamente
-if (sessionStorage.getItem(ACCESS_KEY) === '1') {
-  document.getElementById('accessScreen').remove();
-} else {
-  loadUsers();
-}
+// Al abrir la portada: con sesión vigente se entra directo; si venció, se avisa
+(function iniciarAcceso() {
+  const s = HubSesion.actual();
+  if (s) {
+    if (irADestino()) return;
+    quitarCaratula(false);
+    document.addEventListener('DOMContentLoaded', () => mostrarSesion(s));
+    if (document.readyState !== 'loading') mostrarSesion(s);
+    // Revalida con el servidor (permisos actuales; usuario desactivado → vuelve al ingreso)
+    HubSesion.refrescar().then(n => { if (!n) location.replace(location.pathname + '?expirada=1'); else mostrarSesion(n); });
+    return;
+  }
+  if (PARAMS.has('expirada') || HubSesion.vencida()) document.getElementById('accessError').textContent = 'Tu sesión expiró. Vuelve a ingresar.';
+})();
 // ¿El enlace apunta a una página del propio Hub? (relativo, o del mismo sitio web)
 function esEnlaceInterno(url) {
   const u = String(url || '').trim();
@@ -797,6 +813,19 @@ function renderCards() {
       seccionesOrden.push(h.seccion);
     }
     if (h.herramienta) seccionesMap[h.seccion].links.push({ herramienta:h.herramienta, url:h.enlace });
+  });
+  // Menú según permisos: se quitan los enlaces a módulos que el usuario no puede ver
+  // (solo los «Restringido» de la pestaña Módulos del piloto); una sección sin enlaces visibles no se muestra
+  const sesionMenu = HubSesion.actual();
+  if (sesionMenu) seccionesOrden.slice().forEach(sec => {
+    const cfgS = seccionesMap[sec];
+    const antes = cfgS.links.length;
+    cfgS.links = cfgS.links.filter(l => {
+      if (!esEnlaceInterno(l.url)) return true;
+      const pagina = String(l.url || '').split('?')[0].split('/').pop();
+      return HubSesion.puedeVer(HubSesion.moduloDePagina(pagina), sesionMenu);
+    });
+    if (antes && !cfgS.links.length) seccionesOrden.splice(seccionesOrden.indexOf(sec), 1);
   });
 
   // Filtrar por etiqueta activa
