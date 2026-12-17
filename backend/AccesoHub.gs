@@ -66,6 +66,9 @@ function login_(usuario, clave) {
   // Primera fila ACTIVA con ese usuario (las filas repetidas posteriores no se leen)
   var fila = acc.usuarios.filter(function (x) { return norm_(x['Usuario']) === norm_(u) && norm_(x['Activo']) === 'SI'; })[0];
   if (!fila || !txt_(fila['Contraseña']) || String(fila['Contraseña']).trim() !== String(clave)) {
+    // Usuario inactivo: solo se avisa si la contraseña es la suya (así no se revela qué usuarios existen)
+    var inactivo = acc.usuarios.some(function (x) { return norm_(x['Usuario']) === norm_(u) && norm_(x['Activo']) !== 'SI' && txt_(x['Contraseña']) && String(x['Contraseña']).trim() === String(clave); });
+    if (inactivo) return { ok: false, mensaje: 'Tu usuario está inactivo. Comunícate con el administrador del Hub.' };
     cache.put(kInt, String(intentos + 1), MINUTOS_BLOQUEO * 60);
     return { ok: false, mensaje: 'Usuario o contraseña incorrectos.' };
   }
