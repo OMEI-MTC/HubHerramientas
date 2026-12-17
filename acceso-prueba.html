@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hub de Herramientas · OGAME · MTC · prueba de ingreso</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --red:    #C8102E;
+  --blue:   #0055A5;
+  --blue-dk:#003F7D;
+  --blue-lt:#EEF4FF;
+  --blue-pill: #4A90D9;
+  --white:  #ffffff;
+  --bg:     #F2F2F2;
+  --card:   #ffffff;
+  --border: rgba(0,0,0,0.09);
+  --text:   #1a1a1a;
+  --text-2: #4a5568;
+  --text-3: #8a9ab0;
+  --sans: 'DM Sans', system-ui, sans-serif;
+  --serif: 'DM Serif Display', serif;
+  --r: 12px;
+}
+body { font-family:var(--sans); background:var(--bg); color:var(--text); font-size:14px; line-height:1.5; min-height:100vh; }
+
+/* ── Layout ── */
+.layout { min-height:100vh; display:grid; grid-template-rows:auto 1fr; }
+.main { padding:24px 28px; background:var(--bg); }
+
+/* ── Topbar ── */
+.topbar {
+  background: var(--red);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 28px; min-height: 100px;
+}
+.topbar-brand { display:flex; align-items:center; gap:14px; }
+.topbar-logo { width:52px; height:52px; border-radius:8px; overflow:hidden; flex-shrink:0; box-shadow:0 1px 6px rgba(0,0,0,0.25); }
+.topbar-logo img { width:100%; height:100%; object-fit:cover; display:block; }
+.topbar-name { font-size:28px; font-weight:700; color:var(--white); line-height:1.2; letter-spacing:-0.01em; }
+.topbar-sub  { font-size:14px; color:rgba(255,255,255,0.85); margin-top:3px; font-weight:400; }
+.btn-share {
+  display:flex; align-items:center; gap:7px;
+  background:#003F7D; color:#fff; border:2px solid #003F7D;
+  border-radius:24px; padding:8px 18px;
+  font-family:var(--sans); font-size:15px; font-weight:700;
+  cursor:pointer; white-space:nowrap; transition:background .12s;
+}
+.btn-share:hover { background:#002D5C; border-color:#002D5C; }
+.topbar-acciones { display:flex; align-items:center; gap:10px; }
+.sesion-chip { display:none; align-items:center; gap:10px; background:rgba(0,0,0,0.18); border-radius:24px; padding:6px 14px 6px 6px; }
+.sesion-ini { width:34px; height:34px; border-radius:50%; background:#fff; color:var(--red); font-weight:800; font-size:13px; display:flex; align-items:center; justify-content:center; }
+.sesion-nom { font-size:14px; font-weight:700; color:#fff; line-height:1.25; }
+.sesion-det { font-size:12px; color:rgba(255,255,255,0.9); line-height:1.25; }
+.btn-salir { display:none; background:transparent; color:#fff; border:2px solid #fff; border-radius:24px; padding:8px 18px; font-family:var(--sans); font-size:15px; font-weight:700; cursor:pointer; }
+.btn-salir:hover { background:rgba(255,255,255,0.12); }
+.access-btn:disabled { opacity:.6; cursor:default; }
+
+/* ── Bienvenida ── */
+.home-greeting { font-family:var(--serif); font-size:35px; color:var(--text); margin-bottom:2px; }
+.home-sub-txt  { font-size:18px; color:var(--text-2); margin-bottom:24px; }
+
+/* ── Filtros ── */
+.filters-bar { display:flex; align-items:center; gap:8px; margin-bottom:24px; flex-wrap:wrap; }
+.filter-label { font-size:14px; font-weight:900; color:var(--text-3); letter-spacing:.05em; text-transform:uppercase; }
+.filter-btn { font-size:14px; font-weight:800; padding:5px 14px; border-radius:20px; border:1px solid var(--border); background:var(--white); color:var(--text-2); cursor:pointer; transition:all .12s; font-family:var(--sans); }
+.filter-btn:hover { border-color:var(--red); color:var(--red); }
+.filter-btn.active { background:var(--red); color:#fff; border-color:var(--red); }
+.filter-count { margin-left:auto; font-size:15px; color:var(--text-3); font-weight:500; white-space:nowrap; }
+
+/* ── Separador de grupo ── */
+.group-separator {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 12px;
+  margin: 8px 0 4px;
+}
+.group-separator-title {
+  font-size: 13px; font-weight: 700; color: var(--text-3);
+  text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
+}
+.group-separator-line { flex:1; height:1px; background:var(--border); }
+
+/* ── Cards grid ── */
+.module-list { display:flex; flex-direction:column; gap:0; margin-bottom:20px; }
+
+/* ── Card ── */
+.module-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden; display: flex; flex-direction: column;
+  transition: box-shadow .15s;
+  margin-bottom: 8px;
+}
+.module-card:hover { box-shadow:0 2px 10px rgba(0,0,0,0.07); }
+
+/* Header azul claro con número + título + pills */
+.mc-head {
+  background: #EEF4FF;
+  padding: 10px 18px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-bottom: 1px solid #C8D9F2;
+}
+.mc-head-left { display:flex; align-items:center; gap:10px; }
+.mc-num {
+  font-size: 18px; font-weight: 800; color: var(--blue);
+  line-height: 1; min-width: 20px;
+}
+.mc-num-sep { font-size: 18px; font-weight: 400; color: var(--blue); opacity:.4; }
+.mc-title {
+  font-size: 17px; font-weight: 700; color: var(--blue);
+  line-height: 1.2; letter-spacing: -0.01em;
+}
+
+/* Pills: corte fondo sólido azul claro, freq solo borde */
+.mc-pills { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.pill-date {
+  display: inline-flex; align-items:center; gap:5px;
+  background: var(--blue-pill);
+  color: var(--white);
+  font-size: 13px; font-weight:700;
+  padding: 4px 12px; border-radius:20px;
+}
+.pill-freq {
+  display: inline-flex;
+  font-size: 12px; font-weight:600;
+  color: var(--blue-pill);
+  padding: 4px 12px; border-radius:20px;
+  background: transparent;
+  border: 1.5px solid var(--blue-pill);
+}
+.freshness { width:6px; height:6px; border-radius:50%; display:inline-block; }
+.f-ok   { background:#4ade80; }
+.f-warn { background:#fb923c; }
+.f-na   { background:rgba(0,0,0,0.2); }
+
+/* Body horizontal: 3 zonas iguales */
+.mc-body-row { display:grid; grid-template-columns:1fr 1fr 1fr; min-height:130px; }
+.mc-desc-col {
+  padding: 16px 20px;
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; justify-content: flex-start;
+}
+.mc-desc-label { font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
+.mc-desc { font-size:13px; color:var(--text-2); line-height:1.55; }
+
+/* Zona KPIs — columna central */
+.mc-kpis-zone {
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; justify-content: center;
+}
+.mc-kpis-label {
+  font-size:11px; font-weight:700; color:var(--text-3);
+  text-transform:uppercase; letter-spacing:.06em;
+  padding: 10px 14px 6px;
+}
+.mc-kpis { display:grid; grid-template-columns:1fr 1fr; flex:1; }
+.mc-kpi {
+  padding:10px 14px;
+  border-right:1px solid var(--border);
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:flex-start; gap:8px;
+}
+.mc-kpi:nth-child(2n)        { border-right:none; }
+.mc-kpi:nth-last-child(-n+2) { border-bottom:none; }
+.mc-kpi-icon { width:28px; height:28px; object-fit:contain; flex-shrink:0; }
+.mc-kpi-val { font-size:20px; font-weight:800; color:var(--text); line-height:1.1; }
+.mc-kpi-lbl { font-size:11px; color:var(--text-3); margin-top:3px; line-height:1.3; }
+/* Recuadro con varios indicadores (columna «Celda» de la hoja KPIS) */
+.mc-kpi-centro { align-items:center; }   /* en tarjetas con agrupados, los recuadros simples se centran en su alto */
+.mc-kpi-multi { flex-direction:column; gap:6px; padding:8px 14px; }
+.mc-kpi-sub { display:flex; align-items:center; gap:8px; }
+.mc-kpi-multi .mc-kpi-icon { width:22px; height:22px; }
+.mc-kpi-multi .mc-kpi-val { font-size:16px; }
+.mc-kpi-multi .mc-kpi-lbl { margin-top:1px; font-size:10.5px; }
+
+/* Zona Herramientas — columna derecha */
+.mc-links-zone {
+  padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 7px; justify-content: center;
+}
+.mc-links-label { font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
+.mc-links { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+.mc-btn { font-size:13px; font-weight:700; padding:7px 14px; border-radius:20px; border:1px solid var(--border); color:var(--text-2); cursor:pointer; background:var(--bg); font-family:var(--sans); text-decoration:none; display:inline-block; transition:background .12s, color .12s; text-align:center; white-space:nowrap; }
+.mc-btn:hover { background:#1a1a1a; color:#fff; border-color:#1a1a1a; }
+.mc-btn.primary { background:#1D9E75; color:#fff; border-color:#1D9E75; }
+.mc-btn.primary:hover { background:#0F6E56; border-color:#0F6E56; }
+.mc-btn.registro { background:#0055A5; color:#fff; border-color:#0055A5; }
+.mc-btn.registro:hover { background:#002D5C; border-color:#002D5C; }
+.mc-btn.disabled { opacity:.4; cursor:default; pointer-events:none; }
+
+/* ── Evaluaciones ── */
+.module-card.pub-module { grid-column:1/-1; }
+.pub-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.eval-group { margin-bottom:28px; margin-top:8px; }
+.eval-group-title {
+  font-size:18px; font-weight:800; color:var(--text);
+  margin-bottom:12px; padding-bottom:0;
+  border-bottom:none;
+  display:flex; align-items:center; gap:10px;
+  text-transform:uppercase; letter-spacing:.02em;
+}
+.eval-group-title::before { content:''; width:14px; height:14px; border-radius:50%; background:var(--blue); display:inline-block; flex-shrink:0; }
+.eval-group-title.preprint::before { background:#BA7517; }
+.eval-item {
+  background: var(--card);
+  border: 1px solid #8FAADC;
+  border-radius: var(--r);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  transition: border-color .15s, box-shadow .15s;
+}
+.eval-item:hover { border-color:rgba(0,85,165,0.4); box-shadow:0 3px 12px rgba(0,0,0,0.07); }
+.eval-item-head {
+  background: var(--white);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.eval-item-nombre { font-size:14px; font-weight:700; color: var(--blue); line-height:1.3; flex:1; }
+.eval-item-tipo-badge {
+  font-size:10px; font-weight:700;
+  background:#DBEAFE; color:#1E40AF;
+  padding:3px 10px; border-radius:20px; white-space:nowrap; flex-shrink:0;
+  border: none);
+}
+.eval-item-body { padding:10px 14px; font-size:12px; color:var(--text-2); line-height:1.5; flex:1; }
+.eval-item-footer { padding:8px 14px; border-top:1px solid var(--border); }
+.eval-item-link {
+  background:#1D9E75; color:#fff; border:none;
+  border-radius:20px; padding:5px 14px;
+  font-size:12px; font-weight:600; white-space:nowrap;
+  cursor:pointer; text-decoration:none; display:inline-block;
+  font-family:var(--sans); transition:background .12s;
+}
+.eval-item-link:hover { background:#0F6E56; }
+
+
+/* ── Evaluaciones flat (sin card) ── */
+.eval-section { grid-column:1/-1; padding:0; }
+.eval-section-desc { font-size:15px; color:var(--text-2); line-height:1.6; margin-bottom:16px; }
+
+/* Grupo (Publicado / Pre-publicado) */
+.eval-group-flat { margin-bottom:20px; }
+.eval-group-flat-title {
+  font-size:14px; font-weight:800; color:var(--text);
+  text-transform:uppercase; letter-spacing:.06em;
+  display:flex; align-items:center; gap:8px;
+  margin-bottom:10px;
+}
+.eval-group-flat-title .dot { width:10px; height:10px; border-radius:50%; background:var(--blue); flex-shrink:0; }
+.eval-group-flat-title .dot.amber { background:#BA7517; }
+
+/* Eval card — igual que module-card */
+.eval-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+  margin-bottom: 8px;
+  transition: box-shadow .15s;
+}
+.eval-card:hover { box-shadow:0 2px 10px rgba(0,0,0,0.07); }
+
+/* Encabezado azul igual que mc-head */
+.eval-card-head {
+  background: #EEF4FF;
+  padding: 10px 18px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-bottom: 1px solid #C8D9F2;
+}
+.eval-card-head-left { display:flex; align-items:center; gap:10px; }
+.eval-card-num { font-size:16px; font-weight:800; color:var(--blue); line-height:1; }
+.eval-card-num-sep { font-size:16px; font-weight:400; color:var(--blue); opacity:.4; }
+.eval-card-nombre { font-size:15px; font-weight:700; color:var(--blue); line-height:1.25; }
+.eval-card-badges { display:flex; gap:6px; align-items:center; flex-wrap:wrap; flex-shrink:0; }
+.eval-badge-entidad { font-size:11px; font-weight:600; background:#DBEAFE; color:#1E40AF; padding:3px 10px; border-radius:20px; }
+.eval-badge-tipo    { font-size:11px; font-weight:600; padding:3px 10px; border-radius:20px; }
+.eval-badge-impacto   { background:#DCFCE7; color:#166534; }
+.eval-badge-exante    { background:#FEF9C3; color:#854D0E; }
+.eval-badge-resultado { background:#EDE9FE; color:#5B21B6; }
+.eval-badge-proceso   { background:#DBEAFE; color:#1E40AF; }
+.eval-badge-default   { background:#F3F4F6; color:#374151; }
+
+/* Body: 2 zonas — descripción+botón | KPIs 2 columnas */
+.eval-card-body { display:grid; grid-template-columns:1fr 2fr; min-height:110px; }
+.eval-desc-col {
+  padding: 14px 18px;
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction:column; gap:12px;
+}
+.eval-desc-label { font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:.06em; }
+.eval-desc-text { font-size:13px; color:var(--text-2); line-height:1.55; flex:1; }
+
+/* KPIs zona derecha: grid 2 columnas */
+.eval-kpis-zone {
+  display: grid; grid-template-columns:1fr 1fr;
+}
+.eval-kpi-row {
+  display: flex; align-items:center; justify-content:space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  gap: 10px;
+}
+.eval-kpi-row:nth-child(2n) { border-right:none; }
+.eval-kpi-row:nth-last-child(-n+2) { border-bottom:none; }
+.eval-kpi-lbl { font-size:12px; color:var(--text-2); flex:1; line-height:1.3; }
+.eval-kpi-box {
+  background: #F0F2F5; border-radius:8px;
+  padding: 6px 10px; text-align:center;
+  min-width: 70px; flex-shrink:0;
+}
+.eval-kpi-box-val  { font-size:18px; font-weight:800; color:var(--text); line-height:1.1; }
+.eval-kpi-box-unit { font-size:10px; color:var(--text-3); margin-top:2px; line-height:1.2; }
+.eval-link-btn {
+  background:#1D9E75; color:#fff; border:none;
+  border-radius:20px; padding:8px 18px;
+  font-size:13px; font-weight:700; white-space:nowrap;
+  cursor:pointer; text-decoration:none; display:inline-block;
+  font-family:var(--sans); transition:background .12s; align-self:flex-start;
+}
+.eval-link-btn:hover { background:#0F6E56; }
+
+/* ── Loading ── */
+.hub-loading { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-3); padding:20px 0; }
+.spin { width:14px; height:14px; border:2px solid var(--border); border-top-color:var(--red); border-radius:50%; animation:spin .7s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.debug-box { background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:12px; font-size:11px; font-family:monospace; color:var(--text-2); margin-top:12px; white-space:pre-wrap; display:none; }
+
+/* ── Carátula de acceso ── */
+#accessScreen {
+  position: fixed; inset: 0; z-index: 9999;
+  background: #0A0E1A;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+/* Mitad izquierda — imagen */
+.access-img-side {
+  position: relative;
+  overflow: hidden;
+}
+.access-img-side img {
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: center;
+  display: block;
+}
+.access-img-overlay {
+  position: absolute; inset: 0;
+  background: linear-gradient(to right, rgba(10,14,26,0.15), rgba(10,14,26,0.55));
+}
+/* Mitad derecha — formulario */
+.access-form-side {
+  background: #0A0E1A;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 48px 40px;
+  position: relative;
+}
+.access-bg-stripe {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 3px;
+  background: var(--red);
+}
+.access-card {
+  width: 100%; max-width: 380px;
+  display: flex; flex-direction: column; align-items: center; gap: 0;
+}
+.access-logo-wrap {
+  width: 64px; height: 64px;
+  border-radius: 14px; overflow: hidden;
+  box-shadow: 0 4px 20px rgba(200,16,46,0.35);
+  margin-bottom: 20px; flex-shrink: 0;
+}
+.access-logo-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.access-title {
+  font-size: 22px; font-weight: 800; color: #fff;
+  letter-spacing: -0.02em; text-align: center; line-height: 1.2;
+  margin-bottom: 6px;
+}
+.access-sub {
+  font-size: 13px; color: rgba(255,255,255,0.45);
+  text-align: center; line-height: 1.5; margin-bottom: 36px;
+}
+.access-label {
+  font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.5);
+  text-transform: uppercase; letter-spacing: .08em;
+  align-self: flex-start; margin-bottom: 8px; width: 100%;
+}
+.access-input-wrap {
+  width: 100%; position: relative; margin-bottom: 12px;
+}
+.access-input {
+  width: 100%;
+  background: rgba(255,255,255,0.06);
+  border: 1.5px solid rgba(255,255,255,0.12);
+  border-radius: 10px;
+  padding: 13px 46px 13px 16px;
+  font-size: 15px; color: #fff;
+  font-family: var(--sans);
+  outline: none;
+  transition: border-color .2s;
+  letter-spacing: .03em;
+}
+.access-input::placeholder { color: rgba(255,255,255,0.25); }
+.access-input:focus { border-color: var(--red); }
+.access-input.error { border-color: #ef4444; animation: shake .35s ease; }
+@keyframes shake {
+  0%,100%{transform:translateX(0)}
+  20%{transform:translateX(-6px)}
+  40%{transform:translateX(6px)}
+  60%{transform:translateX(-4px)}
+  80%{transform:translateX(4px)}
+}
+.access-eye {
+  position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer;
+  color: rgba(255,255,255,0.35); padding: 4px;
+  display: flex; align-items: center;
+}
+.access-eye:hover { color: rgba(255,255,255,0.7); }
+.access-error {
+  font-size: 12px; color: #f87171;
+  align-self: flex-start; margin-bottom: 16px;
+  min-height: 16px; width: 100%;
+}
+.access-btn {
+  width: 100%;
+  background: var(--red);
+  color: #fff; border: none; border-radius: 10px;
+  padding: 14px; font-size: 15px; font-weight: 700;
+  font-family: var(--sans); cursor: pointer;
+  transition: background .15s, transform .1s;
+  letter-spacing: .01em;
+}
+.access-btn:hover { background: #a50d25; }
+.access-btn:active { transform: scale(.98); }
+.access-footer {
+  position: absolute; bottom: 20px;
+  font-size: 11px; color: rgba(255,255,255,0.2);
+  text-align: center; letter-spacing: .03em;
+}
+@media (max-width: 700px) {
+  #accessScreen { grid-template-columns: 1fr; }
+  .access-img-side { display: none; }
+}
+
+@media (max-width:700px) {
+  .pub-grid { grid-template-columns:1fr; }
+}
+@media (max-width:960px) {
+  .mc-body-row { grid-template-columns:1fr; }
+  .mc-desc-col  { border-right:none; border-bottom:1px solid var(--border); }
+  .mc-kpis-zone { border-right:none; border-bottom:1px solid var(--border); }
+  .mc-links { grid-template-columns:1fr 1fr; }
+  .topbar { padding:12px 18px; min-height:auto; gap:10px; flex-wrap:wrap; }
+  .main { padding:16px; }
+}
+</style>
+<script src="assets/hub-sesion.js"></script>
+</head>
+<body>
+<div id="accessScreen">
+  <div class="access-img-side">
+    <img src="assets/img/frontismtc.jpeg" alt="Ministerio de Transportes y Comunicaciones">
+    <div class="access-img-overlay"></div>
+  </div>
+  <div class="access-form-side">
+    <div class="access-bg-stripe"></div>
+    <div class="access-card">
+      <div class="access-logo-wrap"><img src="assets/img/mtc.jpg" alt="Logo MTC"></div>
+      <div class="access-title">Hub de Herramientas · OGAME</div>
+      <div class="access-sub">Oficina General de Articulación,<br>Monitoreo y Evaluación de Impacto</div>
+      <div class="access-label">Usuario</div>
+      <div class="access-input-wrap" style="margin-bottom:16px">
+        <input class="access-input" id="accessUser" type="text"
+               placeholder="Ej: OGAME-1"
+               onkeydown="if(event.key==='Enter')document.getElementById('accessInput').focus()">
+      </div>
+      <div class="access-label">Contraseña</div>
+      <div class="access-input-wrap">
+        <input class="access-input" id="accessInput" type="password"
+               placeholder="••••••••"
+               onkeydown="if(event.key==='Enter')checkAccess()">
+        <button class="access-eye" id="eyeBtn" onclick="toggleEye()" tabindex="-1" aria-label="Mostrar contraseña">
+          <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+      </div>
+      <div class="access-error" id="accessError"></div>
+      <button class="access-btn" id="accessBtn" onclick="checkAccess()">Ingresar</button>
+    </div>
+    <div class="access-footer">MTC · OGAME · Uso interno</div>
+  </div>
+</div>
+
+<div class="layout">
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="topbar-logo"><img src="assets/img/mtc.jpg" alt="Logo MTC"></div>
+      <div>
+        <div class="topbar-name">Hub de Herramientas · OGAME</div>
+        <div class="topbar-sub">Oficina General de Articulación, Monitoreo, y Evaluación de Impacto</div>
+      </div>
+    </div>
+    <div class="topbar-acciones">
+    <div class="sesion-chip" id="sesionChip"><div class="sesion-ini" id="sesionIni" aria-hidden="true"></div><div><div class="sesion-nom" id="sesionNom"></div><div class="sesion-det" id="sesionDet"></div></div></div>
+    <button class="btn-salir" id="btnSalir" onclick="HubSesion.salir()">Salir</button>
+    <button class="btn-share" onclick="shareHub()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+      <span id="shareLabel">Compartir enlace</span>
+    </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="home-greeting" id="homeGreeting">Bienvenida/o</div>
+    <div id="homeLoadingMsg">
+      <span class="hub-loading"><span class="spin"></span> Cargando configuración desde Google Sheets…</span>
+    </div>
+
+    <div id="homeContent" style="display:none">
+      <div class="home-sub-txt">Selecciona una herramienta para acceder a la información.</div>
+
+      <div class="filters-bar" id="filtersBar">
+        <span class="filter-label">Filtrar:</span>
+        <button class="filter-btn active" onclick="setFilter('TODAS',this)">Todas</button>
+        <span id="filterBtns"></span>
+        <span class="filter-count" id="filterCount"></span>
+      </div>
+
+      <div class="module-list" id="moduleList"></div>
+    </div>
+
+    <div class="debug-box" id="debugBox"></div>
+  </main>
+</div>
+
+<script>
+// ── Acceso: ingreso único del Hub (contraseña verificada en el Apps Script «Acceso al Hub») ──
+const PARAMS = new URLSearchParams(location.search);
+
+function mostrarSesion(s) {
+  const x = s.sesion;
+  const ini = String(x.nombre || x.usuario).split(/\s+/).filter(w => w && !/\.$/.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  document.getElementById('sesionIni').textContent = ini;
+  document.getElementById('sesionNom').textContent = x.nombre || x.usuario;
+  document.getElementById('sesionDet').textContent = [x.unidad, x.rol].filter(Boolean).join(' · ');
+  document.getElementById('sesionChip').style.display = 'flex';
+  document.getElementById('btnSalir').style.display = 'inline-block';
+  document.getElementById('homeGreeting').textContent = 'Bienvenida/o' + (x.saludo ? ', ' + x.saludo : '');
+  if (DATA.herramientas.length) renderCards();
+}
+function quitarCaratula(animada) {
+  const screen = document.getElementById('accessScreen');
+  if (!screen) return;
+  if (!animada) { screen.remove(); return; }
+  screen.style.transition = 'opacity .4s ease'; screen.style.opacity = '0';
+  setTimeout(() => screen.remove(), 400);
+}
+// Tras ingresar: si se llegó desde el enlace de un módulo, volver a él
+function irADestino() {
+  const v = HubSesion.destinoSeguro(PARAMS.get('volver'));
+  if (v) { location.replace(v); return true; }
+  if (PARAMS.has('volver') || PARAMS.has('expirada')) history.replaceState(null, '', location.pathname);
+  return false;
+}
+
+async function checkAccess() {
+  const user = document.getElementById('accessUser').value.trim();
+  const input = document.getElementById('accessInput');
+  const err = document.getElementById('accessError');
+  const btn = document.getElementById('accessBtn');
+  err.textContent = '';
+  if (!user || !input.value) { err.textContent = 'Escribe tu usuario y tu contraseña.'; return; }
+  btn.disabled = true; btn.textContent = 'Ingresando…';
+  try {
+    const s = await HubSesion.ingresar(user, input.value);
+    if (irADestino()) return;
+    mostrarSesion(s);
+    quitarCaratula(true);
+  } catch (e) {
+    input.classList.remove('error'); void input.offsetWidth; input.classList.add('error');
+    err.textContent = e.message || 'Usuario o contraseña incorrectos.';
+    input.value = ''; input.focus();
+    setTimeout(() => input.classList.remove('error'), 500);
+  } finally { btn.disabled = false; btn.textContent = 'Ingresar'; }
+}
+
+function toggleEye() {
+  const input = document.getElementById('accessInput');
+  const icon  = document.getElementById('eyeIcon');
+  if (input.type === 'password') {
+    input.type = 'text';
+    icon.innerHTML = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/>';
+  } else {
+    input.type = 'password';
+    icon.innerHTML = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+  }
+}
+
+// Al abrir la portada: con sesión vigente se entra directo; si venció, se avisa
+(function iniciarAcceso() {
+  const s = HubSesion.actual();
+  if (s) {
+    if (irADestino()) return;
+    quitarCaratula(false);
+    document.addEventListener('DOMContentLoaded', () => mostrarSesion(s));
+    if (document.readyState !== 'loading') mostrarSesion(s);
+    // Revalida con el servidor (permisos actuales; usuario desactivado → vuelve al ingreso)
+    HubSesion.refrescar().then(n => { if (!n) location.replace(location.pathname + '?expirada=1'); else mostrarSesion(n); });
+    return;
+  }
+  if (PARAMS.has('expirada') || HubSesion.vencida()) document.getElementById('accessError').textContent = 'Tu sesión expiró. Vuelve a ingresar.';
+})();
+// ¿El enlace apunta a una página del propio Hub? (relativo, o del mismo sitio web)
+function esEnlaceInterno(url) {
+  const u = String(url || '').trim();
+  if (!/^[a-z]+:\/\//i.test(u)) return true;               // relativo: "puentes.html"
+  try { return new URL(u).host === window.location.host; }  // absoluto del mismo sitio
+  catch (e) { return false; }
+}
+const SHEET_URL     = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTbK_4P2lWh6RGL2Z7hP_qdP1Q2prpXFw_1TV4xlxKeY2z6h-21i4gzhahEL22iCJW--oz81SPNyPY7/pub?gid=647280895&single=true&output=tsv';
+const KPIS_SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTbK_4P2lWh6RGL2Z7hP_qdP1Q2prpXFw_1TV4xlxKeY2z6h-21i4gzhahEL22iCJW--oz81SPNyPY7/pub?gid=149753430&single=true&output=tsv';
+const PUB_SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTbK_4P2lWh6RGL2Z7hP_qdP1Q2prpXFw_1TV4xlxKeY2z6h-21i4gzhahEL22iCJW--oz81SPNyPY7/pub?gid=1920445386&single=true&output=tsv';
+const PROXIES = [
+  u => u,
+  u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+  u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`
+];
+
+let DATA = { herramientas:[], kpis:[], meta:{}, publicaciones:[] };
+let activeFilter = 'TODAS';
+
+async function loadSheet() {
+  let lastErr = null;
+  for (const proxyFn of PROXIES) {
+    try {
+      const url = proxyFn(SHEET_URL);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch(url, { cache:'no-store', signal:ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      if (!text || text.length < 20) throw new Error('Respuesta vacía');
+      debug('RAW herramientas:\n' + text.substring(0,300));
+      parseHerramientas(text);
+      buildUI();
+      return;
+    } catch(e) { lastErr = e; debug('Proxy falló: ' + e.message); }
+  }
+  document.getElementById('homeLoadingMsg').innerHTML =
+    `<span style="color:#C8102E;font-size:13px;">⚠ No se pudo cargar el Sheet.<br><small>Error: ${lastErr?.message}</small></span>`;
+}
+
+async function loadKpis() {
+  for (const proxyFn of PROXIES) {
+    try {
+      const res = await fetch(proxyFn(KPIS_SHEET_URL), { cache:'no-store' });
+      if (!res.ok) continue;
+      const text = await res.text();
+      parseKpis(text);
+      return;
+    } catch(e) { continue; }
+  }
+  debug('KPIs no cargados');
+}
+
+function parseHerramientas(raw) {
+  // Columns: Sección | Descripción | Etiqueta | Herramientas | Enlaces
+  // Merged cells: Sección, Descripción, Etiqueta repeat per link row
+  DATA.herramientas = [];
+  const lines = raw.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
+  let lastSeccion='', lastDescripcion='', lastEtiqueta='';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const cols = line.split('\t').map(c=>(c||'').trim().replace(/^"|"$/g,''));
+    const [seccion, descripcion, etiqueta, herramienta, enlace] = cols;
+    if (seccion === 'Sección') continue;
+    if (seccion)     lastSeccion     = seccion;
+    if (descripcion) lastDescripcion = descripcion;
+    if (etiqueta)    lastEtiqueta    = etiqueta;
+    if (!lastSeccion) continue;
+    if (herramienta) {
+      DATA.herramientas.push({ seccion:lastSeccion, descripcion:lastDescripcion, etiqueta:lastEtiqueta, herramienta, enlace:enlace||'' });
+    } else if (seccion) {
+      // Sección sin herramientas (ej: Evaluaciones) — agregar entrada vacía para que aparezca
+      DATA.herramientas.push({ seccion:lastSeccion, descripcion:lastDescripcion, etiqueta:lastEtiqueta, herramienta:'', enlace:'' });
+    }
+  }
+  debug(`Parsed herramientas: ${DATA.herramientas.length} filas`);
+}
+
+function parseKpis(raw) {
+  // Columns: Sección | Periodicidad | Corte | Variable | Valor | Unidad | Icono | Celda
+  // Celda (opcional): filas consecutivas de una sección con el mismo valor se muestran juntas en un solo recuadro
+  // Sección, Periodicidad y Corte pueden tener celdas combinadas → recordamos el último valor válido
+  DATA.kpis = [];
+  DATA.meta = {};
+  const lines = raw.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
+  let lastSeccion = '';
+  let lastPeriodicidad = 'No aplica';
+  let lastCorte = '';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const cols = line.split('\t').map(c=>(c||'').trim().replace(/^"|"$/g,''));
+    const [seccion, periodicidad, corte, variable, valor, unidad, icono, celda] = cols;
+    // Skip header
+    if (seccion === 'Sección') continue;
+    // Update last known values if non-empty
+    if (seccion) lastSeccion = seccion;
+    if (periodicidad) lastPeriodicidad = periodicidad;
+    if (corte) lastCorte = corte;
+    if (!lastSeccion) continue;
+    // Store meta per section — first occurrence wins
+    if (!DATA.meta[lastSeccion]) DATA.meta[lastSeccion] = { periodicidad:lastPeriodicidad, corte:lastCorte };
+    // Only push KPI if variable exists
+    if (variable) DATA.kpis.push({ seccion:lastSeccion, variable, valor:valor||'', unidad:unidad||'', icono:icono||'', celda:celda||'' });
+  }
+  debug(`Parsed kpis: ${DATA.kpis.length} filas, meta: ${Object.keys(DATA.meta).length} secciones`);
+}
+
+async function buildUI() {
+  document.getElementById('homeLoadingMsg').style.display = 'none';
+  document.getElementById('homeContent').style.display = 'block';
+  if (DATA.herramientas.length === 0) {
+    document.getElementById('moduleList').innerHTML = '<p style="color:#C8102E;font-size:13px;">⚠ Se cargó el Sheet pero no se encontraron datos.</p>';
+    document.getElementById('debugBox').style.display = 'block';
+    return;
+  }
+  await Promise.all([loadKpis(), loadPublicaciones()]);
+  buildFilterBtns();
+  renderCards();
+}
+
+async function loadPublicaciones() {
+  try {
+    for (const proxyFn of PROXIES) {
+      try {
+        const res = await fetch(proxyFn(PUB_SHEET_URL), { cache:'no-store' });
+        if (!res.ok) continue;
+        const text = await res.text();
+        parsePublicaciones(text);
+        return;
+      } catch(e) { continue; }
+    }
+  } catch(e) { debug('Pub error: ' + e.message); }
+}
+
+function parsePublicaciones(raw) {
+  // Columns: Nombre | Entidad | Tipo | Estado | Enlace | Descripción | Variable | Valor | Unidad | Icono
+  // Merged cells: Nombre, Entidad, Tipo, Estado, Enlace, Descripción repeat per KPI row
+  DATA.publicaciones = [];
+  const lines = raw.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
+  let lastNombre='', lastEntidad='', lastTipo='', lastEstado='', lastEnlace='', lastDesc='';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const cols = line.split('\t').map(c=>(c||'').trim().replace(/^"|"$/g,''));
+    const [nombre, entidad, tipo, estado, enlace, descripcion, variable, valor, unidad, icono] = cols;
+    // Skip header
+    if (nombre === 'Nombre') continue;
+    // Update last known values if non-empty
+    if (nombre)      lastNombre  = nombre;
+    if (entidad)     lastEntidad = entidad;
+    if (tipo)        lastTipo    = tipo;
+    if (estado)      lastEstado  = estado;
+    if (enlace)      lastEnlace  = enlace;
+    if (descripcion) lastDesc    = descripcion;
+    if (!lastNombre) continue;
+    // Find or create publicacion entry
+    let pub = DATA.publicaciones.find(p => p.nombre === lastNombre);
+    if (!pub) {
+      pub = { nombre:lastNombre, entidad:lastEntidad, tipo:lastTipo, estado:lastEstado, enlace:lastEnlace, descripcion:lastDesc, kpis:[] };
+      DATA.publicaciones.push(pub);
+    }
+    // Add KPI if variable exists
+    if (variable) pub.kpis.push({ variable, valor:valor||'', unidad:unidad||'', icono:icono||'' });
+  }
+  debug('Publicaciones: ' + DATA.publicaciones.length);
+}
+
+function buildFilterBtns() {
+  const etiquetas = [...new Set(DATA.herramientas.map(h=>h.etiqueta).filter(Boolean))];
+  document.getElementById('filterBtns').innerHTML = etiquetas.map(f =>
+    `<button class="filter-btn" onclick="setFilter('${f}',this)">${f}</button>`
+  ).join('');
+}
+
+function setFilter(val, btn) {
+  activeFilter = val;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCards();
+}
+
+function renderCards() {
+  const list = document.getElementById('moduleList');
+  list.innerHTML = '';
+
+  // Agrupar herramientas por sección (unique) manteniendo orden de aparición
+  const seccionesMap = {};
+  const seccionesOrden = [];
+  DATA.herramientas.forEach(h => {
+    if (!seccionesMap[h.seccion]) {
+      seccionesMap[h.seccion] = { seccion:h.seccion, descripcion:h.descripcion, periodicidad:h.periodicidad, corte:h.corte, etiqueta:h.etiqueta, links:[] };
+      seccionesOrden.push(h.seccion);
+    }
+    if (h.herramienta) seccionesMap[h.seccion].links.push({ herramienta:h.herramienta, url:h.enlace });
+  });
+  // Menú según permisos: se quitan los enlaces a módulos que el usuario no puede ver
+  // (solo los «Restringido» de la pestaña Módulos del piloto); una sección sin enlaces visibles no se muestra
+  const sesionMenu = HubSesion.actual();
+  if (sesionMenu) seccionesOrden.slice().forEach(sec => {
+    const cfgS = seccionesMap[sec];
+    const antes = cfgS.links.length;
+    cfgS.links = cfgS.links.filter(l => {
+      if (!esEnlaceInterno(l.url)) return true;
+      const pagina = String(l.url || '').split('?')[0].split('/').pop();
+      return HubSesion.puedeVer(HubSesion.moduloDePagina(pagina), sesionMenu);
+    });
+    if (antes && !cfgS.links.length) seccionesOrden.splice(seccionesOrden.indexOf(sec), 1);
+  });
+
+  // Filtrar por etiqueta activa
+  const filteredSecciones = seccionesOrden.filter(s => {
+    if (activeFilter === 'TODAS') return true;
+    return (seccionesMap[s].etiqueta||'').toUpperCase() === activeFilter.toUpperCase();
+  });
+
+  // Agrupar por etiqueta
+  const grupos = {};
+  const orden  = [];
+  filteredSecciones.forEach(s => {
+    const key = seccionesMap[s].etiqueta || 'Otros';
+    if (!grupos[key]) { grupos[key] = []; orden.push(key); }
+    grupos[key].push(seccionesMap[s]);
+  });
+
+  let cardIndex = 1;
+
+  orden.forEach(grupo => {
+    const sep = document.createElement('div');
+    sep.className = 'group-separator';
+    sep.innerHTML = `<span class="group-separator-title">${grupo}</span><span class="group-separator-line"></span>`;
+    list.appendChild(sep);
+
+    grupos[grupo].forEach(cfg => {
+      const kpis  = DATA.kpis.filter(k=>k.seccion===cfg.seccion);
+      const links = cfg.links;
+
+      const meta = DATA.meta[cfg.seccion] || {};
+      const showFreq  = meta.periodicidad && meta.periodicidad !== 'No aplica';
+      const pillsHtml = `<div class="mc-pills">
+        ${showFreq  ? `<span class="pill-freq">${meta.periodicidad}</span>` : ''}
+      </div>`;
+
+      // Agrupa en un mismo recuadro las filas consecutivas con el mismo valor en «Celda»
+      const kpiCeldas = [];
+      kpis.forEach(k => {
+        const ult = kpiCeldas[kpiCeldas.length-1];
+        if (k.celda && ult && ult[0].celda === k.celda) ult.push(k); else kpiCeldas.push([k]);
+      });
+      const kpiItem = k => `
+            <img class="mc-kpi-icon" src="${rutaIcono(k.icono || kpiIcon(k.variable))}" alt="" onerror="this.style.display='none'">
+            <div><div class="mc-kpi-val">${fmtVal(k.valor,k.unidad)}</div><div class="mc-kpi-lbl">${k.variable}</div></div>`;
+      const kpiHtml = kpis.length ? `<div class="mc-kpis">
+        ${kpiCeldas.slice(0,5).map(c => c.length === 1
+          ? `<div class="mc-kpi${kpiCeldas.some(x=>x.length>1) ? ' mc-kpi-centro' : ''}">${kpiItem(c[0])}</div>`
+          : `<div class="mc-kpi mc-kpi-multi">${c.map(k=>`<div class="mc-kpi-sub">${kpiItem(k)}</div>`).join('')}</div>`
+        ).join('')}
+      </div>` : '';
+
+      const linksHtml = links.map(l => {
+        const pending = !l.url || l.url.toLowerCase()==='pendiente';
+        const primary = /tablero|visor/i.test(l.herramienta);
+        const registro = /registr/i.test(l.herramienta);
+        if (pending) return `<span class="mc-btn disabled">${l.herramienta}</span>`;
+        // Páginas del propio Hub (enlace relativo como "hoja-de-ruta.html" o del mismo sitio):
+        // se abren en la misma pestaña. Enlaces externos (Power BI, Drive, formularios): pestaña nueva.
+        const interno = esEnlaceInterno(l.url);
+        const destino = interno ? '' : ' target="_blank" rel="noopener"';
+        const flecha  = interno ? '' : ' ↗';
+        if (registro) return `<a class="mc-btn registro" href="${l.url}"${destino}>${l.herramienta}</a>`;
+        return `<a class="mc-btn${primary?' primary':''}" href="${l.url}"${destino}>${l.herramienta}${flecha}</a>`;
+      }).join('');
+
+      const card = document.createElement('div');
+      card.dataset.etiqueta = cfg.etiqueta || '';
+
+      if (cfg.seccion === 'Evaluaciones' || cfg.seccion === 'Publicaciones' || cfg.seccion === 'Evaluaciones ') {
+        // Flat layout — no card wrapper
+        card.className = 'eval-section';
+        const grupos2 = {};
+        DATA.publicaciones.forEach(p => {
+          const key = p.estado || 'Otro';
+          if (!grupos2[key]) grupos2[key] = [];
+          grupos2[key].push(p);
+        });
+        const gruposHtml = Object.keys(grupos2).map(estado => {
+          let evalIdx = 1;
+          return `
+          <div class="eval-group-flat">
+            <div class="eval-group-flat-title">
+              <span class="dot${estado.toLowerCase().includes('pre') ? ' amber' : ''}"></span>
+              ${estado}
+            </div>
+            ${grupos2[estado].map(p => {
+              const kpisHtml = p.kpis && p.kpis.length ? p.kpis.slice(0,6).map(k=>`
+                <div class="eval-kpi-row">
+                  <div class="eval-kpi-lbl">${k.variable}</div>
+                  <div class="eval-kpi-box">
+                    <div class="eval-kpi-box-val">${fmtVal(k.valor,k.unidad)}</div>
+                    <div class="eval-kpi-box-unit">${k.unidad}</div>
+                  </div>
+                </div>`).join('') : '<div style="padding:14px;font-size:12px;color:var(--text-3)">Sin indicadores</div>';
+              const html = `
+                <div class="eval-card">
+                  <div class="eval-card-head">
+                    <div class="eval-card-head-left">
+                      <span class="eval-card-num">${evalIdx}</span>
+                      <span class="eval-card-num-sep">|</span>
+                      <div class="eval-card-nombre">${p.nombre}</div>
+                    </div>
+                    <div class="eval-card-badges">
+                      ${p.entidad ? `<span class="eval-badge-entidad">${p.entidad}</span>` : ''}
+                      ${p.tipo    ? `<span class="eval-badge-tipo ${tipoBadgeClass(p.tipo)}">${p.tipo}</span>` : ''}
+                    </div>
+                  </div>
+                  <div class="eval-card-body">
+                    <div class="eval-desc-col">
+                      <div class="eval-desc-label">Descripción</div>
+                      ${p.descripcion ? `<div class="eval-desc-text">${p.descripcion}</div>` : ''}
+                      ${p.enlace ? `<a class="eval-link-btn" href="${p.enlace}" target="_blank" rel="noopener">Ver publicación ↗</a>` : '<span style="font-size:11px;color:var(--text-3)">Sin enlace</span>'}
+                    </div>
+                    <div class="eval-kpis-zone">${kpisHtml}</div>
+                  </div>
+                </div>`;
+              evalIdx++;
+              return html;
+            }).join('')}
+          </div>`;
+        }).join('');
+
+        card.innerHTML = `
+          ${cfg.descripcion ? `<p class="eval-section-desc">${cfg.descripcion}</p>` : ''}
+          ${DATA.publicaciones.length ? gruposHtml : '<p style="font-size:12px;color:var(--text-3)">Cargando evaluaciones…</p>'}`;
+      } else {
+        card.className = 'module-card';
+        card.innerHTML = `
+          <div class="mc-head">
+            <div class="mc-head-left">
+              <span class="mc-num">${cardIndex}</span>
+              <span class="mc-num-sep">|</span>
+              <div class="mc-title">${cfg.seccion}</div>
+            </div>
+            ${pillsHtml}
+          </div>
+          <div class="mc-body-row">
+            <div class="mc-desc-col">
+              <div class="mc-desc-label">Descripción</div>
+              ${cfg.descripcion ? `<div class="mc-desc">${cfg.descripcion}</div>` : ''}
+            </div>
+            <div class="mc-kpis-zone">
+              ${kpis.length ? `<div class="mc-kpis-label">Corte: ${(DATA.meta[cfg.seccion]||{}).corte||'—'}</div>` : ''}
+              ${kpiHtml}
+            </div>
+            <div class="mc-links-zone">
+              <div class="mc-links-label">Herramientas</div>
+              <div class="mc-links">${linksHtml||'<span style="font-size:11px;color:var(--text-3)">Sin enlaces configurados</span>'}</div>
+            </div>
+          </div>`;
+        cardIndex++;
+      }
+      list.appendChild(card);
+    });
+  });
+
+  const total = filteredSecciones.length;
+  document.getElementById('filterCount').textContent = `${total} herramienta${total!==1?'s':''}`;
+}
+
+function getFreshness(cfg) {
+  if (!cfg.corte||cfg.periodicidad==='No aplica') return 'na';
+  const days = {'Semanal':7,'Quincenal':15,'Mensual':31};
+  const limit = days[cfg.periodicidad];
+  if (!limit) return 'na';
+  const parts = cfg.corte.match(/(\d{1,2})[-\/](\w+)[-\/]?(\d{0,4})/);
+  if (!parts) return 'na';
+  const months = {ene:0,feb:1,mar:2,abr:3,may:4,jun:5,jul:6,ago:7,sep:8,oct:9,nov:10,dic:11};
+  const d = parseInt(parts[1]);
+  const mRaw = parts[2].toLowerCase();
+  const m = months[mRaw]!==undefined ? months[mRaw] : parseInt(mRaw)-1;
+  let y = parts[3] ? parseInt(parts[3]) : new Date().getFullYear();
+  if (y < 100) y += 2000;
+  return (Date.now()-new Date(y,m,d).getTime())/86400000 <= limit ? 'ok' : 'warn';
+}
+
+// Los íconos están en assets/iconos/. La hoja de configuración puede seguir escribiendo
+// solo el nombre del archivo (p. ej. "hito.png"); una URL o una ruta con "/" se respeta tal cual.
+function rutaIcono(n) {
+  n = (n || '').trim();
+  if (!n) return '';
+  if (/^(https?:)?\/\//.test(n) || n.includes('/')) return n;
+  if (n === 'Total.png') n = 'hitosTotal.png';
+  return 'assets/iconos/' + encodeURIComponent(n);
+}
+
+function kpiIcon(v) {
+  const s=(v||'').toLowerCase();
+  if (s.includes('hitos vigentes'))   return 'hitosTotal.png';
+  if (s.includes('hitos vigentes culminados')) return 'culminados.png';
+  if (s.includes('a/c vigentes'))     return 'vigentes cumplidos.png';
+  if (s.includes('culminados'))       return 'vigentes cumplidos.png';
+  if (s.includes('hito'))             return 'hito.png';
+  if (s.includes('intervencion'))     return 'intervenciones.png';
+  if (s.includes('invers'))           return 'inversion.png';
+  if (s.includes('avance'))           return 'avance.png';
+  if (s.includes('proyecto'))         return 'proyectos1.png';
+  if (s.includes('servicio'))         return 'servicios1.png';
+  if (s.includes('acuerdos'))         return 'acuerdos.png';
+  return 'avance.png';
+}
+
+function tipoBadgeClass(tipo) {
+  const t = (tipo||'').toLowerCase();
+  if (t.includes('impacto'))                        return 'eval-badge-impacto';
+  if (t.includes('ex-ante') || t.includes('exante')) return 'eval-badge-exante';
+  if (t.includes('resultado'))                      return 'eval-badge-resultado';
+  if (t.includes('proceso'))                        return 'eval-badge-proceso';
+  return 'eval-badge-default';
+}
+
+function fmtVal(val,unit) {
+  if (!val) return '—';
+  const clean = val.toString().trim();
+    if (clean.includes(' ') || clean.includes('/')) return clean;
+    const n = parseFloat(clean.replace(',','.'));
+  if (isNaN(n)) return val;
+  if ((unit||'').toLowerCase().includes('porcentaje')) { const p=n>1?n:n*100; return p.toFixed(1)+'%'; }
+  if (n>=1000000) return (n/1000000).toFixed(1)+'M';
+  if (n>=1000) return n.toLocaleString('en-US').replace(/,/g,' ');
+  return n.toFixed(n%1===0?0:1);
+}
+
+function shareHub() {
+  const label = document.getElementById('shareLabel');
+  navigator.clipboard.writeText(window.location.href).then(()=>{
+    label.textContent='¡Enlace copiado!';
+    setTimeout(()=>{ label.textContent='Compartir enlace'; },2500);
+  }).catch(()=>{ prompt('Copia este enlace:',window.location.href); });
+}
+
+function debug(msg) { document.getElementById('debugBox').textContent += msg+'\n'; }
+
+loadSheet();
+</script>
+</body>
+</html>
