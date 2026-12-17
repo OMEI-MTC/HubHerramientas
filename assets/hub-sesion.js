@@ -119,6 +119,28 @@
     contenedor.querySelector('#hub-salir').onclick = function () { salir(); };
   }
 
-  global.HubSesion = { actual: actual, vencida: vencida, ingresar: ingresar, refrescar: refrescar, salir: salir, exigir: exigir,
+  // Para el <head> de cada módulo: oculta la página mientras comprueba la sesión (sin sesión → portada)
+  // y, si hay sesión, agrega la franja con el usuario y «Salir» debajo del encabezado.
+  function proteger(modulo) {
+    var raiz = document.documentElement;
+    raiz.classList.add('hub-verificando');
+    var st = document.createElement('style');
+    st.textContent = 'html.hub-verificando body{visibility:hidden}';
+    (document.head || raiz).appendChild(st);
+    var s = exigir(modulo);
+    if (!s) return null;
+    var poner = function () {
+      var cab = document.querySelector('header.topbar, header.header, header');
+      var cont = document.createElement('div'); cont.id = 'hub-franja';
+      if (cab && cab.parentNode) cab.parentNode.insertBefore(cont, cab.nextSibling);
+      else document.body.insertBefore(cont, document.body.firstChild);
+      franja(cont);
+      raiz.classList.remove('hub-verificando');
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poner); else poner();
+    return s;
+  }
+
+  global.HubSesion = { actual: actual, vencida: vencida, ingresar: ingresar, refrescar: refrescar, salir: salir, exigir: exigir, proteger: proteger,
     franja: franja, destinoSeguro: destinoSeguro, puedeVer: puedeVer, funciones: funciones, tiene: tiene, moduloDePagina: moduloDePagina };
 })(window);
