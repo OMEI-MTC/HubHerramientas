@@ -838,8 +838,15 @@ const LS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQCh1cjWIRCOycRR
 const LS_COLUMNAS = [
   ['Nombre de la intervención', 47], ['Área de influencia', 32], ['Tipo de Código', 16], ['Código', 14],
   ['Proyecto / Servicio', 16], ['Monto de la intervención S/', 24], ['Beneficiarios', 17], ['Modalidad de ejecución', 20],
-  ['Fase (Depende de la Modalidad)', 22], ['Financiamiento 2026 (SI/NO)', 18], ['Estado Situacional', 60]
+  ['Fase (Depende de la Modalidad)', 22], ['Nivel de alerta', 16], ['Financiamiento 2026 (SI/NO)', 18], ['Estado Situacional', 60]
 ];
+// Nivel de alerta: mismos colores que el panel de Intervenciones MTC (fondo suave y texto en el tono del nivel)
+const LS_COL_ALERTA = 'Nivel de alerta';
+const LS_NIVELES = {
+  'POR INICIAR': ['F1F2F4', '5F6B7A'], 'NORMAL': ['EAF4EE', '2F6B4F'], 'EN OBSERVACION': ['FBF5DF', '76601A'],
+  'EN ALERTA': ['FCEEE2', '8A4B1C'], 'CRITICO': ['FAE6E8', '962A3A'], 'CONCLUIDO / EN OPERACION': ['E8EFF7', '2D5380']
+};
+const lsNivel = v => LS_NIVELES[String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase()] || null;
 const LS_NUMERICAS = ['Monto de la intervención S/', 'Beneficiarios'];
 // Monto de la intervención (columna del consolidador, con el criterio único): monto registrado en el MEF si la
 // intervención tiene CUI válido y monto reportado por la unidad si no lo tiene. Un CUI compartido aparece
@@ -980,6 +987,8 @@ lsBtn.addEventListener('click', async () => {
         cell.border = { top: borde, bottom: borde, left: borde, right: borde };
         if (compartida) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF1CC' } };
         else if (i % 2) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF6F8FC' } };
+        const nv = nombre === LS_COL_ALERTA ? lsNivel(v) : null;
+        if (nv) { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + nv[0] } }; cell.font = { ...fuente, size: 9.5, bold: true, color: { argb: 'FF' + nv[1] } }; }
       });
     });
     ws.autoFilter = { from: 'A4', to: ultima + '4' };
@@ -1036,10 +1045,10 @@ pdfBtn.addEventListener('click', async () => {
     // (medido con la fuente del PDF); todo el resto va a Estado Situacional, para que las
     // filas crezcan menos en alto y salten menos de página.
     const PDF_ANCHOS = {
-      'Nombre de la intervención': 44, 'Área de influencia': 30, 'Tipo de Código': 15.5, 'Código': 15.5,
+      'Nombre de la intervención': 41, 'Área de influencia': 25, 'Tipo de Código': 15.5, 'Código': 15.5,
       'Proyecto / Servicio': 16, 'Monto de la intervención S/': 17.5, 'Beneficiarios': 16.5,
-      'Modalidad de ejecución': 18, 'Fase (Depende de la Modalidad)': 23,
-      'Financiamiento 2026 (SI/NO)': 18.5, 'Estado Situacional': 66.5
+      'Modalidad de ejecución': 18, 'Fase (Depende de la Modalidad)': 23, 'Nivel de alerta': 19.5,
+      'Financiamiento 2026 (SI/NO)': 18.5, 'Estado Situacional': 55
     };
     // Letra más pequeña en columnas con palabras o cifras largas y poco ancho
     const PDF_LETRA = {
@@ -1078,8 +1087,13 @@ pdfBtn.addEventListener('click', async () => {
       columnStyles,
       showHead: 'everyPage',
       rowPageBreak: 'auto',
-      // Filas con CUI compartido: fondo ámbar
-      didParseCell: d => { if (d.section === 'body' && compartidas.has(sel[d.row.index])) d.cell.styles.fillColor = [255, 241, 204]; }
+      // Filas con CUI compartido: fondo ámbar; nivel de alerta con su color
+      didParseCell: d => {
+        if (d.section !== 'body') return;
+        if (compartidas.has(sel[d.row.index])) d.cell.styles.fillColor = [255, 241, 204];
+        const nv = LS_COLUMNAS[d.column.index][0] === LS_COL_ALERTA ? lsNivel(d.cell.raw) : null;
+        if (nv) { const rgb = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); d.cell.styles.fillColor = rgb(nv[0]); d.cell.styles.textColor = rgb(nv[1]); d.cell.styles.fontStyle = 'bold'; }
+      }
     });
     // Total (cada CUI una sola vez) y nota, debajo de la tabla
     {
