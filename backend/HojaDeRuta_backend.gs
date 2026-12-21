@@ -50,7 +50,7 @@
  *   D: Estado situacional  E: Avance
  *   F: Validado (Sí/No)    G: Estado de Validación (Pendiente/Observado/Validado)
  *   H: Observación         I: Validado OGAME (Sí/No)
- *   J: Fecha de corte (apertura del corte del registro; vacía en cortes de transición)
+ *   J: Fecha de corte (plazo del corte del registro; vacía en cortes de transición)
  *
  * COLUMNAS Estado Actual - Interv:
  *   A: Fecha de registro   B: COD INTERNO   C: Intervención Estratégica
@@ -336,7 +336,9 @@ function aFecha(v) {
 }
 function fmtFecha(d) { return d ? Utilities.formatDate(d, TZ, 'dd/MM/yyyy') : ''; }
 // ── FECHA DE CORTE ─────────────────────────────────────────────────────────
-// La fecha de corte de un corte es su fecha de apertura. Cada registro de la unidad la
+// La fecha de corte de un corte es su plazo de actualización (vencimiento del plazo de reporte;
+// desde el 21-dic-2026, antes era la apertura). La apertura solo marca desde cuándo un registro
+// cuenta para el corte. Cada registro de la unidad la
 // guarda en «Prev - Interv» (columna «Fecha de corte», junto a su fecha de registro) y al
 // publicar pasa a «Estado Actual - Interv». Es el criterio de la coherencia de los hitos.
 // Transición: los cortes abiertos antes de este cambio no tienen fecha de corte; en ellos
@@ -348,8 +350,10 @@ function esCorteTransicion(c) {
 }
 // Fecha de corte que llevan los registros del corte abierto ('' si no hay o es de transición)
 function fechaCorteDe(c) {
-  return (c && c.estado !== 'Publicado' && !esCorteTransicion(c)) ? fmtFecha(c.apertura) : '';
+  return (c && c.estado !== 'Publicado' && !esCorteTransicion(c)) ? fechaCorteTexto(c) : '';
 }
+// Fecha de corte de un corte (abierto o publicado): su plazo; sin plazo, su apertura
+function fechaCorteTexto(c) { return fmtFecha(c.plazo || c.apertura); }
 // Mes de referencia para la coherencia de los hitos: el de la fecha de corte; sin ella, el actual
 function refMesCorte(fechaCorte) {
   var d = aFecha(fechaCorte);
@@ -449,7 +453,7 @@ function corteParaJSON(c) {
   if (!c) return null;
   var txt = function(v) { return esFecha(v) ? Utilities.formatDate(v, TZ, 'dd/MM/yyyy HH:mm') : String(v || ''); };
   return { ciclo: c.ciclo, apertura: fmtFecha(c.apertura), plazo: fmtFecha(c.plazo), estado: c.estado,
-           conFechaCorte: !esCorteTransicion(c),
+           conFechaCorte: !esCorteTransicion(c), fechaCorte: esCorteTransicion(c) ? '' : fechaCorteTexto(c),
            abiertoPor: c.abiertoPor, abiertoEl: txt(c.abiertoEl),
            publicadoPor: c.publicadoPor, publicadoEl: txt(c.publicadoEl) };
 }
@@ -482,6 +486,7 @@ function errorCorte(corte, fechaReg, ciclo) {
 }
 
 // Abre (o corrige, si ya está abierto) el corte de un ciclo. Solo usuarios OGAME.
+// Solo se ingresa el plazo (fecha de corte); la apertura es el día en que se abre y no cambia al corregir.
 function abrirCorte(datos) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -491,37 +496,59 @@ function abrirCorte(datos) {
     if (!leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
     var ciclo = String(datos.ciclo || '').trim();
     if (CICLOS.indexOf(ciclo) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + ciclo };
-    var apertura = aFecha(datos.apertura), plazo = aFecha(datos.plazo), hoy = hoySinHora();
-    if (!apertura) return { ok: false, mensaje: 'Indica la fecha de apertura del corte.' };
-    if (!plazo)    return { ok: false, mensaje: 'Indica el plazo de actualización.' };
-    if (apertura > hoy) return { ok: false, mensaje: 'La fecha de apertura no puede ser posterior a hoy.' };
-    if (plazo < apertura) return { ok: false, mensaje: 'El plazo no puede ser anterior a la fecha de apertura.' };
-
+    var plazo = aFecha(datos.plazo), hoy = hoySinHora();
+    if (!plazo) return { ok: false, mensaje: 'Indica el plazo de actualización (fecha de corte).' };
     var cortes = leerCortes(ss)[ciclo];
+    // La apertura la pone el sistema: al abrir, el día de hoy; al corregir, se mantiene la del corte
+    var corrige = !!(cortes.actual && cortes.actual.estado !== 'Publicado');
+    var apertura = corrige ? cortes.actual.apertura : hoy;
+    if (plazo < apertura) return { ok: false, mensaje: 'El plazo no puede ser anterior a la apertura del corte (' + fmtFecha(apertura) + ').' };
+
     var pub = cortes.ultimoPublicado;
-    if (pub && aFecha(pub.publicadoEl) && apertura <= aFecha(pub.publicadoEl)) {
-      return { ok: false, mensaje: 'La apertura debe ser posterior a la publicación del corte anterior (' +
-                                   fmtFecha(aFecha(pub.publicadoEl)) + ').' };
+    if (!corrige && pub && aFecha(pub.publicadoEl) && apertura <= aFecha(pub.publicadoEl)) {
+      return { ok: false, mensaje: 'El corte anterior se publicó hoy (' + fmtFecha(aFecha(pub.publicadoEl)) +
+                                   '): el siguiente corte se puede abrir desde mañana.' };
     }
     var hoja = obtenerHojaCortes(ss, true);
-    // Corte de transición en curso: su apertura no se cambia (perdería la transición)
-    if (cortes.actual && cortes.actual.estado !== 'Publicado' && esCorteTransicion(cortes.actual) &&
-        fmtFecha(apertura) !== fmtFecha(cortes.actual.apertura)) {
-      return { ok: false, mensaje: 'Este corte se abrió antes de la fecha de corte por registro: solo se puede corregir el plazo (la apertura se mantiene en ' + fmtFecha(cortes.actual.apertura) + ').' };
-    }
     var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
     var fila = [ciclo, fmtFecha(apertura), fmtFecha(plazo), usuario, ahora, 'Abierto', '', ''];
-    if (cortes.actual && cortes.actual.estado !== 'Publicado') {
+    var actualizados = 0;
+    if (corrige) {
       hoja.getRange(cortes.actual.fila, 1, 1, fila.length).setValues([fila]);   // corrección
+      // Si cambió el plazo (fecha de corte), los registros ya hechos en el corte toman la nueva
+      var nuevo = { ciclo: ciclo, apertura: apertura, plazo: plazo, estado: 'Abierto' };
+      if (!esCorteTransicion(nuevo) && fechaCorteTexto(cortes.actual) !== fechaCorteTexto(nuevo)) {
+        actualizados = actualizarFechaCortePrev(ss, ciclo, apertura, fechaCorteTexto(nuevo));
+      }
     } else {
       hoja.getRange(siguienteFilaLibre(hoja), 1, 1, fila.length).setValues([fila]);
     }
     return { ok: true, corte: { ciclo: ciclo, apertura: fmtFecha(apertura), plazo: fmtFecha(plazo),
                                 estado: 'Abierto', abiertoPor: usuario, abiertoEl: ahora,
-                                conFechaCorte: !esCorteTransicion({ ciclo: ciclo, apertura: apertura }) } };
+                                conFechaCorte: !esCorteTransicion({ ciclo: ciclo, apertura: apertura }),
+                                fechaCorte: esCorteTransicion({ ciclo: ciclo, apertura: apertura }) ? '' : fmtFecha(plazo) },
+             actualizados: actualizados };
   } finally {
     lock.releaseLock();
   }
+}
+
+// Pone la fecha de corte nueva en «Prev - Interv» a los registros del ciclo hechos en el corte
+// abierto (fecha de registro ≥ apertura). Se usa al corregir el plazo. Devuelve cuántos cambió.
+function actualizarFechaCortePrev(ss, ciclo, apertura, fechaCorte) {
+  var hoja = ss.getSheetByName(HOJA_PREV_INTERV), col = columnaFechaCorte(hoja, false);
+  if (!col || hoja.getLastRow() < 2) return 0;
+  var per = leerInfoMaestro(ss).per, n = hoja.getLastRow() - 1;
+  var regs = hoja.getRange(2, 1, n, 2).getValues(), fcs = hoja.getRange(2, col, n, 1).getValues();
+  var nueva = aFecha(fechaCorte), cambios = 0;
+  regs.forEach(function(f, i) {
+    var cod = String(f[1]).trim(), d = aFecha(f[0]);
+    if (!cod || !d || d < apertura || cicloDePer(per[cod]) !== ciclo) return;
+    if (fmtFecha(aFecha(fcs[i][0])) === fechaCorte) return;
+    fcs[i][0] = nueva; cambios++;
+  });
+  if (cambios) hoja.getRange(2, col, n, 1).setValues(fcs);
+  return cambios;
 }
 
 // Revisa si el corte puede publicarse (opción B: todas las vigentes del ciclo con registro
@@ -660,7 +687,7 @@ function publicarCorte(datos) {
 //   Intervenciones = las de Tipo «Intervenciones»; Normativas, Acciones y Políticas = el resto
 //   Hitos Programados = hitos vigentes del Maestro de hitos de esas intervenciones
 //   Hitos Cumplidos = de esos, los «Cumplido» en Estado Actual - Hitos
-// Corte = fecha del último corte publicado, sea mensual o quincenal: su apertura o, en un
+// Corte = fecha del último corte publicado, sea mensual o quincenal: su fecha de corte (plazo) o, en un
 // corte de transición (sin fecha de corte), el registro publicado más tardío del ciclo
 // (la misma fecha que el aviso «corte del …» del panel). Solo cambia Corte (C) y Valor (E):
 // no toca Periodicidad, Unidad, Icono ni Celda.
@@ -726,7 +753,7 @@ function fechaUltimoCortePublicado(ss, interv) {
   CICLOS.forEach(function(ciclo) {
     var p = cortes[ciclo].ultimoPublicado;
     if (!p) return;
-    var fecha = p.apertura;
+    var fecha = p.plazo || p.apertura;
     if (esCorteTransicion(p)) {   // sin fecha de corte: registro publicado más tardío del ciclo
       var max = null;
       est.forEach(function(f) {
@@ -873,7 +900,7 @@ function registrarHojaRuta(datos) {
         return { ok: false, mensaje: 'Hitos concluidos: todos los hitos de seguimiento de esta intervención están cumplidos, no se reporta en este corte.' };
       }
     }
-    // Fecha de corte del registro (apertura del corte) y coherencia de los hitos contra ella
+    // Fecha de corte del registro (plazo del corte) y coherencia de los hitos contra ella
     var fechaCorteReg = fechaCorteDe(corteReg);
     var errFechas = errorFechas(datos.hitos, refMesCorte(fechaCorteReg));
     if (errFechas) return { ok: false, mensaje: errFechas };

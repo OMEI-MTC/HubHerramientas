@@ -269,6 +269,7 @@
   .corte-dialogo h3 { margin:0 0 12px; font-size:16px; color:var(--azul); }
   .corte-dialogo label { display:block; font-size:12px; color:var(--texto-2); margin-bottom:3px; }
   .corte-dialogo input[type=date] { width:100%; padding:6px 8px; border:1px solid #CBD5E1; border-radius:7px; font:inherit; }
+  .dc-apertura-fija { padding:6px 8px; border:1px solid #EEF0F3; border-radius:7px; background:#F8FAFC; color:var(--texto-2); }
   .corte-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
   .corte-nota { font-size:11.5px; color:var(--gris-texto); margin-bottom:12px; line-height:1.4; }
   .corte-resumen { display:grid; grid-template-columns:minmax(0,1fr) 54px; gap:5px 10px; border-top:1px solid #EEF0F3;
@@ -1511,7 +1512,7 @@ async function cargarDatos() {
       if (!cod) return;
       estadoInterv[cod] = {
         fechaReg:   f['Fecha de registro'],
-        // Fecha de corte (apertura del corte publicado). Vacía en lo publicado antes de los
+        // Fecha de corte (plazo del corte publicado). Vacía en lo publicado antes de los
         // cortes: entonces se muestra la fecha de registro. Solo se usa para mostrar.
         fechaCorte: f['Fecha de corte'] || '',
         estado:     f['Estado situacional'],
@@ -1546,7 +1547,7 @@ async function cargarDatos() {
       if (!cod) return;
       prevInterv[cod] = {
         fechaReg:        f['Fecha de registro'],
-        fechaCorte:      f['Fecha de corte'] || '',   // apertura del corte del registro ('' en transición)
+        fechaCorte:      f['Fecha de corte'] || '',   // plazo del corte del registro ('' en transición)
         estado:          f['Estado situacional'],
         avance:          f['Avance'] || '',
         validado:        (f['Validado'] || '').toLowerCase() === 'sí' || (f['Validado'] || '').toLowerCase() === 'si',
@@ -1950,8 +1951,10 @@ function errorFechaHito(estado, fecha, ref) {
 // Fecha de corte del corte abierto del ciclo de la intervención ('' sin corte o en transición)
 function fechaCorteVigente(interv) {
   const c = interv ? corteAbierto(cicloDe(interv)) : null;
-  return c && c.conFechaCorte ? c.apertura : '';
+  return c && c.conFechaCorte ? fechaCorteDeCorte(c) : '';
 }
+// Fecha de corte de un corte: su plazo (vencimiento del plazo de reporte); sin plazo, su apertura
+function fechaCorteDeCorte(c) { return c ? (c.fechaCorte || c.plazo || c.apertura) : ''; }
 // Mes de referencia de la coherencia de los hitos: el de la fecha de corte; sin ella, el actual
 function refMesInterv(interv) {
   const fc = fechaCorteVigente(interv) || (interv && prevInterv[interv.codigo]?.fechaCorte) || '';
@@ -2530,13 +2533,13 @@ function barraCorteHTML() {
   } else if (!c) {
     txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · sin corte abierto (se usa el periodo calendario)</span>`;
   } else if (c.estado === 'Publicado') {
-    txt = `<span><strong>Corte ${ciclo.toLowerCase()} del ${esc(c.apertura)}</strong> · publicado el ${esc(String(c.publicadoEl).split(' ')[0])} por ${esc(c.publicadoPor)} · registro cerrado hasta la apertura del siguiente corte</span>`;
+    txt = `<span><strong>Corte ${ciclo.toLowerCase()} del ${esc(c.conFechaCorte === false ? c.apertura : fechaCorteDeCorte(c))}</strong> · publicado el ${esc(String(c.publicadoEl).split(' ')[0])} por ${esc(c.publicadoPor)} · registro cerrado hasta la apertura del siguiente corte</span>`;
   } else {
     const p = c.plazo ? fechaRegADate(c.plazo) : null;
     const d = p ? diasHasta(p) : null;
     const clase = d === null ? '' : d < 0 ? 'vencido' : d <= 3 ? 'cerca' : '';
     const resto = d === null ? '' : d < 0 ? `venció hace ${-d} ${-d === 1 ? 'día' : 'días'}` : d === 0 ? 'vence hoy' : `faltan ${d} ${d === 1 ? 'día' : 'días'}`;
-    txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · ${c.conFechaCorte ? 'fecha de corte' : 'abierto el'} ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">plazo ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
+    txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · abierto el ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">${c.conFechaCorte ? 'fecha de corte (plazo)' : 'plazo'} ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
   }
   let acciones = '';
   if (esOgame() && cortes) {
@@ -3538,12 +3541,8 @@ function abrirDialogoCorte() {
   const ciclo = cicloActivo();
   if (!ciclo) return;
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
-  let def = inicioPeriodoCalendario(ciclo === 'Quincenal' ? 'SEMANAL' : 'MENSUAL');
-  const pub = cortes?.[ciclo]?.ultimoPublicado;
-  const fPub = pub ? fechaRegADate(pub.publicadoEl) : null;
-  if (fPub && def <= fPub) def = hoy;
   const act = corteAbierto(ciclo);
-  const apertura0 = act ? fechaRegADate(act.apertura) : def;
+  const apertura0 = act ? fechaRegADate(act.apertura) : hoy;   // la pone el sistema
   const plazo0 = act && act.plazo ? fechaRegADate(act.plazo) : null;
   const ov = document.createElement('div');
   ov.className = 'corte-overlay';
@@ -3552,11 +3551,11 @@ function abrirDialogoCorte() {
     <div class="corte-dialogo" role="dialog" aria-modal="true" aria-labelledby="dc-titulo">
       <h3 id="dc-titulo">${act ? 'Corregir corte' : 'Abrir corte'} · ${ciclo}</h3>
       <div class="corte-grid">
-        <div><label for="dc-apertura">Fecha de apertura</label><input type="date" id="dc-apertura" max="${fechaISO(hoy)}" value="${fechaISO(apertura0)}"${act && act.conFechaCorte === false ? ' disabled title="Corte en curso abierto antes de la fecha de corte por registro: solo se corrige el plazo"' : ''}></div>
-        <div><label for="dc-plazo">Plazo de actualización</label><input type="date" id="dc-plazo" value="${plazo0 ? fechaISO(plazo0) : ''}"></div>
+        <div><label>Apertura</label><div class="dc-apertura-fija">${fechaDMY(apertura0)}${act ? '' : ' (hoy)'}</div></div>
+        <div><label for="dc-plazo">Plazo de actualización (fecha de corte)</label><input type="date" id="dc-plazo" min="${fechaISO(apertura0)}" value="${plazo0 ? fechaISO(plazo0) : ''}"></div>
       </div>
-      <div class="corte-nota">La fecha de apertura es la fecha de corte de la información. Lo registrado desde la fecha de apertura se mantiene y sigue su flujo. Lo anterior pasa a «Pendiente de la unidad»; si no estaba validado, su texto queda como base para la unidad. El plazo es informativo. No se borra ningún registro.</div>
-      <div class="corte-resumen" id="dc-resumen"></div>
+      <div class="corte-nota">El plazo de actualización es la fecha de corte de la información: con ella se revisa la coherencia de los hitos y es la fecha de corte que se muestra, aunque el corte se publique otro día. La apertura es el día en que se abre el corte.${act ? ' Si cambias el plazo, los registros ya hechos en este corte toman la nueva fecha de corte.' : ' Al abrir, todas las intervenciones del ciclo pasan a «Pendiente de la unidad»; si su último registro no estaba validado, su texto queda como base.'} No se borra ningún registro.</div>
+      ${act ? '' : '<div class="corte-resumen" id="dc-resumen"></div>'}
       <div class="corte-error" id="dc-error"></div>
       <div class="corte-botones">
         <button class="btn-corte" onclick="document.getElementById('dialogo-corte').remove()">Cancelar</button>
@@ -3564,42 +3563,40 @@ function abrirDialogoCorte() {
       </div>
     </div>`;
   document.body.appendChild(ov);
-  const actualizar = () => {
-    const a = new Date(document.getElementById('dc-apertura').value + 'T00:00:00');
-    let desde = 0, antesPub = 0, antesNo = 0;
+  if (!act) {   // al abrir: cuántas pasan a «Pendiente de la unidad» y cuántas conservan su texto como base
+    let validados = 0, sinValidar = 0;
     intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => {
       const est = prevInterv[i.codigo];
-      const f = est ? fechaRegADate(est.fechaReg) : null;
-      if (f && f >= a) desde++;
-      else if (f && est.validadoOgame) antesPub++;
-      else if (f) antesNo++;
+      if (!est || !fechaRegADate(est.fechaReg)) return;
+      if (est.validadoOgame) validados++; else sinValidar++;
     });
-    document.getElementById('dc-resumen').innerHTML = isNaN(a) ? '' : `
-      <span>Registrados desde el ${fechaDMY(a)} (siguen su flujo)</span><b>${desde}</b>
-      <span>Anteriores validados por OGAME → Pendiente de la unidad</span><b>${antesPub}</b>
-      <span>Anteriores sin validar → Pendiente de la unidad; su texto queda como base</span><b>${antesNo}</b>`;
-  };
-  document.getElementById('dc-apertura').addEventListener('change', actualizar);
-  actualizar();
+    document.getElementById('dc-resumen').innerHTML = `
+      <span>Validados por OGAME → Pendiente de la unidad</span><b>${validados}</b>
+      <span>Sin validar → Pendiente de la unidad; su texto queda como base</span><b>${sinValidar}</b>`;
+  }
 }
 
 async function confirmarAbrirCorte(ciclo) {
-  const ap = document.getElementById('dc-apertura').value, pl = document.getElementById('dc-plazo').value;
+  const pl = document.getElementById('dc-plazo').value;
+  const ap = document.getElementById('dc-plazo').min;
   const err = document.getElementById('dc-error');
-  if (!ap) { err.textContent = 'Indica la fecha de apertura.'; return; }
-  if (!pl) { err.textContent = 'Indica el plazo de actualización.'; return; }
+  if (!pl) { err.textContent = 'Indica el plazo de actualización (fecha de corte).'; return; }
   if (pl < ap) { err.textContent = 'El plazo no puede ser anterior a la apertura.'; return; }
   const btn = document.getElementById('dc-ok');
   btn.disabled = true; err.textContent = '';
   try {
-    const data = await postBackend({ accion: 'abrirCorte', ciclo, apertura: ap, plazo: pl, registradoPor: usuarioActivo });
+    const data = await postBackend({ accion: 'abrirCorte', ciclo, plazo: pl, registradoPor: usuarioActivo });
     if (!data.ok) { err.textContent = data.mensaje || 'No se pudo abrir el corte.'; btn.disabled = false; return; }
     if (!cortes) cortes = { Mensual: { actual: null, ultimoPublicado: null }, Quincenal: { actual: null, ultimoPublicado: null } };
     cortes[ciclo].actual = data.corte;
     document.getElementById('dialogo-corte').remove();
     filtroRevision = '';
     aplicarFiltros();
-    mostrarToast(`Corte ${ciclo.toLowerCase()} abierto desde el ${data.corte.apertura} · plazo ${data.corte.plazo}`, 'exito');
+    if (data.actualizados) intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => {
+      const est = prevInterv[i.codigo];
+      if (est && est.fechaReg && !registroAnteriorAlCorte(i.codigo, est)) est.fechaCorte = data.corte.fechaCorte;
+    });
+    mostrarToast(`Corte ${ciclo.toLowerCase()} abierto desde el ${data.corte.apertura} · fecha de corte (plazo) ${data.corte.plazo}`, 'exito');
   } catch (e) {
     err.textContent = 'Error de conexión: ' + e.message;
     btn.disabled = false;
@@ -3615,7 +3612,7 @@ async function publicarCorte() {
     mostrarToast(`Aún no se puede publicar: faltan ${n.unidad + n.organo + n.ogame} (unidad ${n.unidad} · órgano ${n.organo} · OGAME ${n.ogame}).`, 'error');
     return;
   }
-  if (!confirm(`¿Publicar el corte ${ciclo.toLowerCase()} abierto el ${c.apertura}?\n\n` +
+  if (!confirm(`¿Publicar el corte ${ciclo.toLowerCase()} con fecha de corte ${c.conFechaCorte === false ? c.apertura : fechaCorteDeCorte(c)}?\n\n` +
                `Se publicarán ${n.validada} intervenciones en la vista pública y el registro quedará cerrado hasta que OGAME abra el siguiente corte.`)) return;
   const btn = document.getElementById('btn-publicar-corte');
   if (btn) btn.disabled = true;
@@ -3654,7 +3651,7 @@ function renderAvisoCortePublico() {
     const p = cortes?.[c]?.ultimoPublicado;
     if (!p) return;
     // Corte de transición (sin fecha de corte): su fecha es la del registro más tardío publicado
-    const fecha = p.conFechaCorte === false ? (ultimoRegistroPublicado(c) || p.apertura) : p.apertura;
+    const fecha = p.conFechaCorte === false ? (ultimoRegistroPublicado(c) || p.apertura) : fechaCorteDeCorte(p);
     partes.push(`${nom}: corte del ${esc(fecha)} publicado el ${esc(String(p.publicadoEl).split(' ')[0])}`);
   });
   const ver = modoApp === 'general' && partes.length;
