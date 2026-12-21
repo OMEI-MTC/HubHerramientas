@@ -106,6 +106,7 @@
   /* Edición mensual (registro por cortes) */
   .btn-edicion { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:8px; background:#fff; color:var(--blue); border:1.5px solid var(--blue); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; transition:all .15s; }
   .btn-edicion:hover { background:var(--blue); color:#fff; }
+  .btn-edicion:disabled { background:#E5E9EF; color:#5b6b80; border-color:#E5E9EF; cursor:default; }
   .sesion { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:var(--blue); color:#fff; border-radius:12px; padding:14px 18px; }
   .sesion b { font-size:15px; } .sesion .s { display:block; font-size:13px; opacity:.9; margin-top:2px; }
   .sesion .acc { display:flex; gap:8px; flex-wrap:wrap; }
@@ -355,10 +356,20 @@ const marcarRegistro = r => {
 let SES = null;      // { token, sesion: { usuario, oficina, unidad, rol } }
 let CORTE = null;    // { corte (abierto o null), ultimoPublicado }
 try { SES = JSON.parse(sessionStorage.getItem('puentes_ses') || 'null'); } catch (e) { SES = null; }
+// Sesión del Hub: si la edición abierta es de otro usuario (se cambió de usuario en el Hub), se descarta
+(function () {
+  const hub = window.HubSesion && HubSesion.actual();
+  if (SES && hub && SES.sesion.usuario && String(SES.sesion.usuario).toUpperCase() !== String(hub.sesion.usuario).toUpperCase()) {
+    SES = null; try { sessionStorage.removeItem('puentes_ses'); } catch (e) {}
+  }
+})();
+// Unidades de la edición: con la sesión del Hub, las de su alcance; con el ingreso anterior, la suya
+const unidadesSes = () => SES ? (SES.sesion.unidades || [SES.sesion.unidad]) : [];
+const nombreUnidades = () => unidadesSes().map(u => nombreUnidad(u)).join(', ');
 const esOgame = () => SES && SES.sesion.rol === 'OGAME';
 const corteAbierto = () => !!(CORTE && CORTE.corte);
 // En la edición, cada usuario ve solo los puentes malos o críticos de su unidad (OGAME: todos)
-const enAlcance = r => !SES || (esPrioridad(r) && (esOgame() || r[C.unidad] === SES.sesion.unidad));
+const enAlcance = r => !SES || (esPrioridad(r) && (esOgame() || unidadesSes().includes(r[C.unidad])));
 const BASE = () => (DATOS || []).filter(enAlcance);
 const nombreUnidad = u => ({ PVN:'Provías Nacional (PVN)', PVD:'Provías Descentralizado (PVD)', DGPPT:'concesiones (DGPPT)' }[u] || u);
 const chip = v => { const c = CHIP[v] || ['#EEF1F5','#374151']; return `<span class="chip" style="background:${c[0]};color:${c[1]}">${esc(v || '—')}</span>`; };
@@ -596,14 +607,14 @@ function avisoCortePublico(){
 function barraCorte(){
   if (!SES) return avisoCortePublico();
   const ses = SES.sesion, base = BASE(), c = corteAbierto(), act = contar(base, r => r._corte === 'Actualizado');
-  const quien = esOgame() ? 'OGAME' : nombreUnidad(ses.unidad);
+  const quien = esOgame() ? 'OGAME' : nombreUnidades();
   const sub = esc(ses.usuario) + (c ? ` · ${fmt(act)} de ${fmt(base.length)} puentes actualizados en el corte` : ' · solo consulta hasta que OGAME abra el corte');
   const acc = [];
   if (c) acc.push(`<button type="button" id="btn-plantilla">Descargar plantilla (${fmt(filtrados().length)})</button>`, '<button type="button" id="btn-cargar">Cargar plantilla</button>');
-  acc.push('<button type="button" class="sal" id="btn-salir">Cerrar sesión</button>');
+  acc.push(`<button type="button" class="sal" id="btn-salir">${ses.hub ? 'Salir de la edición' : 'Cerrar sesión'}</button>`);
   const alcance = esOgame()
     ? `Ves los ${fmt(base.length)} puentes en condición mala o crítica de todas las unidades.`
-    : `Solo se muestran los puentes de ${esc(nombreUnidad(ses.unidad))} en condición <b>mala o crítica</b> (${fmt(base.length)}): son los únicos que reportan estado situacional.`;
+    : `Solo se muestran los puentes de ${esc(nombreUnidades())} en condición <b>mala o crítica</b> (${fmt(base.length)}): son los únicos que reportan estado situacional.`;
   return `<div class="sesion"><div><b>Edición mensual · ${esc(quien)}</b><span class="s">${sub}</span></div><div class="acc">${acc.join('')}</div></div>
     <input type="file" id="archivo-plantilla" accept=".xlsx,.xls" hidden>
     ${franjaCorteHTML()}
@@ -651,8 +662,12 @@ async function enviar(payload){
   } catch (e) { throw new Error('No se pudo conectar con el Apps Script. Revisa que la aplicación web tenga acceso "Cualquier usuario".'); }
   const t = await resp.text();
   let d; try { d = JSON.parse(t); } catch (e) { throw new Error('El Apps Script respondió algo inesperado: ' + t.slice(0, 160)); }
+  if (d.sesion === false && SES && SES.sesion.hub && !payload._reintento && window.HubSesion && HubSesion.actual()){
+    // La sesión de la edición venció en el Apps Script: se renueva con la sesión del Hub y se reintenta
+    try { await entrarConHub(true); return enviar(Object.assign({}, payload, { token: SES.token, _reintento: true })); } catch (e) {}
+  }
   if (d.sesion === false){ salir(true); }
-  if (!d.ok) throw new Error(d.mensaje || 'No se pudo guardar.');
+  if (!d.ok){ const err = new Error(d.mensaje || 'No se pudo guardar.'); err.datos = d; throw err; }
   return d;
 }
 function aplicarLocal(clave, estado, res){
@@ -734,7 +749,7 @@ function descargarPlantilla(){
   if (!filas.length){ aviso('No hay puentes en condición mala o crítica con los filtros actuales.'); return; }
   const cab = CAB_PLANTILLA, nc = cab.length, iE = cab.indexOf(COL_EDITABLE);
   const rows = [
-    ['Plantilla de estado situacional · Puentes MTC · corte del ' + CORTE.corte.apertura + ' · ' + (esOgame() ? 'OGAME' : nombreUnidad(SES.sesion.unidad)) + ' · ' + fmt(filas.length) + ' puentes en condición mala o crítica · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
+    ['Plantilla de estado situacional · Puentes MTC · corte del ' + CORTE.corte.apertura + ' · ' + (esOgame() ? 'OGAME' : nombreUnidades()) + ' · ' + fmt(filas.length) + ' puentes en condición mala o crítica · ' + resumenFiltros()].concat(Array(nc - 1).fill('')),
     ['Escribe o actualiza solo la columna "Estado situacional" (en amarillo). No modifiques las demás columnas ni agregues o copies filas: las filas con otros cambios no se cargarán. Las celdas vacías no borran el estado actual.'].concat(Array(nc - 1).fill('')),
     cab
   ];
@@ -806,7 +821,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('.btn-es[data-clave]'); if (b){ abrirRegistro(b.dataset.clave); return; }
   if (e.target.id === 'btn-plantilla'){ descargarPlantilla(); return; }
   if (e.target.id === 'btn-cargar'){ document.getElementById('archivo-plantilla').click(); return; }
-  if (e.target.closest('#btn-edicion')){ abrirLogin(); return; }
+  if (e.target.closest('#btn-edicion')){ entrarEdicion(); return; }
   if (e.target.id === 'btn-salir'){ salir(); return; }
   if (e.target.id === 'btn-abrir-corte'){ abrirCorteModal(); return; }
   if (e.target.id === 'btn-publicar'){ publicarModal(); return; }
@@ -820,6 +835,31 @@ document.addEventListener('change', e => {
 // Usuarios de la pestaña Accesos de la Hoja de Ruta (Registrador de PVN, PVD o DGPPT; OGAME).
 // La contraseña la verifica el Apps Script: la página no recibe la pestaña Accesos.
 // ═══════════════════════════════════════════════════════════════════════════
+// Con la sesión del Hub, «Edición Mensual» entra directo (sin pedir contraseña). Si el Apps Script de
+// puentes no tiene MODO_ACCESO = HUB, se usa el ingreso anterior (ventana con oficina, usuario y contraseña).
+async function entrarConHub(silencioso){
+  const hub = HubSesion.actual();
+  const r = await enviar({ accion:'loginHub', pase: hub.token });
+  SES = { token:r.token, sesion:r.sesion };
+  try { sessionStorage.setItem('puentes_ses', JSON.stringify(SES)); } catch (e) {}
+  if (!silencioso){ Object.values(S).forEach(x => x.clear()); verTodo = false; await leerCorte(); dibujar(); }
+}
+async function entrarEdicion(){
+  if (SES){ document.querySelector('.sesion')?.scrollIntoView({ behavior:'smooth' }); return; }
+  if (!(window.HubSesion && HubSesion.actual())){ abrirLogin(); return; }
+  const btn = document.getElementById('btn-edicion'); btn.disabled = true;
+  try { await entrarConHub(false); }
+  catch (e) { if (e.datos && e.datos.hubDesactivado) abrirLogin(); else aviso(e.message); }
+  finally { btn.disabled = !puedeEditarPuentes(); }
+}
+// Botón «Edición Mensual» desactivado si el usuario no tiene funciones de edición en Puentes MTC
+function puedeEditarPuentes(){
+  if (!(window.HubSesion && HubSesion.actual())) return true;
+  return ['Registrar', 'Gestionar corte', 'Administrar'].some(f => HubSesion.tiene('Puentes MTC', f));
+}
+function marcarBotonEdicion(){ const b = document.getElementById('btn-edicion'); if (b) b.disabled = !puedeEditarPuentes(); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', marcarBotonEdicion); else marcarBotonEdicion();
+
 let USUARIOS = null;
 const ORDEN_OFICINAS = ['PVN', 'PVD', 'DGPPT', 'OGAME'];
 const usuariosDe = o => (USUARIOS || []).filter(u => u.oficina === o);

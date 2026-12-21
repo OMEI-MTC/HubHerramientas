@@ -107,6 +107,15 @@ var ACCESOS_MODULO = 'Puentes MTC';
 var PESTANA_CORTES = 'Cortes';
 var PESTANA_HISTORICO = 'Histórico de estados';
 var HORAS_SESION = 6;
+// Ingreso con la sesión del Hub (etapa 3 del ingreso único, 21-dic-2026). Propiedades del script:
+//   MODO_ACCESO = HUB      → «Edición Mensual» entra con la sesión del Hub (sin pedir contraseña).
+//                            Cualquier otro valor (o vacío) → ingreso anterior con usuario y contraseña.
+//   HUB_SECRETO            → el mismo valor del Apps Script «Acceso al Hub».
+//   ACCESOS_ID             → id del Sheet «Accesos del Hub OGAME (piloto)» (Usuarios y Permisos).
+// Permisos (columna «Puentes MTC»): Registrar → registra; Gestionar corte → abre, corrige y publica el corte;
+// Administrar → todo. Todo dentro del «Alcance de edición»: Propia (su unidad; un órgano → sus unidades),
+// Todas, Asignadas (Puentes no tiene asignaciones: con «Edita sin asignación» = SI son todas), Ninguno.
+var ORGANO_DE_UNIDAD = { PVN: 'VMT', PVD: 'VMT', DGPPT: 'VMT' };
 
 // ── MENÚ ───────────────────────────────────────────────────────────────────
 function onOpen() {
@@ -289,6 +298,7 @@ function doPost(e) {
       case 'estado':   return responder_(estadoCortes_());
       case 'usuarios': return responder_({ ok: true, usuarios: leerUsuarios_().map(function (u) { return { oficina: u.oficina, usuario: u.usuario }; }) });
       case 'login':    return responder_(login_(d.usuario, d.clave));
+      case 'loginHub': return responder_(loginHub_(d.pase));
       case 'cerrarSesion': try { CacheService.getScriptCache().remove('pses_' + d.token); } catch (x) {} return responder_({ ok: true });
     }
     var ses = sesion_(d.token);
@@ -361,6 +371,69 @@ function login_(usuario, clave) {
   CacheService.getScriptCache().put('pses_' + token, JSON.stringify(ses), HORAS_SESION * 3600);
   return { ok: true, token: token, sesion: ses };
 }
+// ── Ingreso con la sesión del Hub ────────────────────────────────────────────
+function loginHub_(pase) {
+  var props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('MODO_ACCESO') || '').toUpperCase() !== 'HUB') return { ok: false, hubDesactivado: true, mensaje: 'Ingreso con la sesión del Hub no habilitado.' };
+  var v = verificarPaseHub_(pase);
+  if (!v.ok) return { ok: false, mensaje: v.mensaje };
+  var ses = sesionPiloto_(v.usuario, props.getProperty('ACCESOS_ID'));
+  if (!ses.ok) return ses;
+  var token = Utilities.getUuid();
+  CacheService.getScriptCache().put('pses_' + token, JSON.stringify(ses.sesion), HORAS_SESION * 3600);
+  return { ok: true, token: token, sesion: ses.sesion };
+}
+// Permisos del usuario en «Puentes MTC» según el piloto (por nombre de columna)
+function sesionPiloto_(usuario, id) {
+  if (!id) throw new Error('Falta la propiedad ACCESOS_ID');
+  var ss = SpreadsheetApp.openById(id);
+  var tabla = function (n) {
+    var h = ss.getSheetByName(n); if (!h) return [];
+    var v = h.getDataRange().getDisplayValues(), enc = v[0].map(function (x) { return limpio_(x); });
+    return v.slice(1).map(function (f) { var o = {}; enc.forEach(function (k, j) { if (k) o[k] = limpio_(f[j]); }); return o; });
+  };
+  var unidadDe = function (o) { return o['Unidad / Órgano'] || o['Unidad'] || ''; };
+  var u = tabla('Usuarios').filter(function (x) { return norm_(x['Usuario']) === norm_(usuario) && norm_(x['Activo']) === 'SI'; })[0];
+  if (!u) return { ok: false, mensaje: 'Tu usuario no está activo.' };
+  var p = tabla('Permisos').filter(function (x) { return norm_(unidadDe(x)) === norm_(unidadDe(u)) && norm_(x['Rol']) === norm_(u['Rol']); })[0];
+  if (!p) return { ok: false, mensaje: 'Tu usuario no tiene permisos asignados.' };
+  var alias = { 'ABRIR CORTE': 'GESTIONAR CORTE', 'PUBLICAR': 'GESTIONAR CORTE' };
+  var fun = String(p[ACCESOS_MODULO] || '').split(/\s*,\s*/).map(function (f) { f = norm_(f); return alias[f] || f; });
+  var admin = fun.indexOf('ADMINISTRAR') >= 0;
+  var gestiona = admin || fun.indexOf('GESTIONAR CORTE') >= 0, registra = admin || fun.indexOf('REGISTRAR') >= 0;
+  if (!gestiona && !registra) return { ok: false, sinPermiso: true, mensaje: 'Tu usuario no tiene funciones de edición en Puentes MTC.' };
+  // Unidades dentro del alcance
+  var uni = norm_(unidadDe(u)), sinAsig = norm_(p['Edita sin asignación'] || p['Ve intervenciones sin asignación']) === 'SI';
+  var alc = String(p['Alcance de edición'] || p['Ve datos de'] || '').split(/\s*,\s*/).map(norm_).filter(Boolean);
+  var unidades = [];
+  alc.forEach(function (a) {
+    if (a === 'TODAS' || (a === 'ASIGNADAS' && sinAsig)) unidades = unidades.concat(UNIDADES);
+    else if (a === 'PROPIA') UNIDADES.forEach(function (x) { if (x === uni || ORGANO_DE_UNIDAD[x] === uni) unidades.push(x); });
+    else if (UNIDADES.indexOf(a) >= 0) unidades.push(a);
+  });
+  if (admin) unidades = UNIDADES.slice();
+  unidades = unidades.filter(function (x, i) { return unidades.indexOf(x) === i; });
+  var sesion = { usuario: u['Usuario'], nombre: u['Nombre'] || u['Usuario'], oficina: gestiona ? 'OGAME' : uni, unidad: unidades.length === 1 ? unidades[0] : '',
+    rol: gestiona ? 'OGAME' : 'UNIDAD', gestiona: gestiona, registra: registra, unidades: unidades, hub: true };
+  return { ok: true, sesion: sesion };
+}
+// Verifica el pase firmado por el Apps Script «Acceso al Hub» (misma clave HUB_SECRETO)
+function verificarPaseHub_(token) {
+  var NO = { ok: false, mensaje: 'Inicia sesión en el Hub.' };
+  var secreto = PropertiesService.getScriptProperties().getProperty('HUB_SECRETO');
+  if (!secreto) return { ok: false, mensaje: 'Falta la propiedad HUB_SECRETO en el Apps Script de Puentes.' };
+  var partes = String(token || '').split('.');
+  if (partes.length !== 2) return NO;
+  var b64 = function (x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); };
+  var a = b64(Utilities.computeHmacSha256Signature(partes[0], secreto)), b = partes[1], r = a.length ^ b.length;
+  for (var k = 0; k < Math.max(a.length, b.length); k++) r |= (a.charCodeAt(k) || 0) ^ (b.charCodeAt(k) || 0);
+  if (r !== 0) return NO;
+  var pase;
+  try { pase = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(partes[0])).getDataAsString()); } catch (x) { return NO; }
+  if (!pase || !pase.u || !pase.exp) return NO;
+  if (Date.now() > pase.exp) return { ok: false, mensaje: 'Tu sesión venció, vuelve a ingresar.' };
+  return { ok: true, usuario: String(pase.u) };
+}
 function sesion_(token) {
   if (!token) return null;
   try { var t = CacheService.getScriptCache().get('pses_' + token); return t ? JSON.parse(t) : null; } catch (x) { return null; }
@@ -407,7 +480,7 @@ function fmtFecha_(d) { return Utilities.formatDate(d, TZ, 'dd/MM/yyyy'); }
 function hoy_() { return aFecha_(Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy')); }
 
 function abrirCorte_(ses, d) {
-  if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
+  if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Tu usuario no gestiona el corte (función «Gestionar corte»).' };
   // Solo se ingresa el plazo (= fecha de corte). La apertura la pone el sistema: al abrir, hoy;
   // al corregir, se mantiene la del corte abierto.
   var plazo = aFecha_(d.plazo);
@@ -451,7 +524,8 @@ function guardarEstados_(ses, registros) {
     var n = fila[x.clave];
     if (n === undefined) { noEncontradas.push(x.clave); return; }
     if (PRIORIDAD.indexOf(vals[n][i.cond]) < 0) { noAplica.push(x.clave); return; }            // solo malo o crítico
-    if (ses.rol !== 'OGAME' && vals[n][i.uni] !== ses.unidad) { ajenas.push(x.clave); return; }  // solo su unidad
+    // Fuera del alcance: con la sesión del Hub, las unidades de su alcance; con el ingreso anterior, su unidad (OGAME: todas)
+    if (ses.unidades ? ses.unidades.indexOf(vals[n][i.uni]) < 0 : (ses.rol !== 'OGAME' && vals[n][i.uni] !== ses.unidad)) { ajenas.push(x.clave); return; }
     var texto = String(x.estado == null ? '' : x.estado).trim().slice(0, 5000);
     if (!texto) return;
     inv.h.getRange(n + 1, i.est + E_.borr + 1, 1, 3).setNumberFormat('@').setValues([[texto, fecha, autor]]);
@@ -462,7 +536,7 @@ function guardarEstados_(ses, registros) {
 
 // ── Publicación del corte ─────────────────────────────────────────────────
 function publicarCorte_(ses) {
-  if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Solo un usuario OGAME puede publicar el corte.' };
+  if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Tu usuario no gestiona el corte (función «Gestionar corte»).' };
   var c = leerCortes_();
   if (!corteAbierto_(c.actual)) return { ok: false, mensaje: 'No hay un corte abierto.' };
   var inv = leerInventarioHoja_(), vals = inv.vals, i = inv.i, cab = vals[0];
