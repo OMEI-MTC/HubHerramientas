@@ -34,7 +34,8 @@
  *     de los órganos PVN, PVD y DGPPT (cada uno ve solo sus puentes malos o críticos); los usuarios
  *     "OGAME" ven todos. La contraseña se verifica aquí: la página nunca recibe la pestaña Accesos.
  *     Sesión de 6 horas (token en la caché del script).
- *   · Pestaña "Cortes": un usuario OGAME abre el corte (fecha de apertura y plazo informativo). Solo con
+ *   · Pestaña "Cortes": un usuario OGAME abre el corte ingresando solo el plazo de actualización, que es la
+ *     fecha de corte (desde el 21-dic-2026); la apertura es el día en que se abre. Solo con
  *     un corte abierto las unidades registran (en la tabla o con la plantilla); lo registrado queda en
  *     "Estado del corte en curso" (por publicar). OGAME revisa y puede corregir un texto.
  *   · Publicar el corte (OGAME): lo registrado pasa a "Estado situacional" (publicado) con su "Fecha de
@@ -387,7 +388,9 @@ function leerCortes_() {
   });
   return r;
 }
-function corteJSON_(c) { if (!c) return null; var o = {}; for (var k in c) if (k !== 'fila') o[k] = c[k]; return o; }
+// Fecha de corte de un corte: su plazo de actualización (sin plazo, su apertura)
+function fechaCorte_(c) { return c ? (c.plazo || c.apertura) : ''; }
+function corteJSON_(c) { if (!c) return null; var o = {}; for (var k in c) if (k !== 'fila') o[k] = c[k]; o.fechaCorte = fechaCorte_(c); return o; }
 function corteAbierto_(c) { return c && c.estado === 'Abierto'; }
 function estadoCortes_() {
   var c = leerCortes_();
@@ -405,14 +408,13 @@ function hoy_() { return aFecha_(Utilities.formatDate(new Date(), TZ, 'dd/MM/yyy
 
 function abrirCorte_(ses, d) {
   if (ses.rol !== 'OGAME') return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
-  var apertura = aFecha_(d.apertura) || hoy_(), plazo = aFecha_(d.plazo);
-  if (!plazo) return { ok: false, mensaje: 'Indica el plazo de actualización.' };
-  if (apertura > hoy_()) return { ok: false, mensaje: 'La fecha de apertura no puede ser posterior a hoy.' };
-  if (plazo < apertura) return { ok: false, mensaje: 'El plazo no puede ser anterior a la fecha de apertura.' };
+  // Solo se ingresa el plazo (= fecha de corte). La apertura la pone el sistema: al abrir, hoy;
+  // al corregir, se mantiene la del corte abierto.
+  var plazo = aFecha_(d.plazo);
+  if (!plazo) return { ok: false, mensaje: 'Indica el plazo de actualización (fecha de corte).' };
   var c = leerCortes_();
-  if (c.ultimoPublicado && aFecha_(c.ultimoPublicado.publicadoEl) && apertura < aFecha_(c.ultimoPublicado.publicadoEl)) {
-    return { ok: false, mensaje: 'La apertura no puede ser anterior a la publicación del último corte (' + c.ultimoPublicado.publicadoEl.slice(0, 10) + ').' };
-  }
+  var apertura = corteAbierto_(c.actual) ? (aFecha_(c.actual.apertura) || hoy_()) : hoy_();
+  if (plazo < apertura) return { ok: false, mensaje: 'El plazo no puede ser anterior a la apertura del corte (' + fmtFecha_(apertura) + ').' };
   var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
   var fila = [fmtFecha_(apertura), fmtFecha_(plazo), ses.usuario, ahora, 'Abierto', '', '', ''];
   var h = hojaCortes_(true);
@@ -474,8 +476,8 @@ function publicarCorte_(ses) {
     var nuevo = String(e[E_.borr] || '').trim();
     if (nuevo) {
       if (String(e[E_.pub] || '').trim()) e[E_.ant] = e[E_.pub] + ' [' + [e[E_.corte] ? 'corte ' + e[E_.corte] : e[E_.fecha], e[E_.autor]].filter(String).join(' · ') + ']';
-      e[E_.pub] = nuevo; e[E_.fecha] = e[E_.regEl]; e[E_.autor] = e[E_.regPor]; e[E_.corte] = c.actual.apertura;
-      hist.push([c.actual.apertura, vals[r][i.clave], vals[r][col('Unidad reportante')], vals[r][col('Responsable')], vals[r][col('Departamento')],
+      e[E_.pub] = nuevo; e[E_.fecha] = e[E_.regEl]; e[E_.autor] = e[E_.regPor]; e[E_.corte] = fechaCorte_(c.actual);
+      hist.push([fechaCorte_(c.actual), vals[r][i.clave], vals[r][col('Unidad reportante')], vals[r][col('Responsable')], vals[r][col('Departamento')],
         vals[r][col('Nombre del puente')], vals[r][i.cond], nuevo, e[E_.regPor], e[E_.regEl], ses.usuario, ahora]);
       e[E_.borr] = ''; e[E_.regEl] = ''; e[E_.regPor] = '';
       publicados++;
@@ -502,7 +504,10 @@ function publicarCorte_(ses) {
 
 // ── INDICADORES DE LA PORTADA DEL HUB ──────────────────────────────────────
 var MESES_ = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
+// Corte de los indicadores: fecha de corte del último corte publicado; si aún no hay, hoy (día de la carga)
 function corteHoy_() {
+  var up = leerCortes_().ultimoPublicado, f = up ? aFecha_(fechaCorte_(up)) : null;
+  if (f) return Utilities.formatDate(f, TZ, 'dd') + '-' + MESES_[f.getMonth()] + '-' + Utilities.formatDate(f, TZ, 'yy');
   var d = new Date(), dia = Utilities.formatDate(d, TZ, 'dd'), mes = Number(Utilities.formatDate(d, TZ, 'M')) - 1;
   return dia + '-' + MESES_[mes] + '-' + Utilities.formatDate(d, TZ, 'yy');
 }
