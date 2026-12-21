@@ -282,7 +282,7 @@ function marca(etapa) { if (!T0 || typeof window !== 'undefined') return; consol
 function procesar(d) {
   var t0 = Date.now(); T0 = t0; MEMO = { tiempos: {}, limite: t0 + LIMITE_ESCRITURA };
   marca('inicio · ' + (d && d.accion) + (d && d.items ? ' · ' + d.items.length + ' ítems' : ''));
-  if (d && ['datos', 'verComo'].indexOf(d.accion) >= 0 || (d && d.accion === 'login' && d.conDatos)) { precargar(); marca('lectura en lote'); }   // las que escriben leen dentro de su turno
+  if (d && ['datos', 'verComo'].indexOf(d.accion) >= 0 || (d && (d.accion === 'login' || d.accion === 'loginHub') && d.conDatos)) { precargar(); marca('lectura en lote'); }   // las que escriben leen dentro de su turno
   var r = procesarAccion(d);
   marca('acción terminada · ok=' + (r && r.ok));
   // 2) La acción devuelve los datos ya actualizados: el navegador no hace un segundo viaje al servidor
@@ -314,6 +314,7 @@ function procesarAccion(d) {
   try {
     if (!d || !d.accion) return { ok: false, mensaje: 'Falta la acción' };
     if (d.accion === 'login') return login(d.usuario, d.clave);
+    if (d.accion === 'loginHub') return loginHub_(d.pase);
     var u = sesion(d.token);
     if (!u) return { ok: false, sesion: false, mensaje: 'La sesión expiró. Vuelve a ingresar.' };
     var acciones = {
@@ -681,6 +682,39 @@ function login(usuario, claveTxt) {
   if (!acc.funciones.length) return { ok: false, mensaje: 'Tu perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene acceso a ' + MODULO + '. Comunícate con el administrador de la plataforma.' };
   return abrirSesion(sesionDe(acc));
 }
+// Ingreso con la sesión del Hub (etapa 5 del ingreso único, 21-dic-2026). Propiedades del script:
+//   MODO_ACCESO = HUB → la página entra con el pase del Hub (sin pedir contraseña); otro valor → ingreso anterior.
+//   HUB_SECRETO       → el mismo valor del Apps Script «Acceso al Hub».
+// Los permisos son los mismos del ingreso con contraseña (Usuarios y Permisos del piloto).
+function loginHub_(pase) {
+  var props = PropertiesService.getScriptProperties();
+  if (String(props.getProperty('MODO_ACCESO') || '').toUpperCase() !== 'HUB') return { ok: false, hubDesactivado: true, mensaje: 'Ingreso con la sesión del Hub no habilitado.' };
+  var v = verificarPaseHub_(pase);
+  if (!v.ok) return { ok: false, paseInvalido: true, mensaje: v.mensaje };
+  var acc = leerAccesos(false).filter(function (a) { return clave(a.usuario) === clave(v.usuario) && a.activo; })[0];
+  if (!acc) return { ok: false, mensaje: 'Tu usuario no está activo.' };
+  if (!acc.funciones.length) return { ok: false, mensaje: 'Tu perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene acceso a ' + MODULO + '. Comunícate con el administrador de la plataforma.' };
+  return abrirSesion(sesionDe(acc));
+}
+// Verifica el pase firmado por el Apps Script «Acceso al Hub» (misma clave HUB_SECRETO)
+function verificarPaseHub_(token) {
+  var NO = { ok: false, mensaje: 'Inicia sesión en el Hub.' };
+  var secreto = PropertiesService.getScriptProperties().getProperty('HUB_SECRETO');
+  if (!secreto) return { ok: false, mensaje: 'Falta la propiedad HUB_SECRETO en este Apps Script.' };
+  var partes = String(token || '').split('.');
+  if (partes.length !== 2) return NO;
+  var b64 = function (x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); };
+  var esperada = b64(Utilities.computeHmacSha256Signature(partes[0], secreto));
+  var a = esperada, b = partes[1], r = a.length ^ b.length;
+  for (var i = 0; i < Math.max(a.length, b.length); i++) r |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  if (r !== 0) return NO;
+  var pase;
+  try { pase = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(partes[0])).getDataAsString()); } catch (x) { return NO; }
+  if (!pase || !pase.u || !pase.exp) return NO;
+  if (Date.now() > pase.exp) return { ok: false, mensaje: 'Tu sesión venció, vuelve a ingresar.' };
+  return { ok: true, usuario: String(pase.u), vence: pase.exp };
+}
+
 function sesionDe(acc) {
   return { usuario: acc.usuario, nombre: acc.nombre, unidad: acc.unidad, rolHub: acc.rolHub, rol: perfilDe(acc.funciones),
     funciones: acc.funciones, alcance: acc.alcance, veSinAsignar: acc.veSinAsignar };

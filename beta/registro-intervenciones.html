@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
 <title>Registro del corte · Intervenciones MTC (beta) · OGAME</title>
+<script src="../assets/hub-sesion.js"></script>
+<script>
+// Ingreso único del Hub: sin sesión, a la portada (vuelve aquí al ingresar). En modo demo no se exige.
+if (!new URLSearchParams(location.search).has('demo')) HubSesion.exigir('Intervenciones MTC');
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -216,7 +221,13 @@ async function api(accion, datos = {}) {
   }
   r = expandir(r);
   if (r && r.sesion === false && datos.silencioso) throw new Error(r.mensaje);
-  if (r && r.sesion === false) { sessionStorage.removeItem('intmtc_token'); toast(r.mensaje, true); verLogin(); throw new Error(r.mensaje); }
+  if (r && r.sesion === false) {
+    sessionStorage.removeItem('intmtc_token');
+    // Con la sesión del Hub vigente, se vuelve a entrar sin pedir contraseña
+    if (sessionStorage.getItem('intmtc_hub') && window.HubSesion && HubSesion.actual()) { toast('Se renovó tu sesión: vuelve a intentar.', true); entrarConHub().catch(() => verLogin()); }
+    else { toast(r.mensaje, true); verLogin(); }
+    throw new Error(r.mensaje);
+  }
   if (r && r._ms) console.log('[servidor]', accion, r._ms.total + ' ms', '· lote ' + r._ms.lote + (r._ms.lote === 'no' ? '' : ' ms'), '· ' + r._ms.lecturas + ' lecturas sueltas (' + r._ms.msLecturas + ' ms)', '· ' + Math.round(t.length / 1024) + ' KB');
   DATOS_LISTOS = r && r.datos && r.datos.ok ? { d: r.datos, t: Date.now() } : null;
   return r;
@@ -525,7 +536,21 @@ function verLogin() {
   $('#lg-u').focus();
 }
 async function salir() {
-  await conCarga(esperarGuardados); try { await api('salir'); } catch (e) {} sessionStorage.removeItem('intmtc_token'); $('#ver-como').style.display = 'none'; verLogin(); }
+  await conCarga(esperarGuardados); try { await api('salir'); } catch (e) {} sessionStorage.removeItem('intmtc_token'); $('#ver-como').style.display = 'none';
+  if (sessionStorage.getItem('intmtc_hub')) { sessionStorage.removeItem('intmtc_hub'); HubSesion.salir(); return; }   // cierra la sesión del Hub (va a la portada)
+  verLogin(); }
+// Ingreso con la sesión del Hub: true si entró; false si el Apps Script no lo tiene habilitado (MODO_ACCESO ≠ HUB)
+async function entrarConHub() {
+  const hs = window.HubSesion && HubSesion.actual();
+  if (!hs) return false;
+  const r = await api('loginHub', { pase: hs.token });
+  if (r.hubDesactivado) return false;
+  if (!r.ok) { verLogin(); mostrarErrores('#lg-err', [r.mensaje]); return true; }
+  sessionStorage.setItem('intmtc_token', r.token); sessionStorage.setItem('intmtc_hub', hs.sesion.usuario);
+  VISTA = { tab: null, unidad: null, filtroEstado: '', busca: '', sel: null, marcados: new Set(), subtab: 'carpeta' };
+  await recargar();
+  return true;
+}
 
 // ── RENDER PRINCIPAL ─────────────────────────────────────────────────────────
 // «Ver como»: el administrador cambia de perspectiva sin contraseñas (el servidor lo permite solo al administrador)
@@ -1531,7 +1556,12 @@ async function iniciar() {
     ad.innerHTML = `<b>MODO DEMO</b> · datos de ejemplo guardados solo en este navegador (montos y estados son ficticios). Contraseña: <code>demo</code>. Usuarios:` +
       usuarios.map(u => `<button onclick="demoEntrar('${u.usuario}')" title="${esc(u.rol)}">${esc(u.usuario)}</button>`).join('') + `<button onclick="if(confirm('¿Reiniciar los datos del demo?')){DEMO.reiniciar();sessionStorage.removeItem('intmtc_token');verLogin();}">↺ Reiniciar demo</button>`;
   }
+  // Sesión del beta de otro usuario del Hub (cambió de usuario en la portada): se descarta
+  const hs = !MODO_DEMO && window.HubSesion && HubSesion.actual();
+  const hubAnt = sessionStorage.getItem('intmtc_hub');
+  if (hs && hubAnt && hubAnt !== hs.sesion.usuario) { sessionStorage.removeItem('intmtc_token'); sessionStorage.removeItem('intmtc_hub'); }
   if (sessionStorage.getItem('intmtc_token')) { try { await recargar(); return; } catch (e) { console.warn(e); } }
+  if (hs) { try { if (await entrarConHub()) return; } catch (e) { console.warn(e); } }
   verLogin();
 }
 function demoEntrar(u) { verLogin(); $('#lg-u').value = u; $('#lg-c').value = 'demo'; $('#lg-b').click(); }
