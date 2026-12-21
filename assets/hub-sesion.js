@@ -119,6 +119,48 @@
     contenedor.querySelector('#hub-salir').onclick = function () { salir(); };
   }
 
+  // Sesión en el encabezado rojo del módulo, igual que en la portada: iniciales, nombre, unidad · rol y
+  // «Salir», junto a «Regresar a página principal». Devuelve false si el encabezado no tiene ese botón.
+  function enCabecera(cab) {
+    var s = actual(); if (!s) return false;
+    var volver = cab.querySelector('a[href="index.html"], a[href="../index.html"], .btn-back');
+    if (!volver) return false;
+    if (!document.getElementById('hub-sesion-css')) {
+      var st = document.createElement('style'); st.id = 'hub-sesion-css';
+      st.textContent =
+        '.hub-acciones{display:flex;align-items:center;gap:10px;margin-left:auto;flex-shrink:0}' +
+        '.hub-chip{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,0.18);border-radius:24px;padding:6px 14px 6px 6px}' +
+        '.hub-ini{width:34px;height:34px;border-radius:50%;background:#fff;color:#C8102E;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center}' +
+        '.hub-nom{font-size:14px;font-weight:700;color:#fff;line-height:1.25}' +
+        '.hub-det{font-size:12px;color:rgba(255,255,255,0.9);line-height:1.25}' +
+        '.hub-salir{background:transparent;color:#fff;border:2px solid #fff;border-radius:24px;padding:7px 16px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}' +
+        '.hub-salir:hover{background:rgba(255,255,255,0.12)}' +
+        // «Regresar a página principal» con el mismo estilo en todos los módulos (borde blanco, como «Salir»)
+        '.hub-acciones .btn-back{display:flex;align-items:center;gap:7px;margin:0;background:transparent !important;color:#fff !important;' +
+        'border:2px solid #fff !important;border-radius:24px !important;padding:7px 16px !important;font-family:inherit;font-size:14px !important;' +
+        'font-weight:700 !important;text-decoration:none;box-shadow:none !important;white-space:nowrap}' +
+        '.hub-acciones .btn-back:hover{background:rgba(255,255,255,0.12) !important}' +
+        '@media (max-width:900px){.hub-chip .hub-txt{display:none}.hub-chip{padding:6px}}';
+      document.head.appendChild(st);
+    }
+    var x = s.sesion;
+    var ini = String(x.nombre || x.usuario).split(/\s+/).filter(function (w) { return w && !/\.$/.test(w); })
+      .slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
+    var caja = document.createElement('div'); caja.className = 'hub-acciones'; caja.id = 'hub-sesion';
+    var chip = document.createElement('div'); chip.className = 'hub-chip';
+    chip.title = (x.nombre || x.usuario) + ' (' + x.usuario + ')';
+    var bIni = document.createElement('div'); bIni.className = 'hub-ini'; bIni.setAttribute('aria-hidden', 'true'); bIni.textContent = ini;
+    var txt = document.createElement('div'); txt.className = 'hub-txt';
+    var nom = document.createElement('div'); nom.className = 'hub-nom'; nom.textContent = x.nombre || x.usuario;
+    var det = document.createElement('div'); det.className = 'hub-det'; det.textContent = [x.unidad, x.rol].filter(Boolean).join(' · ');
+    txt.appendChild(nom); txt.appendChild(det); chip.appendChild(bIni); chip.appendChild(txt);
+    var bs = document.createElement('button'); bs.type = 'button'; bs.className = 'hub-salir'; bs.textContent = 'Salir';
+    bs.onclick = function () { salir(); };
+    volver.parentNode.insertBefore(caja, volver);
+    caja.appendChild(chip); caja.appendChild(bs); caja.appendChild(volver);
+    return true;
+  }
+
   // Para el <head> de cada módulo: oculta la página mientras comprueba la sesión (sin sesión → portada)
   // y, si hay sesión, agrega la franja con el usuario y «Salir» debajo del encabezado.
   function proteger(modulo) {
@@ -131,10 +173,12 @@
     if (!s) return null;
     var poner = function () {
       var cab = document.querySelector('header.topbar, header.header, header');
-      var cont = document.createElement('div'); cont.id = 'hub-franja';
-      if (cab && cab.parentNode) cab.parentNode.insertBefore(cont, cab.nextSibling);
-      else document.body.insertBefore(cont, document.body.firstChild);
-      franja(cont);
+      if (!(cab && enCabecera(cab))) {   // sin encabezado rojo: franja debajo, como antes
+        var cont = document.createElement('div'); cont.id = 'hub-franja';
+        if (cab && cab.parentNode) cab.parentNode.insertBefore(cont, cab.nextSibling);
+        else document.body.insertBefore(cont, document.body.firstChild);
+        franja(cont);
+      }
       raiz.classList.remove('hub-verificando');
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poner); else poner();
