@@ -836,7 +836,7 @@ function doPost(e) {
   try {
     var datos = JSON.parse(e.postData.contents);
     // Toda acción que escribe empieza quitando los filtros (filas ocultas = escritura perdida)
-    if (datos.accion !== 'leerCortes') quitarFiltros(SpreadsheetApp.openById(SPREADSHEET_ID));
+    if (datos.accion !== 'leerCortes' && datos.accion !== 'sesionHub') quitarFiltros(SpreadsheetApp.openById(SPREADSHEET_ID));
     // Ingreso único del Hub (MODO_ACCESO = HUB): toda acción que escribe exige el pase del Hub
     // y los permisos del piloto; el usuario lo pone el pase, no la página.
     if (datos.accion !== 'leerCortes' && modoHub_()) {
@@ -1378,7 +1378,12 @@ function obtenerHojaMaestro(ss) {
 
 // Devuelve { per: { 'COD-1': 'MENSUAL', ... }, resp: { 'COD-1': 'OGAME-2', ... },
 //            org: { 'COD-1': 'VMT', 'APN-1': '-', ... } }
+// Una lectura del Maestro por ejecución (el permiso del Hub y la acción la comparten)
+var INFO_MAESTRO_ = null;
 function leerInfoMaestro(ss) {
+  return INFO_MAESTRO_ || (INFO_MAESTRO_ = leerInfoMaestroSinMemo_(ss));
+}
+function leerInfoMaestroSinMemo_(ss) {
   var info = { per: {}, resp: {}, org: {}, vig: {}, uni: {}, nom: {} };
   var hoja = obtenerHojaMaestro(ss);
   if (!hoja) {
@@ -1488,10 +1493,14 @@ function normHub_(v) {
   return String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
 }
 
-// Usuarios y Permisos del piloto (una lectura por ejecución)
+// Usuarios y Permisos del piloto: una lectura por ejecución y copia en caché por 60 s (sin contraseñas),
+// para no abrir el piloto en cada acción. Un cambio en Permisos o «Activo» rige como máximo al minuto.
 var PILOTO_ = null;
+var CACHE_PILOTO_SEG = 60;
 function leerPiloto_() {
   if (PILOTO_) return PILOTO_;
+  var cache = CacheService.getScriptCache(), guardado = cache.get('piloto_hub');
+  if (guardado) { try { PILOTO_ = JSON.parse(guardado); return PILOTO_; } catch (e) {} }
   var id = PropertiesService.getScriptProperties().getProperty('ACCESOS_ID');
   if (!id) throw new Error('Falta la propiedad ACCESOS_ID en este Apps Script.');
   var ss = SpreadsheetApp.openById(id);
@@ -1503,7 +1512,9 @@ function leerPiloto_() {
       var o = {}; enc.forEach(function(k, j) { if (k) o[k] = String(f[j]).trim(); }); return o;
     });
   };
-  PILOTO_ = { usuarios: tabla('Usuarios'), permisos: tabla('Permisos') };
+  var usuarios = tabla('Usuarios').map(function(u) { delete u['Contraseña']; return u; });
+  PILOTO_ = { usuarios: usuarios, permisos: tabla('Permisos') };
+  try { cache.put('piloto_hub', JSON.stringify(PILOTO_), CACHE_PILOTO_SEG); } catch (e) {}
   return PILOTO_;
 }
 function unidadDeFila_(o) { return o['Unidad / Órgano'] || o['Unidad'] || ''; }

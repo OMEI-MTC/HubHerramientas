@@ -1667,12 +1667,22 @@ function marcarBotonesEdicion() {
     if (b) b.disabled = !FUNCIONES_EDICION_HUB.some(f => HubSesion.tiene(MODULO_HUB[per], f));
   });
 }
+// Permisos pedidos por adelantado al cargar la página, para que «Edición» abra sin esperar.
+// Solo arman la vista: el Apps Script vuelve a revisar los permisos en cada acción.
+let hubPrevio = null;   // { t, promesa }
+function pedirSesionHub(forzar) {
+  if (!forzar && hubPrevio && Date.now() - hubPrevio.t < 5 * 60e3) return hubPrevio.promesa;
+  const promesa = postBackend({ accion: 'sesionHub' });
+  hubPrevio = { t: Date.now(), promesa };
+  promesa.catch(() => { hubPrevio = null; });
+  return promesa;
+}
 async function entrarEdicion(per) {
   if (window.HubSesion && HubSesion.actual()) {
     const b = document.getElementById(per === 'Semanal' ? 'btn-edicion-semanal' : 'btn-edicion-mensual');
     if (b) b.disabled = true;
     try {
-      const d = await postBackend({ accion: 'sesionHub' });
+      const d = await pedirSesionHub();
       if (d.ok) { entrarConHub(per, d); return; }
       if (!d.hubDesactivado) { mostrarToast(d.mensaje || 'No se pudo ingresar.', 'error'); return; }
     } catch (e) {
@@ -1710,10 +1720,15 @@ function entrarConHub(per, d, silencioso) {
 async function reanudarHub() {
   marcarBotonesEdicion();
   const per = sessionStorage.getItem('hdr_periodicidad') || '';
+  // Con permisos de edición en algún ciclo, se piden por adelantado (no bloquea la página)
+  if (!sessionStorage.getItem('hdr_hub') && window.HubSesion && HubSesion.actual() &&
+      Object.values(MODULO_HUB).some(m => FUNCIONES_EDICION_HUB.some(f => HubSesion.tiene(m, f)))) {
+    pedirSesionHub().catch(() => {});
+  }
   if (sessionStorage.getItem('hdr_hub')) {
     if (!(window.HubSesion && HubSesion.actual()) || !per) { sessionStorage.removeItem('hdr_hub'); return; }
     try {
-      const d = await postBackend({ accion: 'sesionHub' });
+      const d = await pedirSesionHub(true);
       if (d.ok) entrarConHub(per, d, true); else sessionStorage.removeItem('hdr_hub');
     } catch (e) { console.warn('No se pudo rearmar la edición con el Hub:', e.message); }
   } else if (modoApp !== 'general') {
