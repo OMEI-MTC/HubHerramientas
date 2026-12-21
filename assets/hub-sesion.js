@@ -135,11 +135,11 @@
         '.hub-det{font-size:12px;color:rgba(255,255,255,0.9);line-height:1.25}' +
         '.hub-salir{background:transparent;color:#fff;border:2px solid #fff;border-radius:24px;padding:7px 16px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}' +
         '.hub-salir:hover{background:rgba(255,255,255,0.12)}' +
-        // «Regresar a página principal» con el mismo estilo en todos los módulos (borde blanco, como «Salir»)
-        '.hub-acciones .btn-back{display:flex;align-items:center;gap:7px;margin:0;background:transparent !important;color:#fff !important;' +
-        'border:2px solid #fff !important;border-radius:24px !important;padding:7px 16px !important;font-family:inherit;font-size:14px !important;' +
+        // «Regresar a página principal» con el mismo estilo en todos los módulos (azul relleno)
+        '.hub-acciones .btn-back{display:flex;align-items:center;gap:7px;margin:0;background:#003F7D !important;color:#fff !important;' +
+        'border:2px solid #003F7D !important;border-radius:24px !important;padding:7px 16px !important;font-family:inherit;font-size:14px !important;' +
         'font-weight:700 !important;text-decoration:none;box-shadow:none !important;white-space:nowrap}' +
-        '.hub-acciones .btn-back:hover{background:rgba(255,255,255,0.12) !important}' +
+        '.hub-acciones .btn-back:hover{background:#00305f !important;border-color:#00305f !important}' +
         '@media (max-width:900px){.hub-chip .hub-txt{display:none}.hub-chip{padding:6px}}';
       document.head.appendChild(st);
     }
