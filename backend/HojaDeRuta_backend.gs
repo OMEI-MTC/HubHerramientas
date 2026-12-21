@@ -68,6 +68,13 @@
  *   H: Motivo de reprogramación (desde dic-2026; obligatorio si G = Reprogramado,
  *      vacío en los demás estados). Si la pestaña no tiene la columna H, el script
  *      la crea con su encabezado (ver prepararHojaHitos).
+ *   «Veces reprogramado» (solo en Estado Actual - Hitos, al final): cuántas veces se ha
+ *      reprogramado el hito. La calcula el script desde el Histórico al publicar cada corte
+ *      (ver «VECES REPROGRAMADO»); se ubica por encabezado.
+ *
+ * ALERTAS DE HITOS: la página muestra las alertas y prepara el correo a cada unidad; el correo lo
+ *   envía el especialista desde su propia cuenta. Aquí solo se anota quién lo preparó y cuándo
+ *   (pestaña «Correos de alertas», ver «ALERTAS»).
  */
 
 // ── CONFIGURACIÓN ──────────────────────────────────────────────────────────
@@ -668,11 +675,16 @@ function publicarCorte(datos) {
     obtenerHojaCortes(ss, true).getRange(corte.fila, 6, 1, 3).setValues([['Publicado', usuario, ahora]]);
     SpreadsheetApp.flush();
 
+    // Veces reprogramado de cada hito (si falla, la publicación sigue siendo válida)
+    var veces;
+    try { veces = actualizarVecesReprogramado(ss); marca('veces reprogramado actualizado'); }
+    catch (err) { veces = { ok: false, mensaje: err.message }; console.log('Veces reprogramado: ' + err.message); }
+
     // Indicadores de la portada del Hub (si falla, la publicación sigue siendo válida)
     var kpis;
     try { kpis = actualizarKpisHojaRuta(ss); marca('indicadores de la portada actualizados'); }
     catch (err) { kpis = { ok: false, mensaje: err.message }; console.log('Indicadores de la portada: ' + err.message); }
-    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, concluidas: rev.concluidas.length, publicadoEl: ahora, kpis: kpis };
+    return { ok: true, publicadas: rev.listas.length, hitos: nHitos, concluidas: rev.concluidas.length, publicadoEl: ahora, kpis: kpis, veces: veces };
   } finally {
     lock.releaseLock();
     marca('fin');
@@ -832,11 +844,13 @@ function comprobarPublicacion(hojaEst, est, filaEst, codigos, hojaEstH, estH) {
 
 
 // ── PUNTO DE ENTRADA ───────────────────────────────────────────────────────
+// Acciones que no escriben en las pestañas de registro (no hace falta quitar sus filtros)
+var SIN_QUITAR_FILTROS = ['leerCortes', 'sesionHub', 'leerCorreosAlerta', 'registrarCorreoAlerta'];
 function doPost(e) {
   try {
     var datos = JSON.parse(e.postData.contents);
     // Toda acción que escribe empieza quitando los filtros (filas ocultas = escritura perdida)
-    if (datos.accion !== 'leerCortes' && datos.accion !== 'sesionHub') quitarFiltros(SpreadsheetApp.openById(SPREADSHEET_ID));
+    if (SIN_QUITAR_FILTROS.indexOf(datos.accion) < 0) quitarFiltros(SpreadsheetApp.openById(SPREADSHEET_ID));
     // Ingreso único del Hub (MODO_ACCESO = HUB): toda acción que escribe exige el pase del Hub
     // y los permisos del piloto; el usuario lo pone el pase, no la página.
     if (datos.accion !== 'leerCortes' && modoHub_()) {
@@ -854,6 +868,8 @@ function doPost(e) {
       case 'actualizarHitosHabilitados':
         return responder({ ok: false, mensaje: 'La gestión de hitos se retiró del Hub (dic-2026).' });
       case 'leerCortes':               return responder(accionLeerCortes());
+      case 'leerCorreosAlerta':        return responder(leerCorreosAlerta_(datos));
+      case 'registrarCorreoAlerta':    return responder(registrarCorreoAlerta_(datos));
       case 'abrirCorte':               return responder(abrirCorte(datos));
       case 'publicarCorte':            return responder(publicarCorte(datos));
       default: return responder({ ok: false, mensaje: 'Acción no reconocida: ' + datos.accion });
@@ -882,6 +898,147 @@ function crearCronometro(nombreAccion) {
   return function (paso) {
     console.log('[' + nombreAccion + '] ' + paso + ': ' + (Date.now() - t0) + ' ms');
   };
+}
+
+
+// ── VECES REPROGRAMADO (desde dic-2026) ───────────────────────────────────
+// Cuántas veces se ha reprogramado cada hito, desde el Histórico de Hitos (jul-2026 en adelante).
+// Suma una vez cada vez que el hito queda «Reprogramado» con una fecha distinta a la de su
+// reprogramación anterior. Volver a reportarlo con la misma fecha no suma, ni las correcciones
+// dentro de un mismo corte: de cada corte cuenta solo el último registro (antes del primer corte,
+// el último de cada día). Para el corte publicado manda lo que quedó en Estado Actual, que incluye
+// lo que corrigió el órgano (esas correcciones no pasan por el Histórico de Hitos).
+var ENC_VECES = 'Veces reprogramado';
+
+// historial: [{ t: ms, orden, mes: índice de mes o null, estado }] · publicado: { t, mes, estado }
+// aperturas: ms de apertura de los cortes del ciclo, en orden ascendente
+function contarReprogramaciones(historial, publicado, aperturas) {
+  var tramo = function(t) {
+    var k = 'd' + t;
+    aperturas.forEach(function(a) { if (a <= t) k = 'c' + a; });
+    return k;
+  };
+  var orden = [], ultimo = {};
+  var poner = function(k, x) { if (!ultimo[k]) orden.push(k); ultimo[k] = x; };
+  historial.filter(function(x) { return publicado.t === null || x.t <= publicado.t; })
+    .sort(function(a, b) { return a.t - b.t || a.orden - b.orden; })
+    .forEach(function(x) { poner(tramo(x.t), x); });
+  poner(publicado.t === null ? 'publicado' : tramo(publicado.t), publicado);
+  var n = 0, fecha = null;
+  orden.forEach(function(k) {
+    var x = ultimo[k];
+    if (x.estado === 'Reprogramado' && x.mes !== null && x.mes !== fecha) { n++; fecha = x.mes; }
+  });
+  return n;
+}
+
+// Recalcula la columna «Veces reprogramado» de todo Estado Actual - Hitos (la crea si falta).
+function actualizarVecesReprogramado(ss) {
+  var hojaEst = ss.getSheetByName(HOJA_ESTADO_HITOS);
+  var est = leerTabla(hojaEst, NCOL_HITOS);
+  if (!est.length) return { ok: true, hitos: 0, reprogramados: 0 };
+  var ms = function(v) { var d = aFecha(v); return d ? d.getTime() : null; };
+  var hist = {};
+  leerTabla(ss.getSheetByName(HOJA_HIST_HITOS), NCOL_HITOS).forEach(function(f, i) {
+    var ch = String(f[3]).trim(), t = ms(f[0]);
+    if (!ch || t === null) return;
+    (hist[ch] = hist[ch] || []).push({ t: t, orden: i, mes: indiceMes(f[5]), estado: String(f[6]).trim() });
+  });
+  var aperturas = { Mensual: [], Quincenal: [] };
+  leerTabla(obtenerHojaCortes(ss, true), 2).forEach(function(f) {
+    var c = String(f[0]).trim(), t = ms(f[1]);
+    if (aperturas[c] && t !== null) aperturas[c].push(t);
+  });
+  CICLOS.forEach(function(c) { aperturas[c].sort(function(a, b) { return a - b; }); });
+  var per = leerInfoMaestro(ss).per, reprogramados = 0;
+  var valores = est.map(function(f) {
+    var ch = String(f[3]).trim();
+    if (!ch) return [''];
+    var n = contarReprogramaciones(hist[ch] || [], { t: ms(f[0]), mes: indiceMes(f[5]), estado: String(f[6]).trim() },
+                                   aperturas[cicloDePer(per[String(f[1]).trim()])]);
+    if (n) reprogramados++;
+    return [n];
+  });
+  var col = columnaPorNombre(hojaEst, ENC_VECES);
+  if (!col) {
+    col = Math.max(NCOL_HITOS, hojaEst.getLastColumn()) + 1;
+    if (col > hojaEst.getMaxColumns()) hojaEst.insertColumnsAfter(hojaEst.getMaxColumns(), 1);
+    hojaEst.getRange(1, col).setValue(ENC_VECES);
+  }
+  hojaEst.getRange(2, col, valores.length, 1).setValues(valores);
+  SpreadsheetApp.flush();
+  return { ok: true, hitos: est.length, reprogramados: reprogramados };
+}
+
+// Ejecutar UNA vez desde el editor tras actualizar el script: crea y llena «Veces reprogramado» con lo
+// ya publicado y crea la pestaña «Correos de alertas». Se puede repetir sin duplicar nada.
+function prepararAlertas() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    quitarFiltros(ss);
+    var r = actualizarVecesReprogramado(ss);
+    obtenerHojaCorreos_(ss, true);
+    Logger.log('«' + ENC_VECES + '»: ' + r.hitos + ' hitos, ' + r.reprogramados +
+               ' reprogramados al menos una vez. Pestaña «' + HOJA_CORREOS + '» lista.');
+    return r;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+// ── ALERTAS: registro de los correos preparados ───────────────────────────
+// El Hub no envía correos: prepara el contenido y el especialista lo envía desde su cuenta. Por eso se
+// anota «preparado», no «enviado». Lo usa quien tiene «Gestionar corte» en alguno de los dos ciclos;
+// no depende del alcance de edición (no es una edición: el correo lleva todos los hitos de la unidad).
+var HOJA_CORREOS = 'Correos de alertas';
+var ENC_CORREOS = ['Fecha y hora', 'Unidad', 'Hitos vencidos', 'Vencen este mes', 'Vencen el próximo mes', 'Preparado por', 'Cartera'];
+// Cartera elegida en la ventana: '' = todos los hitos de la unidad
+var CARTERAS_ALERTA = { '': 'Todas', pri: 'Cartera Priorizada', nopri: 'Mensuales' };
+
+function obtenerHojaCorreos_(ss, crear) {
+  var hoja = ss.getSheetByName(HOJA_CORREOS);
+  if (!hoja && crear) {
+    hoja = ss.insertSheet(HOJA_CORREOS);
+    hoja.getRange(1, 1, 1, ENC_CORREOS.length).setValues([ENC_CORREOS]).setFontWeight('bold');
+    hoja.setFrozenRows(1);
+  }
+  return hoja;
+}
+
+// Último correo preparado de cada unidad → { ok, correos: { UNIDAD: { fecha, usuario, cartera } } }
+function leerCorreosAlerta_(datos) {
+  if (!modoHub_()) return { ok: false, mensaje: 'Requiere el ingreso con la sesión del Hub.' };
+  var hoja = obtenerHojaCorreos_(SpreadsheetApp.openById(SPREADSHEET_ID), false), r = {};
+  if (hoja) leerTabla(hoja, ENC_CORREOS.length).forEach(function(f) {
+    var u = String(f[1]).trim();
+    if (u) r[u] = { fecha: esFecha(f[0]) ? Utilities.formatDate(f[0], TZ, 'dd/MM/yyyy HH:mm') : String(f[0]), usuario: String(f[5]), cartera: String(f[6] || '').trim() };
+  });
+  return { ok: true, correos: r };
+}
+
+// datos: { unidad, cartera: '' | 'pri' | 'nopri', vencidos, mes, proximo }
+function registrarCorreoAlerta_(datos) {
+  if (!modoHub_()) return { ok: false, mensaje: 'Requiere el ingreso con la sesión del Hub.' };
+  var unidad = String(datos.unidad || '').trim();
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var uni = leerInfoMaestro(ss).uni;
+  if (!unidad || !Object.keys(uni).some(function(c) { return uni[c] === unidad; })) return { ok: false, mensaje: 'Unidad no reconocida.' };
+  var cartera = CARTERAS_ALERTA[String(datos.cartera || '')];
+  if (!cartera) return { ok: false, mensaje: 'Cartera no reconocida.' };
+  var num = function(v) { return Math.max(0, Math.floor(Number(v) || 0)); };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var hoja = obtenerHojaCorreos_(ss, true), ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+    hoja.getRange(hoja.getLastRow() + 1, 1, 1, ENC_CORREOS.length).setValues([[ahora, unidad, num(datos.vencidos),
+      num(datos.mes), num(datos.proximo), datos.registradoPor, cartera]]);
+    return { ok: true, unidad: unidad, fecha: ahora, usuario: datos.registradoPor, cartera: cartera };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 
@@ -1612,6 +1769,11 @@ function autorizarHub_(datos) {
   datos._hub = p;
   var acc = datos.accion;
   if (acc === 'sesionHub') return null;
+  // Alertas de hitos: «Gestionar corte» en cualquiera de los dos ciclos, sin alcance de edición
+  if (acc === 'leerCorreosAlerta' || acc === 'registrarCorreoAlerta') {
+    return CICLOS.some(function(c) { return tieneHub_(p, c, 'GESTIONAR CORTE'); }) ? null
+      : { ok: false, sinPermiso: true, mensaje: 'Tu usuario no tiene la función «Gestionar corte».' };
+  }
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID), info = leerInfoMaestro(ss), err;
   if (acc === 'registrarHojaRuta') err = puedeHub_(p, 'REGISTRAR', String(datos.codigo).trim(), info);
   else if (acc === 'validarRegistro') err = puedeHub_(p, 'VALIDAR N1', String(datos.codigo).trim(), info);

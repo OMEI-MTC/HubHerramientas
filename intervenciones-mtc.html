@@ -153,6 +153,8 @@
     padding:11px 13px; font-size:12px; line-height:1.45; color:#1F2937; text-align:left; white-space:normal;
     display:none; pointer-events:none; }
   .tip-motivo.visible { display:block; }
+  .tip-veces { margin-top: 9px; padding-top: 7px; border-top: 1px solid #EEE3CC; font-size: 12px; color: #6B7280; }
+  .tip-veces b { color:#8a6200; }
   .tip-motivo h4 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:#8a6200; margin:0 0 5px; }
 
   /* Modales */
@@ -413,7 +415,8 @@ const COLS_HITOS = {
   hito:       'Hito(s) clave(s)',
   fecha:      'Fecha de Cumplimiento',
   estado:     'Estado de Cumplimiento',
-  motivo:     'Motivo de reprogramación'
+  motivo:     'Motivo de reprogramación',
+  veces:      'Veces reprogramado'   // la calcula el Apps Script de la Hoja de Ruta al publicar cada corte
 };
 let HITOS = {};   // { 'DGPRTM-1': [ {hito, fecha, estado}, ... ] }
 
@@ -522,7 +525,7 @@ function parseHitos(txt){
     const clave = get(c,'codHito') || (interno+'|'+hito);
     const reg = ordenFecha(get(c,'registro'));
     if(porHito[clave] && porHito[clave].reg > reg) continue;
-    porHito[clave]={ reg, regTxt:get(c,'registro'), interno, codHito:get(c,'codHito'), hito, fecha:get(c,'fecha'), estado:get(c,'estado'), motivo:get(c,'motivo') };
+    porHito[clave]={ reg, regTxt:get(c,'registro'), interno, codHito:get(c,'codHito'), hito, fecha:get(c,'fecha'), estado:get(c,'estado'), motivo:get(c,'motivo'), veces:parseInt(get(c,'veces'),10)||0 };
   }
   HITOS={};
   Object.values(porHito).forEach(h=>{ const k=normClave(h.interno); (HITOS[k]=HITOS[k]||[]).push(h); });
@@ -583,7 +586,8 @@ function chipEstado(e, h){
   if(!e) return '—';
   const motivo = k.startsWith('reprogramado') && h ? String(h.motivo||'').trim() : '';
   if(!motivo) return '<span class="est '+cls+'">'+escapeHtml(e)+'</span>';
-  return '<span class="est '+cls+' chip-motivo" tabindex="0" data-motivo="'+escapeHtml(motivo)+'" aria-label="Reprogramado. Motivo: '+escapeHtml(motivo)+'">'+escapeHtml(e)+' <span style="opacity:.8">ⓘ</span></span>';
+  const veces = h.veces ? h.veces+(h.veces===1?' vez':' veces') : '';
+  return '<span class="est '+cls+' chip-motivo" tabindex="0" data-motivo="'+escapeHtml(motivo)+'" data-veces="'+veces+'" aria-label="Reprogramado'+(veces?' '+veces:'')+'. Motivo: '+escapeHtml(motivo)+'">'+escapeHtml(e)+' <span style="opacity:.8">ⓘ</span></span>';
 }
 
 // Ventana flotante con el motivo de reprogramación (una sola para toda la página).
@@ -595,7 +599,8 @@ function chipEstado(e, h){
   let actual=null;
   const mostrar=chip=>{
     actual=chip;
-    tip.innerHTML='<h4>📅 Motivo de reprogramación</h4>'+escapeHtml(chip.dataset.motivo);
+    tip.innerHTML='<h4>📅 Motivo de reprogramación</h4>'+escapeHtml(chip.dataset.motivo)+
+      (chip.dataset.veces ? '<div class="tip-veces">Reprogramado <b>'+escapeHtml(chip.dataset.veces)+'</b></div>' : '');
     tip.classList.add('visible');
     const r=chip.getBoundingClientRect(), w=tip.offsetWidth, hh=tip.offsetHeight;
     const left=Math.min(Math.max(8, r.right-w), window.innerWidth-w-8);

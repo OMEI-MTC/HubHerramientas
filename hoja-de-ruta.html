@@ -294,6 +294,30 @@
   .corte-error { color:#B42318; font-size:12px; margin-top:8px; min-height:16px; }
   .corte-botones { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
 
+  /* Alertas de hitos (vista pública) */
+  #alertas-hitos { display:none; margin:0 0 14px; padding:12px 16px; border:1px solid #E5E7EB; border-radius:12px; background:#fff;
+    font-size:12.5px; color:var(--texto-2); }
+  #alertas-hitos.visible { display:block; }
+  .alh-cab { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:9px; }
+  .alh-cab strong { color:var(--texto); font-size:13.5px; }
+  .alh-tarjetas { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+  .alh-tarjeta { display:flex; align-items:center; gap:12px; padding:9px 13px; border:1.5px solid #E5E7EB; border-left:4px solid var(--c);
+    border-radius:9px; background:#fff; font:inherit; color:var(--texto-2); text-align:left; cursor:pointer; }
+  .alh-tarjeta:hover { background:var(--gris-bg); }
+  .alh-tarjeta.on { background:#F3F6FA; border-color:var(--c); }
+  .alh-tarjeta b { min-width:38px; font-size:23px; line-height:1; color:var(--c); }
+  .alh-tarjeta strong { display:block; color:var(--texto); font-size:12.5px; }
+  .alh-tarjeta small { font-size:11.5px; }
+  @media (max-width:900px) { .alh-tarjetas { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .badge-alerta { display:inline-block; margin-top:4px; padding:1px 7px; border-radius:6px; font-size:10.5px; font-weight:700; white-space:nowrap; }
+  .corte-dialogo.alu-dialogo { width:min(960px,94vw); }
+  .alu-tabla-wrap { max-height:62vh; overflow:auto; }
+  .alu-num { text-align:center !important; }
+  .alu-cab { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .alu-cab h3 { margin:0; }
+  .alu-cab > .seg-cartera { width:min(420px,100%); }
+  .alu-correo { max-height:58vh; overflow:auto; border:1px solid #E5E7EB; border-radius:8px; padding:14px 18px; }
+
   /* Hito con fecha incoherente */
   .badge-incoh { display:inline-block; margin-top:4px; padding:1px 7px; border-radius:6px; font-size:10.5px;
     font-weight:700; background:#FDECEC; color:#B42318; cursor:help; white-space:nowrap; }
@@ -512,7 +536,7 @@
   .filtro-group input[type="search"] { -webkit-appearance: none; appearance: none; }
   /* Filtro de cartera (Todas / Priorizada / No priorizada): botones segmentados
      dentro de la misma caja que los demás filtros */
-  .filtro-group .seg-cartera {
+  .filtro-group .seg-cartera, .alu-cab .seg-cartera {
     display: flex; gap: 3px; padding: 3px;
     border: 1px solid var(--gris-borde); border-radius: 8px; background: var(--blanco);
   }
@@ -883,6 +907,8 @@
     box-shadow: 0 10px 28px rgba(0,0,0,.18); padding: 11px 14px; font-size: 12px; line-height: 1.45;
     color: #1F2937; text-align: left; white-space: normal; display: none; pointer-events: none; }
   .tip-motivo.visible { display: block; }
+  .tip-veces { margin-top:9px; padding-top:7px; border-top:1px solid #EEE3CC; font-size:12px; color:#6B7280; }
+  .tip-veces b { color:#B5651D; }
   .tip-motivo h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #B5651D; margin: 0 0 6px; }
 </style>
 </head>
@@ -1052,6 +1078,9 @@
 
     <!-- Vista pública: corte publicado que se está mostrando -->
     <div id="aviso-corte-publico"></div>
+
+    <!-- ALERTAS DE HITOS (solo en la vista pública) -->
+    <div id="alertas-hitos" aria-live="polite"></div>
 
     <!-- INDICADOR DE REVISIÓN (solo en edición, validación y OGAME) -->
     <div id="indicador-revision" aria-live="polite"></div>
@@ -1541,7 +1570,8 @@ async function cargarDatos() {
         fechaReg:           f['Fecha de registro'],
         fechaCumplimiento:  f['Fecha de Cumplimiento'],
         estadoCumplimiento: f['Estado de Cumplimiento'] || '',
-        motivo:             f['Motivo de reprogramación'] || ''
+        motivo:             f['Motivo de reprogramación'] || '',
+        veces:              parseInt(f['Veces reprogramado'], 10)   // la calcula el Apps Script (NaN si falta la columna)
       };
     });
 
@@ -2545,8 +2575,12 @@ function ultimoHito(interv, fuente) {
 
 // Hitos de una intervención que pasan los filtros de hito (Opción B: recorta).
 // Combina: filtro de meses, "solo último hito", y búsqueda de texto en el hito.
-function hitosVisibles(interv) {
+// sinAlerta: ignora la tarjeta de alerta elegida (para contar las cuatro tarjetas).
+function hitosVisibles(interv, sinAlerta) {
   let lista = ordenarHitos(interv.hitos, vistaHitos);
+
+  // tarjeta de alerta elegida (solo en la vista pública)
+  if (filtroAlerta && !sinAlerta && modoApp === 'general') lista = lista.filter(h => nivelAlerta(h) === filtroAlerta);
 
   // solo el último hito (el de fecha más tardía, ver ultimoHito)
   const soloUltimo = document.getElementById('f-ultimo')?.checked ||
@@ -2651,7 +2685,7 @@ function aplicarFiltros() {
                            (document.getElementById('f-ultimo') && document.getElementById('f-ultimo').checked) ||
                            vHito !== '' ||
                            estadoCumplSeleccion.size > 0;
-    if (filtrandoHitos && hitosVisibles(i).length === 0) return false;
+    if (filtrandoHitos && hitosVisibles(i, true).length === 0) return false;
     return true;
   });
 
@@ -2662,8 +2696,238 @@ function aplicarFiltros() {
     filtradas = filtradas.filter(i => estadoRevision(i) === filtroRevision);
   }
 
+  // Alertas de hitos: las tarjetas cuentan sobre la lista filtrada y, si hay una elegida, filtran por ella
+  renderAlertas(filtradas);
+  if (filtroAlerta && modoApp === 'general') filtradas = filtradas.filter(i => hitosVisibles(i).length > 0);
+
   refrescarOpcionesFiltros();
   renderTabla();
+}
+
+// ── ALERTAS DE HITOS ───────────────────────────────────────────────────────────
+// Sobre lo publicado (último corte): hitos no cumplidos según su mes de cumplimiento respecto del mes
+// actual. Los hitos solo tienen mes y año: un hito vence al terminar su mes.
+let filtroAlerta = '';   // '' | 'vencido' | 'mes' | 'proximo' | 'sinfecha'
+const NIVELES_ALERTA = [
+  { k: 'vencido',  titulo: 'Vencidos',             badge: 'Vencido',              color: '#B42318', fondo: '#FDECEC' },
+  { k: 'mes',      titulo: 'Vencen este mes',      badge: 'Vence este mes',       color: '#B26A00', fondo: '#FFF4DF' },
+  { k: 'proximo',  titulo: 'Vencen el próximo mes', badge: 'Vence el próximo mes', color: '#0055A5', fondo: '#EEF4FF' },
+  { k: 'sinfecha', titulo: 'Sin fecha',            badge: '',                     color: '#6B7280', fondo: '#F1F3F6' }
+];
+function nivelAlerta(h) {
+  const eh = estadoHitos[h.codhito] || {};
+  if (estadoHito(eh) === 'Cumplido') return '';
+  const p = parseCumplimiento(eh.fechaCumplimiento), hoy = indiceMesHoy();
+  if (!p) return 'sinfecha';
+  return p.orden < hoy ? 'vencido' : p.orden === hoy ? 'mes' : p.orden === hoy + 1 ? 'proximo' : '';
+}
+function setFiltroAlerta(k) {
+  filtroAlerta = filtroAlerta === k ? '' : k;
+  aplicarFiltros();
+}
+function renderAlertas(lista) {
+  const box = document.getElementById('alertas-hitos');
+  if (!box) return;
+  const ver = modoApp === 'general' && intervenciones.length > 0;
+  box.classList.toggle('visible', ver);
+  if (!ver) { box.innerHTML = ''; return; }
+  const n = {};
+  NIVELES_ALERTA.forEach(a => { n[a.k] = { hitos: 0, interv: 0 }; });
+  lista.forEach(i => {
+    const vistos = new Set();
+    hitosVisibles(i, true).forEach(h => { const k = nivelAlerta(h); if (k) { n[k].hitos++; vistos.add(k); } });
+    vistos.forEach(k => n[k].interv++);
+  });
+  const hoy = indiceMesHoy();
+  const detalle = { vencido: 'anteriores a ' + etiquetaMesIdx(hoy), mes: etiquetaMesIdx(hoy), proximo: etiquetaMesIdx(hoy + 1), sinfecha: 'por programar' };
+  box.innerHTML = `
+    <div class="alh-cab"><span><strong>Alertas de hitos</strong> · hitos no cumplidos según el último corte publicado</span>
+      ${puedePrepararAlertas() ? '<button class="btn-corte primario" onclick="abrirAlertasUnidad()">Alertas por unidad</button>' : ''}</div>
+    <div class="alh-tarjetas">${NIVELES_ALERTA.map(a => `
+      <button class="alh-tarjeta${filtroAlerta === a.k ? ' on' : ''}" style="--c:${a.color}" aria-pressed="${filtroAlerta === a.k}" onclick="setFiltroAlerta('${a.k}')">
+        <b>${n[a.k].hitos}</b><span><strong>${a.titulo}</strong><small>${detalle[a.k]} · ${n[a.k].interv} ${n[a.k].interv === 1 ? 'registro' : 'registros'}</small></span>
+      </button>`).join('')}</div>`;
+}
+
+// ── ALERTAS POR UNIDAD Y CORREO ────────────────────────────────────────────────
+// Para quien tiene «Gestionar corte» en la Hoja de Ruta o en la Cartera Priorizada. No es una edición: no
+// aplica el alcance ni los filtros del panel; solo la cartera que se elige en la misma ventana.
+// El Hub no envía el correo: copia el contenido y abre un mensaje nuevo en el Gmail del especialista.
+let correosAlerta = {};   // { unidad → { fecha, usuario, cartera } }: último correo preparado
+let carteraAlertas = '';  // '' = Todas · 'pri' = Cartera Priorizada (quincenal) · 'nopri' = Mensuales
+const CARTERAS_ALERTAS = { '': 'Todas', pri: 'Cartera Priorizada', nopri: 'Mensuales' };
+function setCarteraAlertas(v) { carteraAlertas = v; renderAlertasUnidad(); }
+function puedePrepararAlertas() {
+  return !!(window.HubSesion && HubSesion.actual()) && Object.values(MODULO_HUB).some(m => HubSesion.tiene(m, 'Gestionar corte'));
+}
+// [{ unidad, codigos: Set, vencido: [...], mes: [...], proximo: [...] }], de más a menos urgente
+function alertasPorUnidad() {
+  const m = {};
+  intervenciones.filter(i => !carteraAlertas || (cicloDe(i) === 'Quincenal') === (carteraAlertas === 'pri')).forEach(i => ordenarHitos(i.hitos, estadoHitos).forEach(h => {
+    const k = nivelAlerta(h);
+    if (!k || k === 'sinfecha') return;
+    const u = i.organo || 'Sin unidad';
+    m[u] = m[u] || { unidad: u, codigos: new Set(), ciclos: new Set(), vencido: [], mes: [], proximo: [] };
+    m[u].codigos.add(i.codigo);
+    m[u].ciclos.add(cicloDe(i));
+    m[u][k].push({ i, h, eh: estadoHitos[h.codhito] || {} });
+  }));
+  const orden = (a, b) => compararIdHito(a.i.codigo, b.i.codigo) || compararIdHito(a.h.codhito, b.h.codhito);
+  return Object.values(m).map(u => { ['vencido', 'mes', 'proximo'].forEach(k => u[k].sort(orden)); return u; })
+    .sort((a, b) => b.vencido.length - a.vencido.length || b.mes.length - a.mes.length ||
+                    b.proximo.length - a.proximo.length || a.unidad.localeCompare(b.unidad, 'es'));
+}
+function abrirAlertasUnidad() {
+  cerrarAlertas();
+  carteraAlertas = '';
+  const ov = document.createElement('div');
+  ov.className = 'corte-overlay';
+  ov.id = 'dialogo-alertas';
+  document.body.appendChild(ov);
+  renderAlertasUnidad();
+  postBackend({ accion: 'leerCorreosAlerta' }).then(d => {
+    if (!d.ok) return;
+    correosAlerta = d.correos || {};
+    if (document.getElementById('alu-body')) renderAlertasUnidad();
+  }).catch(e => console.warn('No se pudo leer el registro de correos:', e.message));
+}
+function cerrarAlertas() { document.getElementById('dialogo-alertas')?.remove(); }
+function renderAlertasUnidad() {
+  const ov = document.getElementById('dialogo-alertas');
+  if (!ov) return;
+  const wrap = ov.querySelector('.alu-tabla-wrap'), scroll = wrap ? wrap.scrollTop : 0;
+  const num = (l, k) => { const c = NIVELES_ALERTA.find(a => a.k === k).color;
+    return `<td class="alu-num" style="font-weight:700;color:${l.length ? c : '#9CA3AF'}">${l.length}</td>`; };
+  const lista = alertasPorUnidad();
+  ov.innerHTML = `
+    <div class="corte-dialogo alu-dialogo" role="dialog" aria-modal="true" aria-labelledby="alu-titulo">
+      <div class="alu-cab"><h3 id="alu-titulo">Alertas por unidad</h3>
+        <div class="seg-cartera" role="radiogroup" aria-label="Cartera">${Object.entries(CARTERAS_ALERTAS).map(([k, t]) =>
+          `<button type="button" role="radio" aria-checked="${carteraAlertas === k}" class="${carteraAlertas === k ? 'on' : ''}" onclick="setCarteraAlertas('${k}')">${t}</button>`).join('')}</div></div>
+      <div class="alu-tabla-wrap"><table class="asig-tabla">
+        <thead><tr><th>Unidad</th><th class="alu-num">Registros</th><th class="alu-num">Vencidos</th><th class="alu-num">Este mes</th>
+          <th class="alu-num">Próximo mes</th><th>Último correo preparado</th><th></th></tr></thead>
+        <tbody id="alu-body">${lista.map(u => { const c = correosAlerta[u.unidad]; return `
+          <tr><td><strong>${esc(u.unidad)}</strong></td><td class="alu-num">${u.codigos.size}</td>${num(u.vencido, 'vencido')}${num(u.mes, 'mes')}${num(u.proximo, 'proximo')}
+            <td>${c ? `${esc(c.fecha.split(' ')[0])} · ${esc(c.usuario)}${c.cartera && c.cartera !== 'Todas' ? ` · ${esc(c.cartera)}` : ''}` : '–'}</td>
+            <td style="text-align:right"><button class="btn-corte" data-unidad="${esc(u.unidad)}" onclick="abrirCorreoAlerta(this.dataset.unidad)">Preparar correo</button></td></tr>`; }).join('')
+          || '<tr><td colspan="7" style="text-align:center;padding:18px">Sin hitos vencidos ni por vencer</td></tr>'}</tbody></table></div>
+      <div class="corte-botones"><button class="btn-corte" onclick="descargarAlertas()"${lista.length ? '' : ' disabled'}>Descargar Excel</button>
+        <button class="btn-corte" onclick="cerrarAlertas()">Cerrar</button></div>
+    </div>`;
+  ov.querySelector('.alu-tabla-wrap').scrollTop = scroll;
+}
+
+// Asunto y contenido del correo. Los estilos van en cada elemento: es lo que conserva el correo al pegar.
+function correoAlerta(u) {
+  const hoy = indiceMesHoy(), nv = u.vencido.length, np = u.mes.length + u.proximo.length;
+  const clase = nv && np ? 'vencidos y por vencer' : nv ? 'vencidos' : 'por vencer';
+  const asunto = `Hitos ${clase} – ${u.unidad}${carteraAlertas === 'pri' ? ' – Cartera Priorizada' : carteraAlertas === 'nopri' ? ' – Hoja de Ruta (mensual)' : ''} – ${etiquetaMesIdx(hoy)}`;
+  const deCartera = carteraAlertas === 'pri' ? ' de la Cartera Priorizada' : carteraAlertas === 'nopri' ? ' de la Hoja de Ruta (mensual)' : '';
+  const intro = nv
+    ? `Compartimos los hitos${deCartera} de ${u.unidad} ${np ? 'con fecha vencida y los próximos a vencer' : 'con fecha vencida'}, para que puedan revisarlos antes del siguiente corte.`
+    : `Compartimos los hitos${deCartera} de ${u.unidad} próximos a vencer, para que puedan prever su cumplimiento antes del siguiente corte.`;
+  const pedido = 'Agradeceremos que en ese reporte marquen los cumplidos o, si alguno no se alcanzó o no se alcanzará, registren la nueva fecha y el motivo de la reprogramación.';
+  const secciones = [['vencido', 'Vencidos'], ['mes', 'Vencen este mes: ' + etiquetaMesIdx(hoy)], ['proximo', 'Vencen el próximo mes: ' + etiquetaMesIdx(hoy + 1)]]
+    .filter(([k]) => u[k].length);
+  const cols = ['Intervención', 'Hito', 'Fecha', 'Estado', 'Veces reprogramado'], anchos = ['42%', '27%', '8%', '12%', '11%'];
+  const fecha = x => (parseCumplimiento(x.eh.fechaCumplimiento) || {}).label || '';
+  const veces = x => (x.eh.veces ? String(x.eh.veces) : '–');
+  const td = 'border-bottom:1px solid #D5DDEA;padding:7px 9px;vertical-align:top;font-family:Arial,sans-serif;font-size:12px;color:#1a1a1a';
+  const p = 'margin:0 0 12px;font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#1a1a1a';
+  const cortesTxt = [['Mensual', 'Hoja de Ruta (mensual)'], ['Quincenal', 'Cartera Priorizada']].filter(([c]) => u.ciclos.has(c))
+    .map(([c, nom]) => { const f = fechaCortePublicado(c); return f ? `${nom} del ${f}` : ''; }).filter(Boolean);
+  const pie = (cortesTxt.length ? `Información según ${cortesTxt.length === 1 ? 'el último corte publicado' : 'los últimos cortes publicados'}: ${cortesTxt.join(' y ')}. ` : '') +
+    'Si ya registraron un avance posterior, se verá en el siguiente corte.';
+  const html = `<div style="font-family:Arial,sans-serif;color:#1a1a1a"><p style="${p}">Estimados:</p><p style="${p}">${esc(intro)} ${esc(pedido)}</p>` +
+    secciones.map(([k, t]) => `<p style="${p};margin:16px 0 6px;color:${NIVELES_ALERTA.find(a => a.k === k).color}"><b>${esc(t)} (${u[k].length})</b></p>` +
+      `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;max-width:900px"><thead><tr>${cols.map((c, j) =>
+        `<th style="width:${anchos[j]};background:#0055A5;color:#ffffff;text-align:${j === 4 ? 'center' : 'left'};padding:7px 9px;font-family:Arial,sans-serif;font-size:12px">${c}</th>`).join('')}</tr></thead><tbody>` +
+      u[k].map(x => `<tr><td style="${td}"><b>${esc(x.i.codigo)}</b><br>${esc(x.i.nombre)}</td><td style="${td}">${esc(x.h.nombre)}</td>` +
+        `<td style="${td};white-space:nowrap">${esc(fecha(x))}</td><td style="${td}">${esc(estadoHito(x.eh))}</td><td style="${td};text-align:center">${veces(x)}</td></tr>`).join('') +
+      '</tbody></table>').join('') +
+    `<p style="${p};margin-top:16px">Ante cualquier consulta, pueden responder a este correo.</p>` +
+    `<p style="${p};font-size:11.5px;color:#5A6472">${esc(pie)}</p></div>`;
+  const texto = ['Estimados:', '', intro + ' ' + pedido, ''].concat(...secciones.map(([k, t]) => [`${t} (${u[k].length})`,
+    ...u[k].map(x => `- ${x.i.codigo} · ${x.i.nombre} | ${x.h.nombre} | ${fecha(x)} | ${estadoHito(x.eh)} | Veces reprogramado: ${veces(x)}`), '']),
+    ['Ante cualquier consulta, pueden responder a este correo.', '', pie]).join('\n');
+  return { asunto, html, texto };
+}
+// Fecha del último corte publicado de un ciclo, la misma que muestra el aviso público ('' si no hay)
+function fechaCortePublicado(ciclo) {
+  const p = cortes?.[ciclo]?.ultimoPublicado;
+  if (!p) return '';
+  return p.conFechaCorte === false ? (ultimoRegistroPublicado(ciclo) || p.apertura) : fechaCorteDeCorte(p);
+}
+function abrirCorreoAlerta(unidad) {
+  const u = alertasPorUnidad().find(x => x.unidad === unidad), ov = document.getElementById('dialogo-alertas');
+  if (!u || !ov) return;
+  const c = correoAlerta(u);
+  ov.innerHTML = `
+    <div class="corte-dialogo alu-dialogo" role="dialog" aria-modal="true" aria-labelledby="alu-titulo">
+      <h3 id="alu-titulo">Correo a ${esc(unidad)}</h3>
+      <label>Asunto</label><div class="dc-apertura-fija" style="margin-bottom:10px">${esc(c.asunto)}</div>
+      <div class="alu-correo" id="alu-correo"></div>
+      <div class="corte-botones" style="align-items:center"><span class="irev-falta">Pega el contenido en el correo con Ctrl+V</span>
+        <button class="btn-corte" onclick="renderAlertasUnidad()">Volver</button>
+        <button class="btn-corte primario" id="alu-copiar">Copiar y abrir mi correo</button></div>
+    </div>`;
+  // Aislado de los estilos de la página: se ve como llegará al correo
+  document.getElementById('alu-correo').attachShadow({ mode: 'open' }).innerHTML = c.html;
+  document.getElementById('alu-copiar').onclick = () => copiarYAbrirCorreo(u, c);
+}
+function copiarYAbrirCorreo(u, c) {
+  // Copia con formato, en el mismo clic (si no, el navegador bloquea la ventana del correo)
+  let copiado = false;
+  const alCopiar = ev => {
+    ev.clipboardData.setData('text/html', c.html);
+    ev.clipboardData.setData('text/plain', c.texto);
+    ev.preventDefault();
+    copiado = true;
+  };
+  document.addEventListener('copy', alCopiar);
+  try { document.execCommand('copy'); } catch (e) {}
+  document.removeEventListener('copy', alCopiar);
+  if (!copiado) { mostrarToast('No se pudo copiar el contenido. Inténtalo de nuevo.', 'error'); return; }
+  const w = window.open('https://mail.google.com/mail/?view=cm&fs=1&su=' + encodeURIComponent(c.asunto), '_blank');
+  if (!w) { mostrarToast('El navegador bloqueó la ventana del correo: permite las ventanas emergentes del Hub.', 'error'); return; }
+  try { w.opener = null; } catch (e) {}
+  mostrarToast('Contenido copiado', 'exito');
+  postBackend({ accion: 'registrarCorreoAlerta', unidad: u.unidad, cartera: carteraAlertas, vencidos: u.vencido.length, mes: u.mes.length, proximo: u.proximo.length })
+    .then(d => {
+      if (!d.ok) { mostrarToast(d.mensaje || 'No se pudo registrar el correo preparado.', 'error'); return; }
+      correosAlerta[d.unidad] = { fecha: d.fecha, usuario: d.usuario, cartera: d.cartera };
+      if (document.getElementById('alu-body')) renderAlertasUnidad();
+    }).catch(e => mostrarToast('No se pudo registrar el correo preparado: ' + e.message, 'error'));
+}
+function descargarAlertas() {
+  const enc = ['Unidad', 'COD INTERNO', 'Intervención Estratégica', 'Hito(s) clave(s)', 'Fecha de cumplimiento', 'Alerta',
+               'Estado de cumplimiento', 'Veces reprogramado', 'Motivo de reprogramación'];
+  const rows = [['ALERTAS DE HITOS – HOJA DE RUTA MTC'], [], enc], colores = [];
+  alertasPorUnidad().forEach(u => ['vencido', 'mes', 'proximo'].forEach(k => u[k].forEach(x => {
+    const a = NIVELES_ALERTA.find(n => n.k === k);
+    rows.push([u.unidad, x.i.codigo, x.i.nombre, x.h.nombre, (parseCumplimiento(x.eh.fechaCumplimiento) || {}).label || '', a.badge,
+               estadoHito(x.eh), x.eh.veces || (x.eh.veces === 0 ? 0 : ''), estadoHito(x.eh) === 'Reprogramado' ? (x.eh.motivo || '') : '']);
+    colores.push(a);
+  })));
+  rows[1] = [`Hitos: ${colores.length}  ·  Cartera: ${CARTERAS_ALERTAS[carteraAlertas]}  ·  Hitos no cumplidos según el último corte publicado, al ${fechaDMY(new Date())}`];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const celda = (f, c) => ws[XLSX.utils.encode_cell({ r: f, c })];
+  celda(0, 0).s = { font: { bold: true, sz: 14, color: { rgb: '003F7D' } } };
+  celda(1, 0).s = { font: { sz: 10, color: { rgb: '4B5563' } } };
+  const borde = { style: 'thin', color: { rgb: 'D5DDEA' } };
+  enc.forEach((_, c) => { celda(2, c).s = { fill: { patternType: 'solid', fgColor: { rgb: '003F7D' } }, font: { bold: true, sz: 11, color: { rgb: 'FFFFFF' } },
+    alignment: { vertical: 'center', horizontal: 'center', wrapText: true } }; });
+  colores.forEach((a, i) => enc.forEach((_, c) => {
+    const x = celda(i + 3, c); if (!x) return;
+    x.s = { font: { sz: 10 }, alignment: { vertical: 'top', horizontal: [4, 5, 6, 7].includes(c) ? 'center' : 'left', wrapText: true }, border: { bottom: borde } };
+    if (c === 5) { x.s.fill = { patternType: 'solid', fgColor: { rgb: a.fondo.slice(1) } }; x.s.font = { sz: 10, bold: true, color: { rgb: a.color.slice(1) } }; }
+  }));
+  ws['!cols'] = [16, 20, 55, 45, 14, 20, 16, 14, 50].map(w => ({ wch: w }));
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: rows.length - 1, c: enc.length - 1 } }) };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Alertas');
+  XLSX.writeFile(wb, `Alertas_hitos_${carteraAlertas === 'pri' ? 'Cartera_Priorizada_' : carteraAlertas === 'nopri' ? 'Mensuales_' : ''}${fechaDMY(new Date()).replace(/\//g, '-')}.xlsx`);
 }
 
 // ── INDICADOR DE REVISIÓN ──────────────────────────────────────────────────────
@@ -2834,6 +3098,7 @@ function limpiarFiltros() {
   renderOrganoDropdown();
   renderEstadoCumplDropdown();
   filtroRevision = '';
+  filtroAlerta = '';
   aplicarFiltros();
 }
 
@@ -3045,9 +3310,11 @@ function renderTabla() {
       const fechaChip = eh.fechaCumplimiento
         ? `<span class="fecha-chip con-fecha">${esc(fechaTexto)}</span>`
         : `<span class="fecha-chip sin-fecha">Sin fecha</span>`;
+      const nivAl = modoApp === 'general' ? NIVELES_ALERTA.find(n => n.badge && n.k === nivelAlerta(h)) : null;
+      const alertaChip = nivAl ? `<div><span class="badge-alerta" style="background:${nivAl.fondo};color:${nivAl.color}">${nivAl.badge}</span></div>` : '';
       const msgFecha = (esEdicion() || esValidacion() || esOgame())
         ? errorFechaHito(estadoHito(eh), eh.fechaCumplimiento, refMesInterv(interv)) : '';
-      const estadoChip = chipEstadoCumpl(estadoHito(eh), eh) +
+      const estadoChip = chipEstadoCumpl(estadoHito(eh), eh, vecesReprogramado(h.codhito)) +
         (msgFecha ? `<div><span class="badge-incoh" title="${esc(msgFecha)}">⚠ fecha incoherente</span></div>` : '');
 
       const esUltimo = idx === hitosMostrar.length - 1;
@@ -3058,7 +3325,7 @@ function renderTabla() {
       <td class="col-resalte" style="padding:8px 12px;${bordeInferior};vertical-align:middle;font-size:12px;border-left:1px solid #E5E7EB">
         <div class="hito-nombre">${esc(h.nombre)}</div>
       </td>
-      <td style="text-align:center;padding:8px 12px;${bordeInferior};vertical-align:middle">${fechaChip}</td>
+      <td style="text-align:center;padding:8px 12px;${bordeInferior};vertical-align:middle">${fechaChip}${alertaChip}</td>
       <td style="text-align:center;padding:8px 12px;${bordeInferior};vertical-align:middle">${estadoChip}</td>
     </tr>`;
       } else {
@@ -3067,7 +3334,7 @@ function renderTabla() {
       <td class="col-resalte" style="padding:8px 12px;${bordeInferior};vertical-align:middle;font-size:12px;border-left:1px solid #E5E7EB">
         <div class="hito-nombre">${esc(h.nombre)}</div>
       </td>
-      <td style="text-align:center;padding:8px 12px;${bordeInferior};vertical-align:middle">${fechaChip}</td>
+      <td style="text-align:center;padding:8px 12px;${bordeInferior};vertical-align:middle">${fechaChip}${alertaChip}</td>
       <td style="text-align:center;padding:8px 12px;${bordeInferior};vertical-align:middle">${estadoChip}</td>
     </tr>`;
       }
@@ -3105,7 +3372,18 @@ function fmtAvance(v) {
 
 // Devuelve un chip de color según el estado de cumplimiento del hito.
 // Si es "Reprogramado" y tiene motivo, el chip lleva ⓘ y muestra el motivo al pasar el cursor.
-function chipEstadoCumpl(estado, eh) {
+// Veces que se ha reprogramado un hito (null si no se sabe). La cuenta el Apps Script al publicar cada
+// corte. En revisión (Prev) se suma la reprogramación en curso si trae una fecha distinta a la publicada.
+function vecesReprogramado(codhito) {
+  const pub = estadoHitos[codhito];
+  const n = pub ? pub.veces : NaN;
+  if (vistaHitos === estadoHitos || isNaN(n)) return isNaN(n) ? null : n;
+  const reg = vistaHitos[codhito] || {};
+  if (estadoHito(reg) !== 'Reprogramado') return n;
+  return indiceMes(reg.fechaCumplimiento) === indiceMes(pub.fechaCumplimiento) ? Math.max(n, 1) : n + 1;
+}
+function textoVeces(n) { return n ? `${n} ${n === 1 ? 'vez' : 'veces'}` : ''; }
+function chipEstadoCumpl(estado, eh, veces) {
   const mapa = {
     'Cumplido':     { ico: '✅', bg: '#E3F5EC', color: '#1D9E75' },
     'En proceso':   { ico: '🔄', bg: '#E8F0FB', color: '#0055A5' },
@@ -3117,7 +3395,7 @@ function chipEstadoCumpl(estado, eh) {
   const motivo = estado === 'Reprogramado' && eh ? String(eh.motivo || '').trim() : '';
   const estilo = `display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600;background:${e.bg};color:${e.color};white-space:nowrap`;
   if (!motivo) return `<span style="${estilo}">${e.ico} ${esc(estado)}</span>`;
-  return `<span class="chip-motivo" tabindex="0" style="${estilo}" data-motivo="${esc(motivo)}" aria-label="Reprogramado. Motivo: ${esc(motivo)}">${e.ico} ${esc(estado)} <span style="opacity:.8">ⓘ</span></span>`;
+  return `<span class="chip-motivo" tabindex="0" style="${estilo}" data-motivo="${esc(motivo)}" data-veces="${textoVeces(veces)}" aria-label="Reprogramado${veces ? ' ' + textoVeces(veces) : ''}. Motivo: ${esc(motivo)}">${e.ico} ${esc(estado)} <span style="opacity:.8">ⓘ</span></span>`;
 }
 
 // Ventana flotante con el motivo de reprogramación (una sola para toda la página).
@@ -3131,7 +3409,8 @@ function chipEstadoCumpl(estado, eh) {
   let actual = null;
   const mostrar = chip => {
     actual = chip;
-    tip.innerHTML = `<h4>📅 Motivo de reprogramación</h4>${esc(chip.dataset.motivo)}`;
+    tip.innerHTML = `<h4>📅 Motivo de reprogramación</h4>${esc(chip.dataset.motivo)}` +
+      (chip.dataset.veces ? `<div class="tip-veces">Reprogramado <b>${esc(chip.dataset.veces)}</b></div>` : '');
     tip.classList.add('visible');
     const r = chip.getBoundingClientRect();
     const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -3893,7 +4172,7 @@ function renderAvisoCortePublico() {
     const p = cortes?.[c]?.ultimoPublicado;
     if (!p) return;
     // Corte de transición (sin fecha de corte): su fecha es la del registro más tardío publicado
-    const fecha = p.conFechaCorte === false ? (ultimoRegistroPublicado(c) || p.apertura) : fechaCorteDeCorte(p);
+    const fecha = fechaCortePublicado(c);
     partes.push(`${nom}: corte del ${esc(fecha)} publicado el ${esc(String(p.publicadoEl).split(' ')[0])}`);
   });
   const ver = modoApp === 'general' && partes.length;
@@ -4432,6 +4711,7 @@ function resumenFiltrosActivos() {
       document.getElementById('f-ultimo-select')?.value === 'si') partes.push('Solo el último hito');
   const estadoC = [...estadoCumplSeleccion].join(', ');
   if (estadoC) partes.push('Estado de cumplimiento: ' + estadoC);
+  if (filtroAlerta && modoApp === 'general') partes.push('Alerta: ' + NIVELES_ALERTA.find(n => n.k === filtroAlerta).titulo.toLowerCase());
 
   return partes.length ? partes.join('  ·  ') : 'Ninguno (todas las intervenciones)';
 }

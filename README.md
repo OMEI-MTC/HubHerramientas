@@ -45,7 +45,7 @@ Las direcciones de cada hoja están al inicio del código de cada página, en un
 
 Los archivos de esta carpeta son **copias de referencia**. El código que realmente se ejecuta está en los proyectos de Apps Script de la cuenta de OGAME. Cuando se modifique un script, conviene actualizar también su copia aquí.
 
-- `HojaDeRuta_backend.gs`: recibe los registros y validaciones de la Hoja de Ruta.
+- `HojaDeRuta_backend.gs`: recibe los registros y validaciones de la Hoja de Ruta. Al publicar cada corte calcula «Veces reprogramado» de cada hito (desde el Histórico de Hitos) y anota en la pestaña «Correos de alertas» los correos que preparan los especialistas (el Hub no los envía).
   - Antes de cada acción que escribe, **quita los filtros** de las pestañas Prev, Estado Actual, Histórico y Cortes (no los restaura): las filas ocultas por un filtro no se escriben y no dan error. Para filtrar sin afectar a nadie, usar **Datos → Vistas de filtro**. Al publicar un corte comprueba lo grabado; si algo no quedó, no lo marca como publicado.
   - Al publicar cada corte (mensual o quincenal) actualiza la sección **"Hoja de Ruta Estratégica"** de la pestaña KPIS de "Configuración_Hub_OMEI" (Corte y Valor; no toca Periodicidad, Unidad, Icono ni Celda). Para actualizarla sin publicar: ejecutar `actualizarIndicadoresPortada` desde el editor.
   - Después de cambiarlo hay que publicar una nueva versión: **Implementar → Gestionar implementaciones → lápiz → Nueva versión**. No usar "Nueva implementación", porque cambia la dirección y la página deja de conectarse.
