@@ -1318,8 +1318,8 @@ function vistaCorte() {
   let h = (S.puntoRestauracion && !S.usuario.verComoDe && !MODO_DEMO) ? `<div class="toolbar" style="justify-content:flex-end;margin:0 0 6px"><span class="meta">Pruebas:</span><button class="btn s r" onclick="reiniciarPrueba()">↺ Reiniciar datos de prueba</button></div>` : '';
   if (!c && !F_('Gestionar corte')) { v.innerHTML = h + '<div class="nota">No hay un corte abierto. Lo abre quien tiene la función «Gestionar corte».</div>' + historialCortes(); return; }
   if (!c) {
-    h += `<div class="card" style="max-width:640px"><h1>Abrir un nuevo corte</h1><p class="sub">Fija la fecha de corte y el plazo de entrega. Luego envía a las unidades el correo de solicitud con el enlace de esta página.</p>
-      <div class="fg" style="margin-top:12px"><div class="f"><label>Fecha de corte *</label><input class="inp" id="nc-c" type="date"></div><div class="f"><label>Plazo de entrega *</label><input class="inp" id="nc-p" type="date"></div></div>
+    h += `<div class="card" style="max-width:640px"><h1>Abrir un nuevo corte</h1><p class="sub">Fija el plazo de entrega: es la fecha de corte de la información, aunque el corte se publique otro día. Luego envía a las unidades el correo de solicitud con el enlace de esta página.</p>
+      <div class="fg" style="margin-top:12px"><div class="f"><label>Plazo de entrega (fecha de corte) *</label><input class="inp" id="nc-p" type="date"></div></div>
       <div id="nc-err"></div><div class="acciones"><button class="btn p" id="nc-ok">Abrir corte</button></div></div>`;
   } else {
     const res = resumenUnidades(); const tot = res.reduce((a, o) => ({ n: a.n + o.n, v: a.v + o.Validado, e: a.e + o.Enviado }), { n: 0, v: 0, e: 0 });
@@ -1327,7 +1327,7 @@ function vistaCorte() {
     const pct = tot.n ? Math.round(tot.v / tot.n * 100) : 0;
     const cuisV = cuisVigentes();
     h += panelAlertas();
-    h += `<div class="toolbar"><b style="font-size:16px;color:var(--blue-dk)">Corte al ${esc(c['Corte'])}</b>${chip('Enviado', 'Abierto')}<span class="muted">abierto el ${esc(c['Fecha de apertura'])} por ${esc(c['Abierto por'])} · plazo ${esc(c['Plazo'])}</span></div>
+    h += `<div class="toolbar"><b style="font-size:16px;color:var(--blue-dk)">Corte al ${esc(c['Corte'])}</b>${chip('Enviado', 'Abierto')}<span class="muted">fecha de corte = plazo de entrega · abierto el ${esc(c['Fecha de apertura'])} por ${esc(c['Abierto por'])}</span></div>
       <div class="kpis"><div class="kpi"><div class="v">${tot.n}</div><div class="l">Universo vigente del módulo</div></div>
       <div class="kpi"><div class="v">${tot.v}</div><div class="l">Validadas (${pct} %)</div><div class="bar"><i style="width:${pct}%"></i></div></div>
       <div class="kpi"><div class="v">${tot.e}</div><div class="l">Por revisar</div></div>
@@ -1347,7 +1347,7 @@ function vistaCorte() {
   if (!c) {
     $('#nc-ok').onclick = () => conCarga(async () => {
       const f = x => x ? x.split('-').reverse().join('/') : '';
-      const r = await api('abrirCorte', { corte: f($('#nc-c').value), plazo: f($('#nc-p').value) });
+      const r = await api('abrirCorte', { plazo: f($('#nc-p').value) });
       if (!r.ok) return mostrarErrores('#nc-err', [r.mensaje]); toast(r.mensaje); await recargar();
     });
     return;

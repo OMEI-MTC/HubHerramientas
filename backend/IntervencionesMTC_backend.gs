@@ -12,7 +12,8 @@
  * base de datos de la Carpeta Departamental (criterio único del monto).
  *
  * FLUJO (directiva v2, en el Hub):
- *   1. Administrador / Dirección abre el corte (fecha de corte y plazo).
+ *   1. Administrador / Dirección abre el corte: solo ingresa el plazo de entrega, que es la fecha
+ *      de corte (desde el 21-dic-2026); la fecha de apertura es el momento en que se abre.
  *   2. Punto focal: actualiza el reporte de cada intervención de su unidad,
  *      propone altas, bajas y correcciones, y envía.
  *   3. Especialista: valida, o corrige y valida con sustento (sin devolver);
@@ -1196,9 +1197,9 @@ function sugerirCodigo(sigla, universo, anio) {
 function accAbrirCorte(u, d) {
   if (!puede(u, 'Gestionar corte')) return { ok: false, mensaje: 'Tu perfil no gestiona cortes (función «Gestionar corte»)' };
   if (corteAbierto()) return { ok: false, mensaje: 'Ya hay un corte abierto' };
-  var corte = txt(d.corte), plazo = txt(d.plazo);
-  if (!ordenFecha(corte) || !ordenFecha(plazo)) return { ok: false, mensaje: 'Fechas en formato dd/mm/aaaa' };
-  if (ordenFecha(plazo) < ordenFecha(corte)) return { ok: false, mensaje: 'El plazo no puede ser anterior a la fecha de corte' };
+  // Fecha de corte = plazo de entrega (vencimiento del plazo de reporte)
+  var plazo = txt(d.plazo), corte = plazo;
+  if (!ordenFecha(plazo)) return { ok: false, mensaje: 'Plazo de entrega en formato dd/mm/aaaa' };
   var cortes = leer(H.CORTES);
   if (cortes.some(function (c) { return c['Corte'] === corte; })) return { ok: false, mensaje: 'Ese corte ya existe' };
   var ult = cortes.filter(function (c) { return c['Estado'] === 'Publicado'; }).sort(function (a, b) { return ordenFecha(b['Corte']) - ordenFecha(a['Corte']); })[0];
