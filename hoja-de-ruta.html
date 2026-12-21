@@ -103,8 +103,24 @@
   /* fondo tintado cuando la vista OGAME está activa */
   .card.ogame-activa { background: #F5F9FF; border-color: #BFD9F2; }
   /* columna "Habilitar hitos" solo visible en modo gestión de hitos */
-  .col-ogame { display: none; }
-  .card.modo-priorizacion .col-ogame { display: table-cell; }
+  /* Asignación de responsables OGAME */
+  .btn-corte.asignar-pend { color:#8a6200; background:#FFF8E5; border-color:#E0A100; }
+  .corte-dialogo.asig-dialogo { width:min(1080px, 94vw); max-width:none; max-height:88vh; display:flex; flex-direction:column; }
+  .asig-nom { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .asig-barra { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .asig-barra input[type=search] { font:inherit; font-size:13px; padding:7px 10px; border:1px solid #D1D5DB; border-radius:8px; width:260px; }
+  .asig-barra select { font:inherit; font-size:13px; padding:6px 8px; border:1px solid #D1D5DB; border-radius:8px; }
+  .asig-barra .btn-corte.on { color:#8a6200; background:#FFF8E5; border-color:#E0A100; }
+  .asig-nsel { font-size:12.5px; color:#1F3B63; }
+  .asig-tabla-wrap { overflow:auto; border:1px solid #E5E7EB; border-radius:10px; flex:1; min-height:200px; }
+  .asig-tabla { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .asig-tabla th { position:sticky; top:0; background:#F7F9FC; text-align:left; padding:8px 10px; font-size:12px; color:#1F3B63; border-bottom:1px solid #D5E2F5; }
+  .asig-tabla td { padding:7px 10px; border-bottom:1px solid #EEF1F5; vertical-align:middle; }
+  .asig-tabla tr.sel td { background:#F3F7FD; }
+  .asig-cod { font-weight:700; color:#003F7D; white-space:nowrap; }
+  .asig-est { color:#4B5563; white-space:nowrap; }
+  .asig-resp { font:inherit; font-size:12.5px; padding:5px 6px; border:1px solid #D1D5DB; border-radius:7px; width:100%; }
+  .asig-resp.sin { background:#FFF8E5; border-color:#E0A100; }
   /* columna "Responsable" oculta en modo edición y validación (se muestra dentro de intervención) */
   .card.modo-validacion .col-responsable,
   .card.modo-edicion .col-responsable { display: none; }
@@ -904,17 +920,13 @@
           <p id="header-contadores" style="font-size:15px;color:var(--texto-2);margin-top:4px">Cargando…</p>
         </div>
         <div style="display:flex;gap:10px;flex-shrink:0" id="botones-modo">
-          <button class="btn-ogame" id="btn-edicion-semanal" onclick="abrirLoginEdicion('Semanal')">
+          <button class="btn-ogame" id="btn-edicion-semanal" onclick="entrarEdicion('Semanal')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Edición Quincenal
           </button>
-          <button class="btn-ogame" id="btn-edicion-mensual" onclick="abrirLoginEdicion('Mensual')">
+          <button class="btn-ogame" id="btn-edicion-mensual" onclick="entrarEdicion('Mensual')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Edición Mensual
-          </button>
-          <button class="btn-ogame" id="btn-priorizacion" onclick="abrirLoginPriorizacion()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-            Gestión de hitos
           </button>
         </div>
       </div>
@@ -1060,7 +1072,6 @@
             <th class="col-val-edicion" style="width:12%; text-align:center; vertical-align:middle; display:none">Estado de<br>validación</th>
             <th class="col-responsable" style="width:8%; vertical-align:middle">Responsable</th>
             <th style="width:9%; vertical-align:middle">Área de influencia</th>
-            <th class="col-ogame" style="width:5%; text-align:center; vertical-align:middle">Habilitar<br>hitos</th>
             <th style="width:22%; vertical-align:middle">Estado situacional</th>
                         <th style="width:14%; vertical-align:middle">Hitos claves</th>
             <th style="width:7%; text-align:center; vertical-align:middle">Fecha de<br>Cumplimiento</th>
@@ -1277,8 +1288,11 @@ let filtradas    = []; // intervenciones después de filtros
 // Modos de la aplicación (mutuamente excluyentes):
 //   'general'     → solo lectura, sin lápiz ni toggles
 //   'edicion'     → una oficina edita SUS intervenciones (lápiz habilitado)
-//   'priorizacion'→ toggles de priorización/habilitar hitos (antes Vista OGAME)
+//   'validacion'  → el órgano valida (nivel 1) · 'ogame' → visto bueno OGAME (nivel 2)
 let modoApp = sessionStorage.getItem('hdr_modo') || 'general';
+// «Gestión de hitos» (modo priorización) se retiró en dic-2026. Con la sesión del Hub el modo
+// se vuelve a armar al cargar (ver reanudarHub), no se confía en lo guardado.
+if (modoApp === 'priorizacion' || sessionStorage.getItem('hdr_hub')) modoApp = 'general';
 let oficinaEdicion = sessionStorage.getItem('hdr_oficina') || '';
 let usuarioActivo  = sessionStorage.getItem('hdr_usuario') || '';
 let periodicidadActiva = sessionStorage.getItem('hdr_periodicidad') || ''; // 'Semanal' | 'Mensual' | ''
@@ -1288,16 +1302,15 @@ let periodicidadActiva = sessionStorage.getItem('hdr_periodicidad') || ''; // 'S
 const ETIQUETA_PERIODICIDAD = { Semanal: 'Quincenal', Mensual: 'Mensual' };
 function etiquetaPeriodicidad(p) { return ETIQUETA_PERIODICIDAD[p] || p || ''; }
 let tipoUsuarioActivo  = sessionStorage.getItem('hdr_tipo') || '';         // 'Registrador' | 'Validador' | 'OGAME'
-const PASSWORD_OGAME = 'ogame.2026';
 let accesos = {}; // legado, no se usa directamente
 let accesosPorOficina = {}; // { 'DGPPT': [{usuario:'DGPPT-1', clave:'DGPPT-0401'}, ...] }
 
 // Compatibilidad: varias partes del código consultan si estamos en modo priorización
-function esPriorizacion() { return modoApp === 'priorizacion'; }
 function esEdicion()      { return modoApp === 'edicion'; }
 function esValidacion()   { return modoApp === 'validacion'; }
 function esOgame()        { return modoApp === 'ogame'; }
 let intervModal  = null; // intervención abierta en modal
+let accionModal  = '';   // 'registrar' | 'n1' | 'n2': qué hace el lápiz abierto (ver accionLapiz)
 
 // Viceministerios detectados al cargar accesos: { 'VMT': true, 'VMC': true }
 // Un usuario es Viceministerio si su código aparece como valor en la columna
@@ -1312,6 +1325,8 @@ let usuariosOgame = new Set();
 // Centraliza las 3 llamadas de escritura y, sobre todo, distingue POR QUÉ falla.
 // El error genérico "no se pudo conectar" ocultaba tres causas muy distintas.
 async function postBackend(payload) {
+  const ses = window.HubSesion && HubSesion.actual();
+  if (ses && ses.token) payload = Object.assign({}, payload, { pase: ses.token });
   let resp;
   try {
     resp = await fetch(BACKEND_URL, {
@@ -1336,8 +1351,9 @@ async function postBackend(payload) {
   }
 
   // Si Apps Script devuelve un login o una página de error, esto NO es JSON.
+  let datos;
   try {
-    return JSON.parse(texto);
+    datos = JSON.parse(texto);
   } catch {
     throw new Error(
       'El servidor respondió algo que no es JSON (probablemente una pantalla de ' +
@@ -1345,6 +1361,12 @@ async function postBackend(payload) {
       'respuesta: ' + texto.slice(0, 300)
     );
   }
+  // Sesión del Hub vencida o usuario desactivado: vuelve a la portada a ingresar
+  if (datos && datos.sesion === false && window.HubSesion && HubSesion.actual()) {
+    mostrarToast(datos.mensaje || 'Tu sesión expiró.', 'error');
+    HubSesion.exigir('Hoja de Ruta');
+  }
+  return datos;
 }
 
 // Ejecutable desde la consola del navegador para aislar el problema:  diagnosticarBackend()
@@ -1395,34 +1417,17 @@ function parseTSV(txt) {
 async function cargarDatos() {
   cargarCortes();   // en paralelo: no retrasa la carga del panel
   try {
-    const [tsvMaestroInterv, tsvMaestroHitos, tsvInterv, tsvHitos, tsvAccesos,
+    const [tsvMaestroInterv, tsvMaestroHitos, tsvInterv, tsvHitos,
            tsvPrevInterv, tsvPrevHitos, csvActual] = await Promise.all([
       fetchTSV(TSV_MAESTRO_INTERV),
       fetchTSV(TSV_MAESTRO_HITOS),
       fetchTSV(TSV_ESTADO_INTERV),
       fetchTSV(TSV_ESTADO_HITOS),
-      fetchTSV(TSV_ACCESOS),
       fetchTSV(TSV_PREV_INTERV),
       fetchTSV(TSV_PREV_HITOS),
       // Si la base de la Carpeta no carga, el panel funciona igual (CUI del Maestro, AM sin datos financieros)
       fetchTSV(CSV_CARPETA_ACTUAL).catch(e => { console.warn('No se pudo cargar la Carpeta Departamental (Actual):', e.message); return ''; })
     ]);
-
-    // Hoja Accesos: Órgano | Contraseña | Usuario | Tipo de Usuario
-    accesos = {};
-    accesosPorOficina = {};
-    usuariosOgame = new Set();
-    parseTSV(tsvAccesos).forEach(f => {
-      const org     = (f['Órgano']         || '').trim();
-      const clave   = (f['Contraseña']     || '').trim();
-      const usuario = (f['Usuario']        || '').trim();
-      const tipo    = (f['Tipo de Usuario']|| '').trim(); // Registrador | Validador | OGAME
-      if (!org) return;
-      accesos[org] = clave; // legado
-      if (!accesosPorOficina[org]) accesosPorOficina[org] = [];
-      accesosPorOficina[org].push({ usuario, clave, tipo });
-      if (tipo.toUpperCase() === 'OGAME' && usuario) usuariosOgame.add(usuario);
-    });
 
     // 1) Maestro de intervenciones
     // cols: COD INTERNO, Grupo, Órgano, Unidad, Intervención Estratégica, Detalle de Intervención,
@@ -1574,6 +1579,7 @@ async function cargarDatos() {
     poblarFiltros();
     aplicarModo(); // reaplica para fijar el filtro de órgano una vez poblado
     aplicarFiltros();
+    reanudarHub();
 
   } catch (e) {
     document.getElementById('tabla-body').innerHTML =
@@ -1584,9 +1590,239 @@ async function cargarDatos() {
 }
 
 // ── MODOS (edición por oficina / priorización) ──────────────────────────────────
-let modoLoginActual = null; // 'edicion' | 'priorizacion' mientras el modal está abierto
+// Ingreso anterior (sin la sesión del Hub): la pestaña Accesos se descarga solo al abrir ese ingreso
+async function cargarAccesosLegado() {
+  if (Object.keys(accesosPorOficina).length) return;
+  const tsvAccesos = await fetchTSV(TSV_ACCESOS);
+  // Hoja Accesos: Órgano | Contraseña | Usuario | Tipo de Usuario
+  accesos = {};
+  accesosPorOficina = {};
+  usuariosOgame = new Set();
+  parseTSV(tsvAccesos).forEach(f => {
+    const org   = (f['Órgano']     || '').trim();
+    const clave   = (f['Contraseña']   || '').trim();
+    const usuario = (f['Usuario']    || '').trim();
+    const tipo  = (f['Tipo de Usuario']|| '').trim(); // Registrador | Validador | OGAME
+    if (!org) return;
+    accesos[org] = clave; // legado
+    if (!accesosPorOficina[org]) accesosPorOficina[org] = [];
+    accesosPorOficina[org].push({ usuario, clave, tipo });
+    if (tipo.toUpperCase() === 'OGAME' && usuario) usuariosOgame.add(usuario);
+  });
 
-function abrirLoginEdicion(periodicidad) {
+}
+
+// ── INGRESO CON LA SESIÓN DEL HUB (etapa 4, dic-2026) ───────────────────────────
+// Si el Apps Script tiene MODO_ACCESO = HUB, «Edición Quincenal/Mensual» entra con la sesión del Hub
+// (sin contraseña) y lo que cada uno puede hacer sale del piloto de accesos: columna «Cartera Priorizada»
+// para el ciclo quincenal y «Hoja de Ruta» para el mensual, dentro del «Alcance de edición».
+// Si no (o si falla), se abre el ingreso anterior. El Apps Script vuelve a revisar cada acción.
+let hub = null;   // respuesta de sesionHub + valSet { ciclo → Set(validadores asignables) }
+const MODULO_HUB = { Semanal: 'Cartera Priorizada', Mensual: 'Hoja de Ruta' };
+const FUNCIONES_EDICION_HUB = ['Registrar', 'Validar N1', 'Validar N2', 'Gestionar corte', 'Asignar', 'Administrar'];
+const normH = v => String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+function hubTiene(ciclo, f) { return !!hub && (hub.sesion.fun[ciclo] || []).includes(f); }
+function hubVeTodas() { return !!hub && (hub.sesion.alcance.includes('TODAS') || hubTiene(cicloActivo(), 'ADMINISTRAR')); }
+// Responsable OGAME efectivo (normalizado): solo cuenta si es un validador asignable del ciclo
+function hubAsignado(i) {
+  const k = normH(i.respOgame);
+  return k && hub && hub.valSet[cicloDe(i)].has(k) ? k : '';
+}
+function hubEnAlcance(i) {
+  if (!hub) return false;
+  if (hubTiene(cicloDe(i), 'ADMINISTRAR')) return true;
+  const uni = normH(i.organo), org = normH(i.vice), mia = normH(hub.sesion.unidad);
+  return hub.sesion.alcance.some(a => {
+    if (a === 'TODAS') return true;
+    if (a === 'PROPIA') return !!mia && (uni === mia || org === mia);
+    if (a === 'ASIGNADAS') { const k = hubAsignado(i); return k ? k === normH(hub.sesion.usuario) : hub.sesion.sinAsig; }
+    if (a === 'NINGUNO') return false;
+    return uni === a || org === a;
+  });
+}
+// Qué puede hacer el usuario en esta fila. Sin la sesión del Hub: lo que da el modo.
+function accionesFila(i) {
+  if (!hub) return { registrar: esEdicion(), n1: esValidacion(), n2: esOgame() };
+  const c = cicloDe(i), dentro = hubEnAlcance(i);
+  return { registrar: dentro && hubTiene(c, 'REGISTRAR'),
+           n1: dentro && !i.sinOrgano && hubTiene(c, 'VALIDAR N1'),
+           n2: dentro && hubTiene(c, 'VALIDAR N2') };
+}
+// Acción del lápiz según la etapa del registro y las funciones del usuario ('' = sin lápiz).
+// Quien tiene una sola función ve lo mismo que antes; quien tiene varias, la que corresponde a la etapa.
+function accionLapiz(i) {
+  const a = accionesFila(i), e = estadoRegistro(i);
+  let acc = '';
+  if (e === 'unidad' || e === 'observado') acc = a.registrar ? 'registrar' : '';
+  else if (e === 'organo') acc = a.n1 ? 'n1' : a.registrar ? 'registrar' : '';
+  else if (e === 'ogame') acc = a.n2 ? 'n2' : a.n1 ? 'n1' : (i.sinOrgano && a.registrar) ? 'registrar' : '';
+  if (!acc) acc = a.n2 ? 'n2' : a.n1 ? 'n1' : a.registrar ? 'registrar' : '';   // bloqueoLapiz explica por qué no
+  return acc;
+}
+// Botones de edición desactivados si el usuario no tiene funciones de edición en ese ciclo
+function marcarBotonesEdicion() {
+  if (!(window.HubSesion && HubSesion.actual())) return;
+  [['btn-edicion-semanal', 'Semanal'], ['btn-edicion-mensual', 'Mensual']].forEach(([id, per]) => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !FUNCIONES_EDICION_HUB.some(f => HubSesion.tiene(MODULO_HUB[per], f));
+  });
+}
+async function entrarEdicion(per) {
+  if (window.HubSesion && HubSesion.actual()) {
+    const b = document.getElementById(per === 'Semanal' ? 'btn-edicion-semanal' : 'btn-edicion-mensual');
+    if (b) b.disabled = true;
+    try {
+      const d = await postBackend({ accion: 'sesionHub' });
+      if (d.ok) { entrarConHub(per, d); return; }
+      if (!d.hubDesactivado) { mostrarToast(d.mensaje || 'No se pudo ingresar.', 'error'); return; }
+    } catch (e) {
+      mostrarToast(e.message, 'error'); return;
+    } finally {
+      if (b) b.disabled = false;
+      marcarBotonesEdicion();
+    }
+  }
+  abrirLoginEdicion(per);   // MODO_ACCESO distinto de HUB: ingreso anterior
+}
+function entrarConHub(per, d, silencioso) {
+  hub = d;
+  hub.valSet = { Mensual: new Set(d.validadores.Mensual.map(normH)), Quincenal: new Set(d.validadores.Quincenal.map(normH)) };
+  // Responsables al momento (el Maestro publicado tarda unos minutos en reflejar una asignación)
+  intervenciones.forEach(i => { i.respOgame = d.resp[i.codigo] || ''; });
+  const ciclo = CICLO_DE_PER[per];
+  const modo = hubTiene(ciclo, 'VALIDAR N2') ? 'ogame'
+             : hubTiene(ciclo, 'VALIDAR N1') ? 'validacion'
+             : hubTiene(ciclo, 'REGISTRAR') ? 'edicion'
+             : (hubTiene(ciclo, 'GESTIONAR CORTE') || hubTiene(ciclo, 'ASIGNAR')) ? 'ogame' : '';
+  if (!modo) { hub = null; mostrarToast(`Tu usuario no tiene funciones de edición en ${MODULO_HUB[per]}.`, 'error'); return; }
+  const mia = normH(d.sesion.unidad);
+  let oficina = d.sesion.unidad;
+  if (modo === 'validacion') oficina = [...viceSet].find(v => normH(v) === mia) || oficina;
+  if (modo === 'edicion') oficina = (intervenciones.find(i => normH(i.organo) === mia) || {}).organo || oficina;
+  periodicidadActiva = per;
+  tipoUsuarioActivo = 'Hub';
+  sessionStorage.setItem('hdr_hub', '1');
+  if (silencioso) { modoApp = modo; oficinaEdicion = oficina; usuarioActivo = d.sesion.usuario; aplicarModo(); aplicarFiltros(); }
+  else entrarModo(modo, oficina, d.sesion.usuario);
+  sessionStorage.setItem('hdr_hub', '1');
+}
+// Al recargar la página: rearma la edición con la sesión del Hub (o recarga los accesos del ingreso anterior)
+async function reanudarHub() {
+  marcarBotonesEdicion();
+  const per = sessionStorage.getItem('hdr_periodicidad') || '';
+  if (sessionStorage.getItem('hdr_hub')) {
+    if (!(window.HubSesion && HubSesion.actual()) || !per) { sessionStorage.removeItem('hdr_hub'); return; }
+    try {
+      const d = await postBackend({ accion: 'sesionHub' });
+      if (d.ok) entrarConHub(per, d, true); else sessionStorage.removeItem('hdr_hub');
+    } catch (e) { console.warn('No se pudo rearmar la edición con el Hub:', e.message); }
+  } else if (modoApp !== 'general') {
+    try { await cargarAccesosLegado(); aplicarFiltros(); } catch (e) {}
+  }
+}
+
+// ── ASIGNACIÓN DE RESPONSABLES OGAME (función «Asignar») ────────────────────────
+let asigFiltroSin = false, asigBusca = '';
+const asigSel = new Set();
+function abrirAsignacion() {
+  const ciclo = cicloActivo();
+  if (!hub || !hubTiene(ciclo, 'ASIGNAR')) return;
+  asigSel.clear(); asigFiltroSin = false; asigBusca = '';
+  const ov = document.createElement('div');
+  ov.className = 'corte-overlay';
+  ov.id = 'dialogo-asignacion';
+  ov.innerHTML = `
+    <div class="corte-dialogo asig-dialogo" role="dialog" aria-modal="true" aria-labelledby="as-titulo">
+      <h3 id="as-titulo">Asignar responsables · ${ciclo === 'Quincenal' ? 'Cartera Priorizada' : 'Hoja de Ruta (mensual)'}</h3>
+      <div class="corte-nota" style="margin-top:0">Quién da el visto bueno OGAME de cada intervención. Solo aparecen los usuarios con «Validar N2» y alcance «Asignadas». Cada cambio se guarda al momento y queda en el historial.</div>
+      <div class="asig-barra">
+        <input type="search" id="as-busca" placeholder="Buscar intervención o código…" aria-label="Buscar intervención o código" oninput="asigBusca=this.value;renderAsignacion()">
+        <button class="btn-corte" id="as-sin" onclick="asigFiltroSin=!asigFiltroSin;renderAsignacion()"></button>
+        <span style="flex:1"></span>
+        <span id="as-nsel" class="asig-nsel"></span>
+        <select id="as-destino" aria-label="Asignar las seleccionadas a">${opcionesResp('')}</select>
+        <button class="btn-corte primario" id="as-aplicar" onclick="aplicarAsignacionLote()">Aplicar</button>
+      </div>
+      <div class="asig-tabla-wrap"><table class="asig-tabla">
+        <thead><tr><th style="width:32px"><input type="checkbox" id="as-todas" aria-label="Seleccionar todas" onchange="asigTodas(this.checked)"></th>
+          <th>Código</th><th>Intervención</th><th>Unidad</th><th>Estado en el corte</th><th style="width:170px">Responsable OGAME</th></tr></thead>
+        <tbody id="as-body"></tbody></table></div>
+      <div class="corte-botones"><button class="btn-corte" onclick="cerrarAsignacion()">Cerrar</button></div>
+    </div>`;
+  document.body.appendChild(ov);
+  renderAsignacion();
+}
+function opcionesResp(actual) {
+  const ciclo = cicloActivo();
+  return `<option value="">Sin asignar</option>` + hub.validadores[ciclo].map(u =>
+    `<option value="${esc(u)}"${normH(u) === actual ? ' selected' : ''}>${esc(u)}</option>`).join('');
+}
+function listaAsignacion() {
+  const ciclo = cicloActivo(), q = asigBusca.trim().toLowerCase();
+  return intervenciones.filter(i => cicloDe(i) === ciclo &&
+    (!asigFiltroSin || !hubAsignado(i)) &&
+    (!q || i.nombre.toLowerCase().includes(q) || i.codigo.toLowerCase().includes(q)));
+}
+function renderAsignacion() {
+  const ciclo = cicloActivo();
+  const nSin = intervenciones.filter(i => cicloDe(i) === ciclo && !hubAsignado(i)).length;
+  const bSin = document.getElementById('as-sin');
+  bSin.textContent = `Solo sin asignar (${nSin})`;
+  bSin.classList.toggle('on', asigFiltroSin);
+  bSin.setAttribute('aria-pressed', asigFiltroSin ? 'true' : 'false');
+  const lista = listaAsignacion();
+  document.getElementById('as-body').innerHTML = lista.map(i => {
+    const k = hubAsignado(i), sel = asigSel.has(i.codigo);
+    return `<tr class="${sel ? 'sel' : ''}">
+      <td><input type="checkbox" aria-label="Seleccionar ${esc(i.codigo)}" ${sel ? 'checked' : ''} onchange="asigMarcar('${esc(i.codigo)}', this.checked)"></td>
+      <td class="asig-cod">${esc(i.codigo)}</td><td><span class="asig-nom" title="${esc(i.nombre)}">${esc(i.nombre)}</span></td><td>${esc(i.organo)}</td>
+      <td class="asig-est">${esc(textoEstadoRegistro(estadoRegistro(i)) || '—')}</td>
+      <td><select class="asig-resp${k ? '' : ' sin'}" aria-label="Responsable OGAME de ${esc(i.codigo)}" onchange="asignar([{codigo:'${esc(i.codigo)}', responsable:this.value}], this)">${opcionesResp(k)}</select></td></tr>`;
+  }).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--gris-texto);padding:18px">Sin intervenciones</td></tr>`;
+  const n = asigSel.size;
+  document.getElementById('as-nsel').textContent = n ? `${n} ${n === 1 ? 'seleccionada' : 'seleccionadas'} · asignar a` : 'Selecciona filas para asignarlas juntas';
+  document.getElementById('as-destino').disabled = !n;
+  document.getElementById('as-aplicar').disabled = !n;
+  document.getElementById('as-todas').checked = lista.length > 0 && lista.every(i => asigSel.has(i.codigo));
+}
+function asigMarcar(cod, on) { if (on) asigSel.add(cod); else asigSel.delete(cod); renderAsignacion(); }
+function asigTodas(on) { listaAsignacion().forEach(i => on ? asigSel.add(i.codigo) : asigSel.delete(i.codigo)); renderAsignacion(); }
+function aplicarAsignacionLote() {
+  const dest = document.getElementById('as-destino').value;
+  asignar([...asigSel].map(c => ({ codigo: c, responsable: dest })), document.getElementById('as-aplicar'));
+}
+async function asignar(cambios, ctrl) {
+  if (!cambios.length) return;
+  if (ctrl) ctrl.disabled = true;
+  try {
+    const data = await postBackend({ accion: 'asignarResponsables', ciclo: cicloActivo(), cambios });
+    const res = data.resultados || [];
+    res.forEach(r => {
+      if (!r.ok) return;
+      const i = intervenciones.find(x => x.codigo === r.codigo);
+      if (i) i.respOgame = r.responsable || '';
+      if (r.responsable) hub.resp[r.codigo] = r.responsable; else delete hub.resp[r.codigo];
+    });
+    const malos = res.filter(r => !r.ok);
+    if (malos.length || !data.resultados) mostrarToast(data.mensaje || `No se asignaron ${malos.length}: ${malos.slice(0, 3).map(m => m.codigo + ' (' + m.mensaje + ')').join('; ')}`, 'error');
+    else mostrarToast(cambios.length === 1 ? 'Responsable guardado' : `${cambios.length} intervenciones asignadas`, 'exito');
+    if (ctrl && ctrl.id === 'as-aplicar') asigSel.clear();
+  } catch (e) {
+    mostrarToast(e.message, 'error');
+  } finally {
+    if (ctrl) ctrl.disabled = false;
+    renderAsignacion();
+  }
+}
+function cerrarAsignacion() {
+  document.getElementById('dialogo-asignacion')?.remove();
+  aplicarFiltros();   // lo que ve cada uno puede haber cambiado
+}
+
+let modoLoginActual = null; // 'edicion' mientras el modal del ingreso anterior está abierto
+
+async function abrirLoginEdicion(periodicidad) {
+  try { await cargarAccesosLegado(); } catch (e) { mostrarToast('No se pudo cargar los accesos: ' + e.message, 'error'); return; }
   modoLoginActual = 'edicion';
   periodicidadActiva = periodicidad || '';
   document.getElementById('login-titulo').textContent = 'Edición ' + etiquetaPeriodicidad(periodicidad);
@@ -1720,14 +1956,6 @@ function navegarUsuarios(e) {
   if (e.key === 'Escape')    { drop.classList.remove('abierto'); }
 }
 
-function abrirLoginPriorizacion() {
-  modoLoginActual = 'priorizacion';
-  document.getElementById('login-titulo').textContent = 'Gestión de hitos';
-  document.getElementById('login-subtitulo').textContent = 'Ingresa la contraseña para habilitar o bloquear la edición de hitos';
-  document.getElementById('login-oficina-group').style.display = 'none';
-  prepararLogin('Contraseña');
-}
-
 function prepararLogin(placeholder) {
   const inp = document.getElementById('login-password');
   inp.value = '';
@@ -1758,16 +1986,6 @@ function toggleVerPassword() {
 function validarLogin() {
   const pass = document.getElementById('login-password').value;
   const errDiv = document.getElementById('login-error');
-
-  if (modoLoginActual === 'priorizacion') {
-    if (pass === PASSWORD_OGAME) {
-      entrarModo('priorizacion', '');
-    } else {
-      errDiv.textContent = 'Contraseña incorrecta';
-      errDiv.style.display = 'block';
-    }
-    return;
-  }
 
   // modo edición/validación: valida usuario + contraseña de la hoja Accesos
   const oficina  = document.getElementById('login-oficina').value;
@@ -1812,8 +2030,7 @@ function entrarModo(modo, oficina, usuario) {
   const per = periodicidadActiva ? ` · ${etiquetaPeriodicidad(periodicidadActiva)}` : '';
   const toastMsg = modo === 'edicion'    ? `Edición${per}: ${usuarioActivo}` :
                    modo === 'validacion' ? `Validación${per}: ${oficina}` :
-                   modo === 'ogame'      ? `Modo OGAME${per}: ${usuarioActivo}` :
-                                          'Modo gestión de hitos activado';
+                                          `Modo OGAME${per}: ${usuarioActivo}`;
   mostrarToast(toastMsg, 'exito');
 }
 
@@ -1827,6 +2044,8 @@ function salirModo() {
   sessionStorage.removeItem('hdr_usuario');
   sessionStorage.removeItem('hdr_periodicidad');
   sessionStorage.removeItem('hdr_tipo');
+  sessionStorage.removeItem('hdr_hub');
+  hub = null;
   usuarioActivo = '';
   filtroRevision = '';
   organoSeleccion.clear();
@@ -1851,14 +2070,13 @@ function aplicarModo() {
   if (modoApp === 'general') {
     banner.style.display = 'none';
     botones.style.display = 'flex';
-    card.classList.remove('ogame-activa', 'modo-priorizacion', 'modo-validacion', 'modo-edicion', 'modo-ogame');
+    card.classList.remove('ogame-activa', 'modo-validacion', 'modo-edicion', 'modo-ogame');
     // liberar el filtro de órgano
     if (selOrgano) { selOrgano.disabled = false; selOrgano.style.opacity = ''; }
   } else {
     banner.style.display = 'flex';
     botones.style.display = 'none';
     card.classList.add('ogame-activa');
-    card.classList.toggle('modo-priorizacion', modoApp === 'priorizacion');
     card.classList.toggle('modo-validacion',   modoApp === 'validacion');
     card.classList.toggle('modo-edicion',      modoApp === 'edicion');
     card.classList.toggle('modo-ogame',        modoApp === 'ogame');
@@ -1867,11 +2085,9 @@ function aplicarModo() {
       ? `<strong>Edición${per} — ${esc(usuarioActivo)}</strong> · editando solo las intervenciones de tu oficina`
       : modoApp === 'validacion'
       ? `<strong>Validación${per} — ${esc(oficinaEdicion)}</strong> · revisando y validando registros de tus órganos subordinados`
-      : modoApp === 'ogame'
-      ? (periodicidadActiva === 'Mensual'
-          ? `<strong>Modo OGAME · Mensual — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones mensuales de la Hoja de Ruta (las asignadas a ti y las sin asignar)`
-          : `<strong>Modo OGAME · Quincenal — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones de la Cartera Priorizada (las asignadas a ti y las sin asignar)`)
-      : `<strong>Modo gestión de hitos activo</strong> · habilita o bloquea la edición de hitos por intervención`;
+      : (periodicidadActiva === 'Mensual'
+          ? `<strong>Modo OGAME · Mensual — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones mensuales de la Hoja de Ruta (${hubVeTodas() ? 'todas' : 'las asignadas a ti y las sin asignar'})`
+          : `<strong>Modo OGAME · Quincenal — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones de la Cartera Priorizada (${hubVeTodas() ? 'todas' : 'las asignadas a ti y las sin asignar'})`);
     // En modo edición: fijar organoSeleccion a la oficina del usuario
     if (modoApp === 'edicion') {
       organoSeleccion.clear();
@@ -2369,11 +2585,16 @@ function aplicarFiltros() {
   const orgSubordinados = esValidacion() ? (viceOrganos[oficinaEdicion] || new Set()) : null;
 
   filtradas = intervenciones.filter(i => {
-    if (esEdicion()    && i.organo !== oficinaEdicion) return false;
-    if (esValidacion() && !orgSubordinados.has(i.organo)) return false;
-    // Modo OGAME: si «Responsable OGAME» es un usuario OGAME, solo él la ve;
-    // si dice NO APLICA o está vacío, la ven todos los especialistas OGAME.
-    if (esOgame() && !visibleParaOgame(i)) return false;
+    if (hub && (esEdicion() || esValidacion() || esOgame())) {
+      // Sesión del Hub: se ve lo que está dentro del «Alcance de edición» del piloto
+      if (!hubEnAlcance(i)) return false;
+    } else {
+      if (esEdicion()    && i.organo !== oficinaEdicion) return false;
+      if (esValidacion() && !orgSubordinados.has(i.organo)) return false;
+      // Modo OGAME: si «Responsable OGAME» es un usuario OGAME, solo él la ve;
+      // si dice NO APLICA o está vacío, la ven todos los especialistas OGAME.
+      if (esOgame() && !visibleParaOgame(i)) return false;
+    }
     // Filtro de periodicidad (en edición, validación y OGAME): botón Quincenal = Cartera
     // Priorizada (SEMANAL en el Maestro); botón Mensual = resto de la Hoja de Ruta (MENSUAL)
     if ((esEdicion() || esValidacion() || esOgame()) && periodicidadActiva &&
@@ -2542,7 +2763,13 @@ function barraCorteHTML() {
     txt = `<span><strong>Corte ${ciclo.toLowerCase()}</strong> · abierto el ${esc(c.apertura)}${c.plazo ? ` · <span class="irev-plazo ${clase}">${c.conFechaCorte ? 'fecha de corte (plazo)' : 'plazo'} ${esc(c.plazo)} (${resto})</span>` : ''}</span>`;
   }
   let acciones = '';
-  if (esOgame() && cortes) {
+  const asignarBtn = (hub && hubTiene(ciclo, 'ASIGNAR'))
+    ? (() => { const n = intervenciones.filter(i => cicloDe(i) === ciclo && !hubAsignado(i)).length;
+               return `<button class="btn-corte${n ? ' asignar-pend' : ''}" onclick="abrirAsignacion()">Asignar responsables${n ? ` · ${n} sin asignar` : ''}</button>`; })()
+    : '';
+  if (hub ? !hubTiene(ciclo, 'GESTIONAR CORTE') : !esOgame()) {
+    if (asignarBtn) acciones = `<span class="irev-acciones">${asignarBtn}</span>`;
+  } else if (cortes) {
     const abierto = corteAbierto(ciclo);
     let pubBtn = '';
     if (abierto) {
@@ -2551,7 +2778,7 @@ function barraCorteHTML() {
       pubBtn = `<span class="irev-falta">${faltan ? `Faltan ${faltan}: unidad ${n.unidad} · órgano ${n.organo} · OGAME ${n.ogame}` : 'Todo validado: listo para publicar'}</span>
         <button class="btn-corte primario" id="btn-publicar-corte" ${faltan ? 'disabled title="Se habilita cuando todas las intervenciones del ciclo estén registradas y validadas"' : ''} onclick="publicarCorte()">${faltan ? '🔒 ' : ''}Publicar corte</button>`;
     }
-    acciones = `<span class="irev-acciones">${pubBtn}<button class="btn-corte" onclick="abrirDialogoCorte()">${abierto ? 'Corregir corte' : 'Abrir corte'}</button></span>`;
+    acciones = `<span class="irev-acciones">${asignarBtn}${pubBtn}<button class="btn-corte" onclick="abrirDialogoCorte()">${abierto ? 'Corregir corte' : 'Abrir corte'}</button></span>`;
   }
   return `<div class="irev-corte">${txt}${acciones}</div>`;
 }
@@ -2648,13 +2875,11 @@ function renderTabla() {
       ? `<span style="font-weight:700;color:var(--texto)">${fmtAvance(est.avance)}</span>`
       : '—';
 
-    // Habilitar hitos (columna solo visible en modo priorización)
-    const habil = est.hitosHabilitados !== false; // por defecto true
-    const habilHtml = `<button class="toggle-prio ${habil ? 'on' : ''}" onclick="toggleHitosHabilitados('${esc(interv.codigo)}', this)" title="${habil ? 'Hitos habilitados' : 'Hitos bloqueados'}"></button>`;
-
     // El lápiz de edición aparece en modo edición y validación
-    const mostrarLapiz = esEdicion() || esValidacion() || esOgame();
-    const motivoLapiz = mostrarLapiz ? bloqueoLapiz(interv, est) : '';
+    const accLapiz = (esEdicion() || esValidacion() || esOgame()) ? accionLapiz(interv) : '';
+    const mostrarLapiz = !!accLapiz;
+    const motivoLapiz = mostrarLapiz ? bloqueoLapiz(interv, est, accLapiz) : '';
+    const accFila = accionesFila(interv);
 
     const hitosMostrar = hitosVisibles(interv);
     const nHitos = hitosMostrar.length;
@@ -2682,7 +2907,7 @@ function renderTabla() {
         ${esCarteraPriorizada(interv) ? `<button class="btn-am" onclick="descargarAM('${esc(interv.codigo)}', this)" title="Descargar ayuda memoria (Word)">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3 3 3-3"/></svg>AM
         </button>` : ''}
-        ${mostrarLapiz ? `<button class="btn-lapiz${motivoLapiz ? ' bloqueado' : ''}" onclick="abrirModal('${esc(interv.codigo)}')" title="${esc(motivoLapiz || (esValidacion() ? 'Revisar y validar' : 'Registrar actualización'))}">
+        ${mostrarLapiz ? `<button class="btn-lapiz${motivoLapiz ? ' bloqueado' : ''}" onclick="abrirModal('${esc(interv.codigo)}')" title="${esc(motivoLapiz || (accLapiz === 'registrar' ? 'Registrar actualización' : 'Revisar y validar'))}">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
             <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -2709,7 +2934,7 @@ function renderTabla() {
           ${concl ? htmlConcluida
             : regCorte && est.validadoOgame
             ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
-            : regCorte && !corteCerrado(cicloDe(interv))
+            : regCorte && !corteCerrado(cicloDe(interv)) && accFila.n1
             ? `<div class="val-selector">
                  <select class="val-select ${estadoValActual.toLowerCase()}${cambiosPendientes[interv.codigo] ? ' sin-guardar' : ''}"
                          onchange="cambiarEstadoVal('${esc(interv.codigo)}', this)">
@@ -2741,7 +2966,7 @@ function renderTabla() {
                    ? `<strong style="color:var(--gris-texto);font-weight:600">no aplica</strong>`
                    : `<strong style="color:${estadoValActual==='Validado'?'var(--verde)':estadoValActual==='Observado'?'var(--rojo)':'#8a6200'}">${estadoValActual==='Validado'?'🟢':estadoValActual==='Observado'?'🔴':'🟡'} ${estadoValActual}</strong>`}</div>
                  ${obsActual ? `<div class="val-obs-texto" style="margin-bottom:8px">${esc(obsActual)}</div>` : ''}
-                 ${((estOgame === 'validado' || estOgame === 'pendiente') && !corteCerrado(cicloDe(interv)))
+                 ${((estOgame === 'validado' || estOgame === 'pendiente') && !corteCerrado(cicloDe(interv)) && accFila.n2)
                    ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:700;color:${validadoOgame?'var(--verde)':'#8a6200'}">
                    <input type="checkbox" ${validadoOgame?'checked':''}
                           onchange="toggleValidacionOgame('${esc(interv.codigo)}', this)"
@@ -2794,7 +3019,6 @@ function renderTabla() {
       </td>` : ''}
       ${(esValidacion() || esEdicion() || esOgame()) ? '' : `<td class="col-responsable" rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.organo)}</td>`}
       <td rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.area) || "—"}</td>
-      <td class="col-ogame" rowspan="${Math.max(nHitos, 1)}" style="text-align:center;vertical-align:top;padding:12px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">${habilHtml}</td>
       <td rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px">
         ${estadoHtml}
       </td>`;
@@ -3141,7 +3365,9 @@ function abrirModal(codigo) {
   if (!intervModal) return;
   // Seguridad: el modal solo se abre en modo edición (su propio órgano)
   // o en modo validación (órganos subordinados al vice).
-  const puedeAbrir = (esEdicion() && intervModal.organo === oficinaEdicion) ||
+  accionModal = accionLapiz(intervModal);
+  const puedeAbrir = hub ? !!accionModal && hubEnAlcance(intervModal)
+                   : (esEdicion() && intervModal.organo === oficinaEdicion) ||
                      (esValidacion() && (viceOrganos[oficinaEdicion] || new Set()).has(intervModal.organo)) ||
                      esOgame();
   if (!puedeAbrir) {
@@ -3149,7 +3375,7 @@ function abrirModal(codigo) {
     return;
   }
   // Corte cerrado, registro de un corte anterior u OGAME sin validación del órgano
-  const motivoBloqueo = bloqueoLapiz(intervModal, vistaInterv[codigo]);
+  const motivoBloqueo = bloqueoLapiz(intervModal, vistaInterv[codigo], accionModal);
   if (motivoBloqueo) {
     mostrarToast(motivoBloqueo, 'error');
     return;
@@ -3160,12 +3386,12 @@ function abrirModal(codigo) {
   const chkVal = document.getElementById('m-validado');
   const lblVal = document.getElementById('m-validado-label');
   chkVal.disabled = false;
-  if (esValidacion()) {
+  if (accionModal === 'n1') {
     secVal.style.display = 'block';
     const est0 = vistaInterv[codigo] || {};
     chkVal.checked = est0.validado === true;
     lblVal.textContent = 'Validar este registro (pasa a revisión de OGAME para su publicación)';
-  } else if (esOgame()) {
+  } else if (accionModal === 'n2') {
     // OGAME: visto bueno final. Solo habilitado si el órgano ya validó.
     secVal.style.display = 'block';
     const est0 = vistaInterv[codigo] || {};
@@ -3189,10 +3415,10 @@ function abrirModal(codigo) {
   document.getElementById('modal-subtitulo').textContent = intervModal.organo;
   // Aviso solo para la unidad que registra una intervención sin órgano
   document.getElementById('m-aviso-organo').style.display =
-    (esEdicion() && intervModal.sinOrgano) ? 'block' : 'none';
+    (accionModal === 'registrar' && intervModal.sinOrgano) ? 'block' : 'none';
   // Texto base: la unidad parte de un registro de un corte anterior
   const avisoBase = document.getElementById('m-aviso-base');
-  const esBase = esEdicion() && registroAnteriorAlCorte(codigo, est);
+  const esBase = accionModal === 'registrar' && registroAnteriorAlCorte(codigo, est);
   avisoBase.style.display = esBase ? 'block' : 'none';
   avisoBase.textContent = esBase
     ? `Texto base: registro del ${est.fechaReg} (${est.validadoOgame ? 'validado' : 'no validado'}). Actualízalo y guárdalo para el corte actual.`
@@ -3200,8 +3426,8 @@ function abrirModal(codigo) {
 
   document.getElementById('m-estado').value   = est.estado   || '';
 
-  // ¿Están habilitados los hitos para esta intervención?
-  const hitosBloqueados = est.hitosHabilitados === false;
+  // «Gestión de hitos» se retiró (dic-2026): los hitos siempre se pueden editar
+  const hitosBloqueados = false;
   const avisoHitos = document.getElementById('modal-aviso-hitos');
   avisoHitos.style.display = hitosBloqueados ? 'block' : 'none';
   // ocultar la tabla completa de hitos si están bloqueados
@@ -3498,22 +3724,23 @@ function registroAnteriorAlCorte(codigo, est) {
   return !f || (a && f < a);
 }
 // Motivo por el que el lápiz no se puede usar en esta fila ('' si se puede)
-function bloqueoLapiz(interv, est) {
+function bloqueoLapiz(interv, est, acc) {
+  acc = acc || accionLapiz(interv);
   const ciclo = cicloDe(interv);
   if (corteCerrado(ciclo)) return `El corte ${ciclo.toLowerCase()} está publicado: el registro se habilita cuando OGAME abra el siguiente corte.`;
   if (esConcluida(interv)) return 'Hitos concluidos: todos sus hitos de seguimiento están cumplidos. No se reporta; queda con lo que está.';
   const tiene = !!(est && est.fechaReg);
   // Edición por etapa (con corte abierto): cada nivel edita mientras el siguiente no haya validado
   const delCorte = tiene && !!corteAbierto(ciclo) && !registroAnteriorAlCorte(interv.codigo, est);
-  if (esEdicion()) {
+  if (acc === 'registrar') {
     if (delCorte && !interv.sinOrgano && est.estadoVal === 'Validado') return 'Validado por el órgano: para corregirlo, el órgano debe observarlo.';
     if (delCorte && interv.sinOrgano && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
     return '';
   }
   if (!tiene || registroAnteriorAlCorte(interv.codigo, est)) return 'Pendiente de la unidad: no tiene registro del corte; la unidad debe registrarlo primero.';
-  if (esOgame() && !interv.sinOrgano && est.estadoVal === 'Observado') return 'Observado por el órgano: devuelto a la unidad, pendiente de corrección.';
-  if (esOgame() && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Pendiente del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
-  if (esValidacion() && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
+  if (acc === 'n2' && !interv.sinOrgano && est.estadoVal === 'Observado') return 'Observado por el órgano: devuelto a la unidad, pendiente de corrección.';
+  if (acc === 'n2' && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Pendiente del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
+  if (acc === 'n1' && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
   return '';
 }
 async function cargarCortes() {
@@ -3743,71 +3970,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-// Guardado independiente de priorización (solo Estado Actual, sin histórico ni fecha)
-async function togglePriorizacion(codigo, btn) {
-  const est = estadoInterv[codigo] || (estadoInterv[codigo] = {});
-  const nuevoValor = !est.priorizado;
-
-  // feedback visual inmediato + bloqueo mientras guarda
-  btn.disabled = true;
-  btn.classList.toggle('on', nuevoValor);
-
-  const payload = {
-    accion:     'actualizarPriorizacion',
-    codigo:     codigo,
-    priorizado: nuevoValor ? 'Sí' : 'No'
-  };
-
-  try {
-    const data = await postBackend(payload);
-    if (data.ok) {
-      est.priorizado = nuevoValor;
-      btn.title = nuevoValor ? 'Priorizada' : 'No priorizada';
-    } else {
-      // revertir si el backend rechaza
-      btn.classList.toggle('on', !nuevoValor);
-      mostrarToast('El backend rechazó el cambio: ' + (data.mensaje || 'sin detalle'), 'error');
-    }
-  } catch (e) {
-    btn.classList.toggle('on', !nuevoValor);
-    mostrarToast(e.message, 'error');
-    console.error(e);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// Candado de habilitación de hitos (solo OGAME): guardado independiente en Estado Actual
-async function toggleHitosHabilitados(codigo, btn) {
-  const est = estadoInterv[codigo] || (estadoInterv[codigo] = {});
-  const nuevoValor = est.hitosHabilitados === false ? true : false; // alterna
-  btn.disabled = true;
-  btn.classList.toggle('on', nuevoValor);
-
-  const payload = {
-    accion:  'actualizarHitosHabilitados',
-    codigo:  codigo,
-    habilitados: nuevoValor ? 'Sí' : 'No'
-  };
-
-  try {
-    const data = await postBackend(payload);
-    if (data.ok) {
-      est.hitosHabilitados = nuevoValor;
-      btn.title = nuevoValor ? 'Hitos habilitados' : 'Hitos bloqueados';
-    } else {
-      btn.classList.toggle('on', !nuevoValor);
-      mostrarToast('El backend rechazó el cambio: ' + (data.mensaje || 'sin detalle'), 'error');
-    }
-  } catch (e) {
-    btn.classList.toggle('on', !nuevoValor);
-    mostrarToast(e.message, 'error');
-    console.error(e);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
 // fecha ISO desde formato dd/mm/yyyy o yyyy-mm-dd
 function isoFecha(f) {
   if (!f) return '';
@@ -3834,7 +3996,7 @@ async function guardarRegistro() {
 
   // recoger datos del modal
   const estActual = vistaInterv[intervModal.codigo] || {};
-  const hitosBloqueados = estActual.hitosHabilitados === false;
+  const hitosBloqueados = false;   // «Gestión de hitos» retirada (dic-2026)
   const hitos = [];
   if (!hitosBloqueados) {
     document.querySelectorAll('#modal-hitos-body tr').forEach(tr => {
@@ -3898,14 +4060,11 @@ async function guardarRegistro() {
     return;
   }
 
-  const validado = esValidacion() && document.getElementById('m-validado').checked;
+  const validado = accionModal === 'n1' && document.getElementById('m-validado').checked;
   // El vice que valida usa 'validarRegistro' para no resetear el estado.
   // El vice que solo edita contenido usa 'registrarHojaRuta'.
   // OGAME siempre usa 'validarOgame'.
-  let accion;
-  if (esOgame()) accion = 'validarOgame';
-  else if (esValidacion()) accion = 'validarRegistro';
-  else accion = 'registrarHojaRuta';
+  const accion = accionModal === 'n2' ? 'validarOgame' : accionModal === 'n1' ? 'validarRegistro' : 'registrarHojaRuta';
 
   const payload = {
     accion:        accion,
@@ -3918,7 +4077,7 @@ async function guardarRegistro() {
     estadoVal:     validado ? 'Validado' : (prevInterv[intervModal.codigo]?.estadoVal || 'Pendiente'),
     observacion:   prevInterv[intervModal.codigo]?.observacion || '',
     periodicidad:  intervModal.periodicidad || '',
-    validadoOgame: esOgame() && document.getElementById('m-validado')?.checked ? 'Sí' : 'No',
+    validadoOgame: accionModal === 'n2' && document.getElementById('m-validado')?.checked ? 'Sí' : 'No',
     registradoPor: usuarioActivo || oficinaEdicion,
     hitos:         hitos
   };
@@ -3928,7 +4087,9 @@ async function guardarRegistro() {
 
     if (data.ok) {
       // Actualizar estado local sin recargar
-      const estadoValNuevo = validado ? 'Validado' : (prevInterv[intervModal.codigo]?.estadoVal || 'Pendiente');
+      // Registrar deja el registro Pendiente y sin observación (así lo graba el Apps Script)
+      const esReg = accion === 'registrarHojaRuta';
+      const estadoValNuevo = validado ? 'Validado' : esReg ? 'Pendiente' : (prevInterv[intervModal.codigo]?.estadoVal || 'Pendiente');
       const nuevoEst = {
         fechaReg:        data.fechaRegistro || prevInterv[intervModal.codigo]?.fechaReg || fechaDisplay(new Date().toISOString().split('T')[0]),
         fechaCorte:      data.fechaCorte !== undefined ? data.fechaCorte : (prevInterv[intervModal.codigo]?.fechaCorte || ''),
@@ -3937,9 +4098,9 @@ async function guardarRegistro() {
         hitosHabilitados: vistaInterv[intervModal.codigo]?.hitosHabilitados !== false,
         validado:        validado,
         estadoVal:       estadoValNuevo,
-        observacion:     prevInterv[intervModal.codigo]?.observacion || '',
+        observacion:     esReg ? '' : (prevInterv[intervModal.codigo]?.observacion || ''),
         // El órgano (o la unidad) cambió el registro: el visto bueno OGAME anterior se retira
-        validadoOgame:   esOgame() ? payload.validadoOgame === 'Sí' : false
+        validadoOgame:   accionModal === 'n2' ? payload.validadoOgame === 'Sí' : false
       };
       // Actualizar tanto vistaInterv como prevInterv para que el puntero no pierda el cambio
       prevInterv[intervModal.codigo] = nuevoEst;
@@ -3947,7 +4108,7 @@ async function guardarRegistro() {
       // Publicación: desde dic-2026 solo con el visto bueno OGAME (mensuales y quincenales).
       // La validación del órgano deja el registro listo para OGAME, sin publicarlo.
       // Con corte abierto el visto bueno OGAME no publica (se publica con «Publicar corte»)
-      const publicaYa = esOgame() && payload.validadoOgame === 'Sí' && data.publicado !== false;
+      const publicaYa = accionModal === 'n2' && payload.validadoOgame === 'Sí' && data.publicado !== false;
       if (publicaYa) estadoInterv[intervModal.codigo] = Object.assign({}, nuevoEst);
 
       hitos.forEach(h => {

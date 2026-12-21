@@ -13,9 +13,11 @@
  * SIN ÓRGANO (adscritos): si en Maestro_interv la columna "Órgano" es "-" o está
  *   vacía, no hay nivel 1: el registro pasa directo a OGAME.
  *
- * QUIÉN VALIDA EN OGAME (lo resuelve la página): si "Responsable OGAME" es un usuario
- *   OGAME de Accesos, solo ese usuario; si dice "NO APLICA" o está vacío, cualquier
- *   especialista OGAME. El script exige que el órgano haya validado antes del visto
+ * QUIÉN VALIDA EN OGAME: si "Responsable OGAME" es un usuario OGAME de Accesos, solo ese
+ *   usuario; si dice "NO APLICA" o está vacío, cualquier especialista OGAME. Con el ingreso
+ *   único del Hub (MODO_ACCESO = HUB, ver «INGRESO ÚNICO DEL HUB») lo decide el piloto: solo
+ *   cuenta como asignada si el responsable tiene «Validar N2» y alcance «Asignadas»; quien
+ *   tiene «Asignar» cambia el responsable desde la página (asignarResponsables_). El script exige que el órgano haya validado antes del visto
  *   bueno OGAME (salvo sin órgano).
  *
  * CORTES (desde dic-2026), uno por ciclo: Mensual (periodicidad MENSUAL u otra) y
@@ -493,7 +495,7 @@ function abrirCorte(datos) {
   try {
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var usuario = String(datos.registradoPor || '').trim();
-    if (!leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
+    if (!datos._hub && !leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede abrir el corte.' };
     var ciclo = String(datos.ciclo || '').trim();
     if (CICLOS.indexOf(ciclo) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + ciclo };
     var plazo = aFecha(datos.plazo), hoy = hoySinHora();
@@ -588,7 +590,7 @@ function publicarCorte(datos) {
   try {
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var usuario = String(datos.registradoPor || '').trim();
-    if (!leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede publicar el corte.' };
+    if (!datos._hub && !leerUsuariosOgame(ss)[usuario]) return { ok: false, mensaje: 'Solo un usuario OGAME puede publicar el corte.' };
     var ciclo = String(datos.ciclo || '').trim();
     if (CICLOS.indexOf(ciclo) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + ciclo };
     var corte = leerCortes(ss)[ciclo].actual;
@@ -835,13 +837,22 @@ function doPost(e) {
     var datos = JSON.parse(e.postData.contents);
     // Toda acción que escribe empieza quitando los filtros (filas ocultas = escritura perdida)
     if (datos.accion !== 'leerCortes') quitarFiltros(SpreadsheetApp.openById(SPREADSHEET_ID));
+    // Ingreso único del Hub (MODO_ACCESO = HUB): toda acción que escribe exige el pase del Hub
+    // y los permisos del piloto; el usuario lo pone el pase, no la página.
+    if (datos.accion !== 'leerCortes' && modoHub_()) {
+      var neg = autorizarHub_(datos);
+      if (neg) return responder(neg);
+    }
     switch (datos.accion) {
+      case 'sesionHub':                return responder(sesionHub_(datos));
+      case 'asignarResponsables':      return responder(asignarResponsables_(datos));
       case 'registrarHojaRuta':        return responder(registrarHojaRuta(datos));
       case 'validarRegistro':          return responder(validarRegistro(datos));
       case 'validarLote':              return responder(validarLote(datos));
       case 'validarOgame':             return responder(validarOgame(datos));
-      case 'actualizarPriorizacion':   return responder(actualizarPriorizacion(datos));
-      case 'actualizarHitosHabilitados': return responder(actualizarHitosHabilitados(datos));
+      case 'actualizarPriorizacion':
+      case 'actualizarHitosHabilitados':
+        return responder({ ok: false, mensaje: 'La gestión de hitos se retiró del Hub (dic-2026).' });
       case 'leerCortes':               return responder(accionLeerCortes());
       case 'abrirCorte':               return responder(abrirCorte(datos));
       case 'publicarCorte':            return responder(publicarCorte(datos));
@@ -1020,10 +1031,12 @@ function validarRegistro(datos) {
 
 function validarLote(datos) {
   var cambios = datos.cambios || [];
-  if (!cambios.length) return { ok: true, resultados: [] };
-  var r = ejecutarValidaciones(cambios, datos.registradoPor || '', 'lote de ' + cambios.length);
-  var fallidos = r.resultados.filter(function(x) { return !x.ok; }).length;
-  return { ok: fallidos === 0, resultados: r.resultados };
+  var negados = datos._negados || [];   // fuera de los permisos del Hub (ver autorizarHub_)
+  if (!cambios.length && !negados.length) return { ok: true, resultados: [] };
+  var r = cambios.length ? ejecutarValidaciones(cambios, datos.registradoPor || '', 'lote de ' + cambios.length) : { resultados: [] };
+  var resultados = r.resultados.concat(negados);
+  var fallidos = resultados.filter(function(x) { return !x.ok; }).length;
+  return { ok: fallidos === 0, resultados: resultados };
 }
 
 function ejecutarValidaciones(lista, registradoPor, etiqueta) {
@@ -1366,7 +1379,7 @@ function obtenerHojaMaestro(ss) {
 // Devuelve { per: { 'COD-1': 'MENSUAL', ... }, resp: { 'COD-1': 'OGAME-2', ... },
 //            org: { 'COD-1': 'VMT', 'APN-1': '-', ... } }
 function leerInfoMaestro(ss) {
-  var info = { per: {}, resp: {}, org: {}, vig: {} };
+  var info = { per: {}, resp: {}, org: {}, vig: {}, uni: {}, nom: {} };
   var hoja = obtenerHojaMaestro(ss);
   if (!hoja) {
     console.log('No se encontró el maestro con gid ' + GID_MAESTRO_INTERV);
@@ -1381,6 +1394,8 @@ function leerInfoMaestro(ss) {
     var cRes = enc.indexOf('Responsable OGAME');
     var cOrg = enc.indexOf('Órgano');
     var cVig = enc.indexOf('Vigente');
+    var cUni = enc.indexOf('Unidad');
+    var cNom = enc.indexOf('Intervención Estratégica');
     if (cCod >= 0 && cPer >= 0) {
       for (var r = h + 1; r < datos.length; r++) {
         var cod = String(datos[r][cCod]).trim();
@@ -1388,6 +1403,8 @@ function leerInfoMaestro(ss) {
         info.per[cod] = String(datos[r][cPer]).trim().toUpperCase();
         info.resp[cod] = cRes >= 0 ? String(datos[r][cRes]).trim() : '';
         if (cOrg >= 0) info.org[cod] = String(datos[r][cOrg]).trim();
+        if (cUni >= 0) info.uni[cod] = String(datos[r][cUni]).trim();
+        if (cNom >= 0 && !info.nom[cod]) info.nom[cod] = String(datos[r][cNom]).trim();
         // Vigente: una fila con NO no cuenta; si el código está repetido, basta una vigente
         var vig = cVig < 0 || String(datos[r][cVig]).trim().toUpperCase() !== 'NO';
         info.vig[cod] = info.vig[cod] === true || vig;
@@ -1442,49 +1459,262 @@ function sinOrgano(org) {
 }
 
 
-// ── ACCIÓN 4: PRIORIZACIÓN ─────────────────────────────────────────────────
-function actualizarPriorizacion(datos) {
+// ── INGRESO ÚNICO DEL HUB (etapa 4, dic-2026) ─────────────────────────────
+// Propiedades del script:
+//   MODO_ACCESO = HUB → toda acción que escribe exige el pase del Hub y los permisos del piloto.
+//                       Cualquier otro valor (o vacío) → funcionamiento anterior (pestaña Accesos).
+//   HUB_SECRETO       → el mismo valor del Apps Script «Acceso al Hub».
+//   ACCESOS_ID        → id del Sheet «Accesos del Hub OGAME (piloto)» (pestañas Usuarios y Permisos).
+// Columnas de Permisos: «Hoja de Ruta» rige el ciclo Mensual y «Cartera Priorizada» el Quincenal.
+//   Registrar → registra (lápiz) · Validar N1 → valida como órgano · Validar N2 → visto bueno OGAME
+//   Gestionar corte → abre, corrige y publica el corte del ciclo · Asignar → elige el «Responsable OGAME»
+//   Administrar → todo lo anterior (no cuenta como validador asignable).
+// Todo dentro del «Alcance de edición» (salvo Gestionar corte y Asignar, que son del ciclo completo):
+//   Propia → su unidad (un órgano: las intervenciones con ese Órgano) · Todas
+//   Asignadas → las que tienen como «Responsable OGAME» a este usuario y, con «Edita sin asignación» = SI,
+//               también las sin asignar. Una intervención está asignada solo si su responsable es un
+//               usuario activo con «Validar N2» y alcance «Asignadas» en ese ciclo.
+var MODULO_DE_CICLO = { Mensual: 'Hoja de Ruta', Quincenal: 'Cartera Priorizada' };
+var HOJA_ASIGNACIONES = 'Asignaciones OGAME';
+var ENC_ASIGNACIONES = ['Fecha y hora', 'Ciclo', 'COD INTERNO', 'Intervención Estratégica',
+                        'Responsable anterior', 'Responsable nuevo', 'Asignado por'];
+var FUNCIONES_HUB = ['REGISTRAR', 'VALIDAR N1', 'VALIDAR N2', 'GESTIONAR CORTE', 'ASIGNAR', 'SOLICITAR'];
+var ALIAS_HUB = { 'ABRIR CORTE': 'GESTIONAR CORTE', 'PUBLICAR': 'GESTIONAR CORTE', 'VER': 'CONSULTA' };
+
+function modoHub_() {
+  return String(PropertiesService.getScriptProperties().getProperty('MODO_ACCESO') || '').toUpperCase() === 'HUB';
+}
+function normHub_(v) {
+  return String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+// Usuarios y Permisos del piloto (una lectura por ejecución)
+var PILOTO_ = null;
+function leerPiloto_() {
+  if (PILOTO_) return PILOTO_;
+  var id = PropertiesService.getScriptProperties().getProperty('ACCESOS_ID');
+  if (!id) throw new Error('Falta la propiedad ACCESOS_ID en este Apps Script.');
+  var ss = SpreadsheetApp.openById(id);
+  var tabla = function(n) {
+    var h = ss.getSheetByName(n); if (!h) return [];
+    var v = h.getDataRange().getDisplayValues();
+    var enc = v[0].map(function(x) { return String(x).trim(); });
+    return v.slice(1).map(function(f) {
+      var o = {}; enc.forEach(function(k, j) { if (k) o[k] = String(f[j]).trim(); }); return o;
+    });
+  };
+  PILOTO_ = { usuarios: tabla('Usuarios'), permisos: tabla('Permisos') };
+  return PILOTO_;
+}
+function unidadDeFila_(o) { return o['Unidad / Órgano'] || o['Unidad'] || ''; }
+
+// Permisos de un usuario activo: { ok, usuario, nombre, unidad, rol, alcance[], sinAsig, fun{Mensual,Quincenal} }
+function permisosHub_(usuario) {
+  var pil = leerPiloto_();
+  var u = pil.usuarios.filter(function(x) {
+    return normHub_(x['Usuario']) === normHub_(usuario) && normHub_(x['Activo']) === 'SI';
+  })[0];
+  if (!u) return { ok: false, sesion: false, mensaje: 'Tu usuario no está activo.' };
+  var p = pil.permisos.filter(function(x) {
+    return normHub_(unidadDeFila_(x)) === normHub_(unidadDeFila_(u)) && normHub_(x['Rol']) === normHub_(u['Rol']);
+  })[0];
+  if (!p) return { ok: false, sesion: false, mensaje: 'Tu usuario no tiene permisos asignados.' };
+  return Object.assign({ ok: true, nombre: u['Nombre'] || u['Usuario'] }, permisosDeFila_(u['Usuario'], unidadDeFila_(u), u['Rol'], p));
+}
+function permisosDeFila_(usuario, unidad, rol, p) {
+  var fun = {};
+  Object.keys(MODULO_DE_CICLO).forEach(function(ciclo) {
+    var l = String(p[MODULO_DE_CICLO[ciclo]] || '').split(/\s*,\s*/).map(function(f) {
+      f = normHub_(f); return ALIAS_HUB[f] || f;
+    }).filter(Boolean);
+    if (l.indexOf('ADMINISTRAR') >= 0) FUNCIONES_HUB.forEach(function(f) { if (l.indexOf(f) < 0) l.push(f); });
+    fun[ciclo] = l;
+  });
+  var alc = String(p['Alcance de edición'] || p['Ve datos de'] || '').split(/\s*,\s*/).map(normHub_).filter(Boolean);
+  return { usuario: usuario, unidad: unidad, rol: rol, alcance: alc,
+           sinAsig: normHub_(p['Edita sin asignación'] || p['Ve intervenciones sin asignación']) === 'SI', fun: fun };
+}
+function tieneHub_(p, ciclo, f) { return (p.fun[ciclo] || []).indexOf(f) >= 0; }
+function esAdminHub_(p, ciclo) { return (p.fun[ciclo] || []).indexOf('ADMINISTRAR') >= 0; }
+
+// Validadores asignables por ciclo: usuarios activos con «Validar N2» explícito y alcance «Asignadas»
+//   → { Mensual: { 'C.VIGO': 'C.VIGO', ... }, Quincenal: {...} } (clave normalizada → usuario tal cual)
+var VALIDADORES_ = null;
+function validadoresHub_() {
+  if (VALIDADORES_) return VALIDADORES_;
+  var pil = leerPiloto_(), out = { Mensual: {}, Quincenal: {} };
+  pil.usuarios.forEach(function(u) {
+    if (normHub_(u['Activo']) !== 'SI' || !u['Usuario']) return;
+    var p = pil.permisos.filter(function(x) {
+      return normHub_(unidadDeFila_(x)) === normHub_(unidadDeFila_(u)) && normHub_(x['Rol']) === normHub_(u['Rol']);
+    })[0];
+    if (!p) return;
+    Object.keys(MODULO_DE_CICLO).forEach(function(ciclo) {
+      var l = String(p[MODULO_DE_CICLO[ciclo]] || '').split(/\s*,\s*/).map(normHub_);
+      var alc = String(p['Alcance de edición'] || '').split(/\s*,\s*/).map(normHub_);
+      var k = normHub_(u['Usuario']);
+      if (l.indexOf('VALIDAR N2') >= 0 && alc.indexOf('ASIGNADAS') >= 0 && !out[ciclo][k]) out[ciclo][k] = u['Usuario'];
+    });
+  });
+  VALIDADORES_ = out;
+  return out;
+}
+// Responsable OGAME efectivo (normalizado) o '' si la intervención está sin asignar
+function asignadoHub_(resp, ciclo) {
+  var k = normHub_(resp);
+  return k && validadoresHub_()[ciclo][k] ? k : '';
+}
+// ¿La intervención (cod) está dentro del alcance del usuario?
+function enAlcanceHub_(p, cod, info) {
+  var ciclo = cicloDePer(info.per[cod]);
+  if (esAdminHub_(p, ciclo)) return true;
+  var uni = normHub_(info.uni[cod]), org = normHub_(info.org[cod]), mia = normHub_(p.unidad);
+  for (var i = 0; i < p.alcance.length; i++) {
+    var a = p.alcance[i];
+    if (a === 'TODAS') return true;
+    if (a === 'PROPIA' && mia && (uni === mia || org === mia)) return true;
+    if (a === 'ASIGNADAS') {
+      var asig = asignadoHub_(info.resp[cod], ciclo);
+      if (asig ? asig === normHub_(p.usuario) : p.sinAsig) return true;
+    }
+    if (a !== 'PROPIA' && a !== 'TODAS' && a !== 'ASIGNADAS' && a !== 'NINGUNO' && (uni === a || org === a)) return true;
+  }
+  return false;
+}
+function puedeHub_(p, f, cod, info) {
+  if (info.per[cod] === undefined) return 'La intervención ' + cod + ' no está en el Maestro.';
+  var ciclo = cicloDePer(info.per[cod]);
+  if (!tieneHub_(p, ciclo, f)) return 'Tu usuario no tiene la función «' + f.charAt(0) + f.slice(1).toLowerCase() +
+                                      '» en ' + MODULO_DE_CICLO[ciclo] + '.';
+  if (!enAlcanceHub_(p, cod, info)) return 'La intervención ' + cod + ' está fuera de tu alcance de edición.';
+  return '';
+}
+
+// Verifica el pase y los permisos de la acción. Devuelve null si puede seguir, o la respuesta de rechazo.
+// Deja en datos: registradoPor = usuario del pase, _hub = permisos.
+function autorizarHub_(datos) {
+  var v = verificarPaseHub_(datos.pase);
+  if (!v.ok) return { ok: false, sesion: false, mensaje: v.mensaje };
+  var p = permisosHub_(v.usuario);
+  if (!p.ok) return p;
+  datos.registradoPor = p.usuario;
+  datos._hub = p;
+  var acc = datos.accion;
+  if (acc === 'sesionHub') return null;
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID), info = leerInfoMaestro(ss), err;
+  if (acc === 'registrarHojaRuta') err = puedeHub_(p, 'REGISTRAR', String(datos.codigo).trim(), info);
+  else if (acc === 'validarRegistro') err = puedeHub_(p, 'VALIDAR N1', String(datos.codigo).trim(), info);
+  else if (acc === 'validarOgame') err = puedeHub_(p, 'VALIDAR N2', String(datos.codigo).trim(), info);
+  else if (acc === 'validarLote') {
+    var ok = [], neg = [];
+    (datos.cambios || []).forEach(function(c) {
+      var e = puedeHub_(p, 'VALIDAR N1', String(c.codigo).trim(), info);
+      if (e) neg.push({ codigo: c.codigo, ok: false, mensaje: e }); else ok.push(c);
+    });
+    datos.cambios = ok; datos._negados = neg;
+    return null;
+  } else if (acc === 'abrirCorte' || acc === 'publicarCorte') {
+    var ciclo = String(datos.ciclo || '').trim();
+    if (CICLOS.indexOf(ciclo) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + ciclo };
+    if (!tieneHub_(p, ciclo, 'GESTIONAR CORTE')) err = 'Tu usuario no tiene la función «Gestionar corte» en ' + MODULO_DE_CICLO[ciclo] + '.';
+  } else if (acc === 'asignarResponsables') {
+    var cic = String(datos.ciclo || '').trim();
+    if (CICLOS.indexOf(cic) < 0) return { ok: false, mensaje: 'Ciclo no reconocido: ' + cic };
+    if (!tieneHub_(p, cic, 'ASIGNAR')) err = 'Tu usuario no tiene la función «Asignar» en ' + MODULO_DE_CICLO[cic] + '.';
+  } else {
+    return null;   // acciones retiradas o no reconocidas: las responde doPost
+  }
+  return err ? { ok: false, sinPermiso: true, mensaje: err } : null;
+}
+
+// Para la página: permisos del usuario, validadores asignables y responsables vigentes (el Maestro
+// publicado tarda unos minutos en reflejar una asignación nueva).
+function sesionHub_(datos) {
+  if (!modoHub_()) return { ok: false, hubDesactivado: true, mensaje: 'Ingreso con la sesión del Hub no habilitado.' };
+  var p = datos._hub, val = validadoresHub_();
+  var info = leerInfoMaestro(SpreadsheetApp.openById(SPREADSHEET_ID));
+  var resp = {};
+  Object.keys(info.resp).forEach(function(c) { if (info.resp[c]) resp[c] = info.resp[c]; });
+  var lista = function(c) { return Object.keys(val[c]).map(function(k) { return val[c][k]; }).sort(); };
+  return { ok: true, sesion: { usuario: p.usuario, nombre: p.nombre, unidad: p.unidad, rol: p.rol,
+           alcance: p.alcance, sinAsig: p.sinAsig, fun: p.fun },
+           validadores: { Mensual: lista('Mensual'), Quincenal: lista('Quincenal') }, resp: resp };
+}
+
+// Asigna el «Responsable OGAME» en el Maestro. datos: { ciclo, cambios: [{ codigo, responsable }] }
+// responsable = '' → sin asignar. Solo validadores asignables del ciclo. Queda en «Asignaciones OGAME».
+function asignarResponsables_(datos) {
+  if (!datos._hub) return { ok: false, mensaje: 'La asignación requiere el ingreso con la sesión del Hub.' };
+  var ciclo = String(datos.ciclo || '').trim(), cambios = datos.cambios || [];
+  if (!cambios.length) return { ok: true, resultados: [] };
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    var ss   = SpreadsheetApp.openById(SPREADSHEET_ID);
-    var hoja = ss.getSheetByName(HOJA_ESTADO_INTERV);
-    var fila = buscarFilaPorValor(hoja, 2, datos.codigo);
-    var col = columnaPorNombre(hoja, 'Priorizado');
-    if (!col) return { ok: false, mensaje: 'No se encontró la columna «Priorizado» en ' + HOJA_ESTADO_INTERV + '.' };
-    if (fila > 0) {
-      hoja.getRange(fila, col).setValue(datos.priorizado);
-    } else {
-      var f = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy');
-      escribirFila(hoja, filaNuevaEstado(hoja, Math.max(7, hoja.getLastColumn()), f, datos.codigo, '', '', '', datos.priorizado, 'Sí'));
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var hoja = obtenerHojaMaestro(ss);
+    if (!hoja) return { ok: false, mensaje: 'No se encontró el Maestro de intervenciones.' };
+    var v = hoja.getDataRange().getValues(), h = -1, cCod = -1, cRes = -1, cPer = -1, cNom = -1;
+    for (var i = 0; i < Math.min(5, v.length) && h < 0; i++) {
+      var enc = v[i].map(function(x) { return String(x).trim(); });
+      if (enc.indexOf('COD INTERNO') >= 0 && enc.indexOf('Responsable OGAME') >= 0) {
+        h = i; cCod = enc.indexOf('COD INTERNO'); cRes = enc.indexOf('Responsable OGAME');
+        cPer = enc.indexOf('Periodicidad'); cNom = enc.indexOf('Intervención Estratégica');
+      }
     }
-    return { ok: true };
+    if (h < 0) return { ok: false, mensaje: 'El Maestro no tiene las columnas «COD INTERNO» y «Responsable OGAME».' };
+    var filas = {};
+    for (var r = h + 1; r < v.length; r++) {
+      var cod = String(v[r][cCod]).trim();
+      if (cod) (filas[cod] = filas[cod] || []).push(r);
+    }
+    var val = validadoresHub_()[ciclo];
+    var celdas = [];   // solo se escriben las celdas que cambian (no se toca el resto de la columna)
+    var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+    var hist = [], resultados = [];
+    cambios.forEach(function(c) {
+      var cod = String(c.codigo || '').trim(), rs = filas[cod];
+      if (!rs) { resultados.push({ codigo: cod, ok: false, mensaje: 'No está en el Maestro.' }); return; }
+      if (cicloDePer(String(v[rs[0]][cPer]).trim().toUpperCase()) !== ciclo) {
+        resultados.push({ codigo: cod, ok: false, mensaje: 'No pertenece al ciclo ' + ciclo.toLowerCase() + '.' }); return;
+      }
+      var k = normHub_(c.responsable), nuevo = k ? val[k] : '';
+      if (k && !nuevo) { resultados.push({ codigo: cod, ok: false, mensaje: c.responsable + ' no es un validador asignable del ciclo.' }); return; }
+      var anterior = String(v[rs[0]][cRes]).trim();
+      if (normHub_(anterior) === k) { resultados.push({ codigo: cod, ok: true, responsable: nuevo }); return; }
+      rs.forEach(function(x) { celdas.push([x + 1, nuevo]); });
+      hist.push([ahora, ciclo, cod, cNom >= 0 ? v[rs[0]][cNom] : '', anterior, nuevo || 'Sin asignar', datos.registradoPor]);
+      resultados.push({ codigo: cod, ok: true, responsable: nuevo });
+    });
+    if (hist.length) {
+      celdas.forEach(function(c) { hoja.getRange(c[0], cRes + 1).setValue(c[1]); });
+      var hh = ss.getSheetByName(HOJA_ASIGNACIONES);
+      if (!hh) { hh = ss.insertSheet(HOJA_ASIGNACIONES); hh.getRange(1, 1, 1, ENC_ASIGNACIONES.length).setValues([ENC_ASIGNACIONES]).setFontWeight('bold'); hh.setFrozenRows(1); }
+      hh.getRange(hh.getLastRow() + 1, 1, hist.length, ENC_ASIGNACIONES.length).setValues(hist);
+    }
+    var fallidos = resultados.filter(function(x) { return !x.ok; }).length;
+    return { ok: fallidos === 0, resultados: resultados, cambiados: hist.length };
   } finally {
     lock.releaseLock();
   }
 }
 
-
-// ── ACCIÓN 5: HABILITACIÓN DE HITOS ────────────────────────────────────────
-function actualizarHitosHabilitados(datos) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    var ss   = SpreadsheetApp.openById(SPREADSHEET_ID);
-    var hoja = ss.getSheetByName(HOJA_ESTADO_INTERV);
-    var fila = buscarFilaPorValor(hoja, 2, datos.codigo);
-    var col = columnaPorNombre(hoja, 'HitosHabilitados');
-    if (!col) return { ok: false, mensaje: 'No se encontró la columna «HitosHabilitados» en ' + HOJA_ESTADO_INTERV + '.' };
-    if (fila > 0) {
-      hoja.getRange(fila, col).setValue(datos.habilitados);
-    } else {
-      var f = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy');
-      escribirFila(hoja, filaNuevaEstado(hoja, Math.max(7, hoja.getLastColumn()), f, datos.codigo, '', '', '', 'No', datos.habilitados));
-    }
-    return { ok: true };
-  } finally {
-    lock.releaseLock();
-  }
+// Verifica el pase firmado por el Apps Script «Acceso al Hub» (misma clave HUB_SECRETO)
+function verificarPaseHub_(token) {
+  var NO = { ok: false, mensaje: 'Inicia sesión en el Hub.' };
+  var secreto = PropertiesService.getScriptProperties().getProperty('HUB_SECRETO');
+  if (!secreto) return { ok: false, mensaje: 'Falta la propiedad HUB_SECRETO en este Apps Script.' };
+  var partes = String(token || '').split('.');
+  if (partes.length !== 2) return NO;
+  var b64 = function (x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); };
+  var esperada = b64(Utilities.computeHmacSha256Signature(partes[0], secreto));
+  var a = esperada, b = partes[1], r = a.length ^ b.length;
+  for (var i = 0; i < Math.max(a.length, b.length); i++) r |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  if (r !== 0) return NO;
+  var pase;
+  try { pase = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(partes[0])).getDataAsString()); } catch (x) { return NO; }
+  if (!pase || !pase.u || !pase.exp) return NO;
+  if (Date.now() > pase.exp) return { ok: false, mensaje: 'Tu sesión venció, vuelve a ingresar.' };
+  return { ok: true, usuario: String(pase.u), vence: pase.exp };
 }
 
 
@@ -1622,4 +1852,12 @@ function probarOgame() {
     validadoOgame: 'Sí', registradoPor: 'OGAME-2'
   });
   Logger.log(JSON.stringify(r));
+}
+
+
+// Desde el editor: permisos que el Hub le da a un usuario (no muestra contraseñas)
+function probarPermisosHub() {
+  var usuario = 'C.VIGO';
+  console.log(JSON.stringify(permisosHub_(usuario)));
+  console.log('Validadores asignables: ' + JSON.stringify(validadoresHub_()));
 }
