@@ -2832,12 +2832,9 @@ function correoAlerta(g) {
   const cartera = carteraAlertas === 'pri' ? 'Cartera Priorizada' : carteraAlertas === 'nopri' ? 'Hoja de Ruta (mensual)' : '';
   const asunto = `Hitos ${clase} – ${g.destino}${cartera ? ' – ' + cartera : ''} – ${etiquetaMesIdx(hoy)}`;
   const deQuien = `${cartera ? ' de la ' + cartera : ''} ${g.organo ? 'de las unidades de' : 'de'} ${g.destino}`;
-  const intro = nv
-    ? `Compartimos los hitos${deQuien} ${np ? 'con fecha vencida y los próximos a vencer' : 'con fecha vencida'}, para su revisión antes del siguiente corte.`
-    : `Compartimos los hitos${deQuien} próximos a vencer, para prever su cumplimiento antes del siguiente corte.`;
-  const pedido = g.organo
-    ? 'Agradeceremos coordinar con las unidades para que en ese reporte marquen los cumplidos o, si alguno no se alcanzó o no se alcanzará, registren la nueva fecha y el motivo de la reprogramación.'
-    : 'Agradeceremos que en ese reporte marquen los cumplidos o, si alguno no se alcanzó o no se alcanzará, registren la nueva fecha y el motivo de la reprogramación.';
+  // Texto definido por la Dirección de OMEI (22-dic-2026): sin mencionar la reprogramación
+  const cuales = nv && np ? 'con fecha vencida y próximos a vencer' : nv ? 'con fecha vencida' : 'próximos a vencer';
+  const intro = `Compartimos los hitos${deQuien} ${cuales}, para ${nv ? 'su atención y' : 'prever su'} cumplimiento según las fechas reportadas.`;
   const titulos = { vencido: 'Vencidos', mes: 'Vencen este mes (' + etiquetaMesIdx(hoy) + ')', proximo: 'Vencen el próximo mes (' + etiquetaMesIdx(hoy + 1) + ')' };
   const niveles = ALERTAS_CORREO.filter(k => g[k].length), color = k => NIVELES_ALERTA.find(a => a.k === k).color;
   const total = x => ALERTAS_CORREO.reduce((n, k) => n + x[k].length, 0);
@@ -2850,20 +2847,20 @@ function correoAlerta(g) {
 
   const p = 'margin:0 0 12px;font-size:13px;line-height:1.5', b = 'border-bottom:1px solid #D5DDEA';
   const tabla = (ancho, cols, filas) => `<table cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;max-width:${ancho}px;font-family:Arial,sans-serif;font-size:12px;color:#1a1a1a">` +
-    `<thead><tr bgcolor="#0055A5">${cols.map(([t, w, c]) => `<th width="${w}" align="${c ? 'center' : 'left'}" style="color:#fff">${esc(t)}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table>`;
+    `<thead><tr bgcolor="#0055A5">${cols.map(([t, w, c, fondo]) => `<th width="${w}" align="${c ? 'center' : 'left'}"${fondo ? ` bgcolor="${fondo}"` : ''} style="color:#fff">${esc(t)}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table>`;
   const num = (x, k, neg) => `<td align="center" style="${neg ? '' : b}${x[k].length ? ';color:' + color(k) : ''}">${neg || x[k].length ? '<b>' + x[k].length + '</b>' : '0'}</td>`;
   const resumen = tabla(620, [['Unidad', '30%'], ...niveles.map(k => [titulos[k], '', 1]), ['Total', '12%', 1]],
     g.unidades.map(u => `<tr><td style="${b}"><b>${esc(u.unidad)}</b></td>${niveles.map(k => num(u, k)).join('')}<td align="center" style="${b}"><b>${total(u)}</b></td></tr>`).join('') +
     (g.unidades.length > 1 ? `<tr bgcolor="#F3F6FA"><td><b>Total</b></td>${niveles.map(k => num(g, k, true)).join('')}<td align="center"><b>${total(g)}</b></td></tr>` : ''));
   const detalle = g.unidades.map(u => `<p style="margin:18px 0 6px;font-size:13px;color:#003F7D"><b>${esc(u.unidad)} (${total(u)})</b></p>` +
-    tabla(900, [['Intervención', '43%'], ['Hito', '28%'], ['Fecha', '8%'], ['Estado', '11%'], ['Veces reprogramado', '10%', 1]],
+    tabla(900, [['Intervención', '43%'], ['Hito', '28%'], ['Fecha', '8%'], ['Estado', '11%'], ['Veces reprogramado', '10%', 1, '#C00000']],
       ALERTAS_CORREO.map(k => u[k].map(x => `<tr valign="top"><td style="${b}"><b>${esc(x.i.codigo)}</b><br>${esc(x.i.nombre)}</td><td style="${b}">${esc(x.h.nombre)}</td>` +
-        `<td nowrap style="${b};color:${color(k)}"><b>${esc(fecha(x))}</b></td><td style="${b}">${esc(estadoHito(x.eh))}</td><td align="center" style="${b}">${veces(x)}</td></tr>`).join('')).join(''))).join('');
-  const html = `<div style="font-family:Arial,sans-serif;color:#1a1a1a"><p style="${p}">Estimados:</p><p style="${p}">${esc(intro)} ${esc(pedido)}</p>` +
+        `<td nowrap style="${b};color:${color(k)}"><b>${esc(fecha(x))}</b></td><td style="${b}">${esc(estadoHito(x.eh))}</td><td align="center" bgcolor="#FDE8E8" style="${b};color:#C00000">${x.eh.veces ? `<b style="font-size:14px">${veces(x)}</b>` : veces(x)}</td></tr>`).join('')).join(''))).join('');
+  const html = `<div style="font-family:Arial,sans-serif;color:#1a1a1a"><p style="${p}">Estimados:</p><p style="${p}">${esc(intro)}</p>` +
     `<p style="margin:16px 0 6px;font-size:13px"><b>Resumen por unidad (cantidad de hitos)</b></p>${resumen}` +
     `<p style="margin:22px 0 0;font-size:13px"><b>Detalle de los hitos</b></p>${detalle}` +
     `<p style="${p};margin-top:16px">Ante cualquier consulta, pueden responder a este correo.</p><p style="${p};font-size:11.5px;color:#5A6472">${esc(pie)}</p></div>`;
-  const texto = ['Estimados:', '', intro + ' ' + pedido, '', 'Resumen por unidad (cantidad de hitos)',
+  const texto = ['Estimados:', '', intro, '', 'Resumen por unidad (cantidad de hitos)',
     ...g.unidades.map(u => `- ${u.unidad}: ${niveles.map(k => `${titulos[k]}: ${u[k].length}`).join(' · ')} · Total: ${total(u)}`), '', 'Detalle de los hitos',
     ...g.unidades.flatMap(u => ['', `${u.unidad} (${total(u)})`, ...ALERTAS_CORREO.flatMap(k => u[k].map(x =>
       `- ${x.i.codigo} · ${x.i.nombre} | ${x.h.nombre} | ${fecha(x)} | ${estadoHito(x.eh)} | Veces reprogramado: ${veces(x)}`))]),
