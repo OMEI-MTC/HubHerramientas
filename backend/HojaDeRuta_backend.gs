@@ -992,10 +992,12 @@ function prepararAlertas() {
 // ── ALERTAS: registro de los correos preparados ───────────────────────────
 // El Hub no envía correos: prepara el contenido y el especialista lo envía desde su cuenta. Por eso se
 // anota «preparado», no «enviado». Lo usa quien tiene «Gestionar corte» en alguno de los dos ciclos;
-// no depende del alcance de edición (no es una edición: el correo lleva todos los hitos de la unidad).
+// no depende del alcance de edición (no es una edición: el correo lleva todos los hitos de las unidades del órgano).
+// Un correo por órgano; los adscritos no tienen órgano y cada entidad recibe el suyo. (Las primeras filas,
+// del 21 y 22-dic-2026, son correos por unidad.)
 var HOJA_CORREOS = 'Correos de alertas';
-var ENC_CORREOS = ['Fecha y hora', 'Unidad', 'Hitos vencidos', 'Vencen este mes', 'Vencen el próximo mes', 'Preparado por', 'Cartera'];
-// Cartera elegida en la ventana: '' = todos los hitos de la unidad
+var ENC_CORREOS = ['Fecha y hora', 'Órgano / entidad', 'Hitos vencidos', 'Vencen este mes', 'Vencen el próximo mes', 'Preparado por', 'Cartera'];
+// Cartera elegida en la ventana: '' = todos los hitos
 var CARTERAS_ALERTA = { '': 'Todas', pri: 'Cartera Priorizada', nopri: 'Mensuales' };
 
 function obtenerHojaCorreos_(ss, crear) {
@@ -1008,7 +1010,7 @@ function obtenerHojaCorreos_(ss, crear) {
   return hoja;
 }
 
-// Último correo preparado de cada unidad → { ok, correos: { UNIDAD: { fecha, usuario, cartera } } }
+// Último correo preparado de cada órgano o entidad → { ok, correos: { DESTINO: { fecha, usuario, cartera } } }
 function leerCorreosAlerta_(datos) {
   if (!modoHub_()) return { ok: false, mensaje: 'Requiere el ingreso con la sesión del Hub.' };
   var hoja = obtenerHojaCorreos_(SpreadsheetApp.openById(SPREADSHEET_ID), false), r = {};
@@ -1019,23 +1021,27 @@ function leerCorreosAlerta_(datos) {
   return { ok: true, correos: r };
 }
 
-// datos: { unidad, cartera: '' | 'pri' | 'nopri', vencidos, mes, proximo }
+// datos: { destino: órgano, o unidad si no tiene órgano, cartera: '' | 'pri' | 'nopri', vencidos, mes, proximo }
 function registrarCorreoAlerta_(datos) {
   if (!modoHub_()) return { ok: false, mensaje: 'Requiere el ingreso con la sesión del Hub.' };
-  var unidad = String(datos.unidad || '').trim();
+  var destino = String(datos.destino || '').trim();
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var uni = leerInfoMaestro(ss).uni;
-  if (!unidad || !Object.keys(uni).some(function(c) { return uni[c] === unidad; })) return { ok: false, mensaje: 'Unidad no reconocida.' };
+  var info = leerInfoMaestro(ss);
+  if (!destino || !Object.keys(info.uni).some(function(c) {
+    return (sinOrgano(info.org[c]) ? info.uni[c] : info.org[c]) === destino;
+  })) return { ok: false, mensaje: 'Órgano o entidad no reconocida.' };
   var cartera = CARTERAS_ALERTA[String(datos.cartera || '')];
   if (!cartera) return { ok: false, mensaje: 'Cartera no reconocida.' };
   var num = function(v) { return Math.max(0, Math.floor(Number(v) || 0)); };
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    var hoja = obtenerHojaCorreos_(ss, true), ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
-    hoja.getRange(hoja.getLastRow() + 1, 1, 1, ENC_CORREOS.length).setValues([[ahora, unidad, num(datos.vencidos),
+    var hoja = obtenerHojaCorreos_(ss, true);
+    hoja.getRange(1, 2).setValue(ENC_CORREOS[1]);   // antes decía «Unidad»
+    var ahora = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm');
+    hoja.getRange(hoja.getLastRow() + 1, 1, 1, ENC_CORREOS.length).setValues([[ahora, destino, num(datos.vencidos),
       num(datos.mes), num(datos.proximo), datos.registradoPor, cartera]]);
-    return { ok: true, unidad: unidad, fecha: ahora, usuario: datos.registradoPor, cartera: cartera };
+    return { ok: true, destino: destino, fecha: ahora, usuario: datos.registradoPor, cartera: cartera };
   } finally {
     lock.releaseLock();
   }

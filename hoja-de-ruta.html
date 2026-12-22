@@ -313,6 +313,7 @@
   .corte-dialogo.alu-dialogo { width:min(960px,94vw); }
   .alu-tabla-wrap { max-height:62vh; overflow:auto; }
   .alu-num { text-align:center !important; }
+  .alu-dialogo td .btn-corte { white-space:nowrap; }
   .alu-cab { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
   .alu-cab h3 { margin:0; }
   .alu-cab > .seg-cartera { width:min(420px,100%); }
@@ -2742,115 +2743,131 @@ function renderAlertas(lista) {
   const detalle = { vencido: 'anteriores a ' + etiquetaMesIdx(hoy), mes: etiquetaMesIdx(hoy), proximo: etiquetaMesIdx(hoy + 1), sinfecha: 'por programar' };
   box.innerHTML = `
     <div class="alh-cab"><span><strong>Alertas de hitos</strong> · hitos no cumplidos según el último corte publicado</span>
-      ${puedePrepararAlertas() ? '<button class="btn-corte primario" onclick="abrirAlertasUnidad()">Alertas por unidad</button>' : ''}</div>
+      ${puedePrepararAlertas() ? '<button class="btn-corte primario" onclick="abrirAlertasOrgano()">Alertas por órgano</button>' : ''}</div>
     <div class="alh-tarjetas">${NIVELES_ALERTA.map(a => `
       <button class="alh-tarjeta${filtroAlerta === a.k ? ' on' : ''}" style="--c:${a.color}" aria-pressed="${filtroAlerta === a.k}" onclick="setFiltroAlerta('${a.k}')">
         <b>${n[a.k].hitos}</b><span><strong>${a.titulo}</strong><small>${detalle[a.k]} · ${n[a.k].interv} ${n[a.k].interv === 1 ? 'registro' : 'registros'}</small></span>
       </button>`).join('')}</div>`;
 }
 
-// ── ALERTAS POR UNIDAD Y CORREO ────────────────────────────────────────────────
+// ── ALERTAS POR ÓRGANO Y CORREO ────────────────────────────────────────────────
 // Para quien tiene «Gestionar corte» en la Hoja de Ruta o en la Cartera Priorizada. No es una edición: no
 // aplica el alcance ni los filtros del panel; solo la cartera que se elige en la misma ventana.
 // El Hub no envía el correo: copia el contenido y abre un mensaje nuevo en el Gmail del especialista.
-let correosAlerta = {};   // { unidad → { fecha, usuario, cartera } }: último correo preparado
+let correosAlerta = {};   // { órgano o entidad → { fecha, usuario, cartera } }: último correo preparado
 let carteraAlertas = '';  // '' = Todas · 'pri' = Cartera Priorizada (quincenal) · 'nopri' = Mensuales
 const CARTERAS_ALERTAS = { '': 'Todas', pri: 'Cartera Priorizada', nopri: 'Mensuales' };
-function setCarteraAlertas(v) { carteraAlertas = v; renderAlertasUnidad(); }
+function setCarteraAlertas(v) { carteraAlertas = v; renderAlertasOrgano(); }
 function puedePrepararAlertas() {
   return !!(window.HubSesion && HubSesion.actual()) && Object.values(MODULO_HUB).some(m => HubSesion.tiene(m, 'Gestionar corte'));
 }
-// [{ unidad, codigos: Set, vencido: [...], mes: [...], proximo: [...] }], de más a menos urgente
-function alertasPorUnidad() {
-  const m = {};
+// Un destinatario por órgano (VMT, VMC, SG, Despacho). Los adscritos no tienen órgano: cada entidad es su
+// propio destinatario. → [{ destino, organo: bool, unidades: [{ unidad, codigos, vencido, mes, proximo }], ... }]
+const ALERTAS_CORREO = ['vencido', 'mes', 'proximo'];
+function alertasPorOrgano() {
+  const m = {}, grupo = x => ({ ...x, codigos: new Set(), ciclos: new Set(), vencido: [], mes: [], proximo: [] });
   intervenciones.filter(i => !carteraAlertas || (cicloDe(i) === 'Quincenal') === (carteraAlertas === 'pri')).forEach(i => ordenarHitos(i.hitos, estadoHitos).forEach(h => {
     const k = nivelAlerta(h);
     if (!k || k === 'sinfecha') return;
-    const u = i.organo || 'Sin unidad';
-    m[u] = m[u] || { unidad: u, codigos: new Set(), ciclos: new Set(), vencido: [], mes: [], proximo: [] };
-    m[u].codigos.add(i.codigo);
-    m[u].ciclos.add(cicloDe(i));
-    m[u][k].push({ i, h, eh: estadoHitos[h.codhito] || {} });
+    const u = i.organo || 'Sin unidad', d = i.sinOrgano ? u : i.vice.trim();
+    const g = m[d] = m[d] || grupo({ destino: d, organo: !i.sinOrgano, porUnidad: {} });
+    const x = g.porUnidad[u] = g.porUnidad[u] || grupo({ unidad: u });
+    [g, x].forEach(y => { y.codigos.add(i.codigo); y.ciclos.add(cicloDe(i)); y[k].push({ i, h, eh: estadoHitos[h.codhito] || {} }); });
   }));
   const orden = (a, b) => compararIdHito(a.i.codigo, b.i.codigo) || compararIdHito(a.h.codhito, b.h.codhito);
-  return Object.values(m).map(u => { ['vencido', 'mes', 'proximo'].forEach(k => u[k].sort(orden)); return u; })
-    .sort((a, b) => b.vencido.length - a.vencido.length || b.mes.length - a.mes.length ||
-                    b.proximo.length - a.proximo.length || a.unidad.localeCompare(b.unidad, 'es'));
+  const urgencia = campo => (a, b) => b.vencido.length - a.vencido.length || b.mes.length - a.mes.length ||
+    b.proximo.length - a.proximo.length || a[campo].localeCompare(b[campo], 'es');
+  return Object.values(m).map(g => {
+    g.unidades = Object.values(g.porUnidad).sort(urgencia('unidad'));
+    g.unidades.forEach(u => ALERTAS_CORREO.forEach(k => u[k].sort(orden)));
+    return g;
+  }).sort((a, b) => b.organo - a.organo || urgencia('destino')(a, b));   // primero los órganos, luego los adscritos
 }
-function abrirAlertasUnidad() {
+function abrirAlertasOrgano() {
   cerrarAlertas();
   carteraAlertas = '';
   const ov = document.createElement('div');
   ov.className = 'corte-overlay';
   ov.id = 'dialogo-alertas';
   document.body.appendChild(ov);
-  renderAlertasUnidad();
+  renderAlertasOrgano();
   postBackend({ accion: 'leerCorreosAlerta' }).then(d => {
     if (!d.ok) return;
     correosAlerta = d.correos || {};
-    if (document.getElementById('alu-body')) renderAlertasUnidad();
+    if (document.getElementById('alu-body')) renderAlertasOrgano();
   }).catch(e => console.warn('No se pudo leer el registro de correos:', e.message));
 }
 function cerrarAlertas() { document.getElementById('dialogo-alertas')?.remove(); }
-function renderAlertasUnidad() {
+function renderAlertasOrgano() {
   const ov = document.getElementById('dialogo-alertas');
   if (!ov) return;
   const wrap = ov.querySelector('.alu-tabla-wrap'), scroll = wrap ? wrap.scrollTop : 0;
   const num = (l, k) => { const c = NIVELES_ALERTA.find(a => a.k === k).color;
     return `<td class="alu-num" style="font-weight:700;color:${l.length ? c : '#9CA3AF'}">${l.length}</td>`; };
-  const lista = alertasPorUnidad();
+  const lista = alertasPorOrgano();
   ov.innerHTML = `
     <div class="corte-dialogo alu-dialogo" role="dialog" aria-modal="true" aria-labelledby="alu-titulo">
-      <div class="alu-cab"><h3 id="alu-titulo">Alertas por unidad</h3>
+      <div class="alu-cab"><h3 id="alu-titulo">Alertas por órgano</h3>
         <div class="seg-cartera" role="radiogroup" aria-label="Cartera">${Object.entries(CARTERAS_ALERTAS).map(([k, t]) =>
           `<button type="button" role="radio" aria-checked="${carteraAlertas === k}" class="${carteraAlertas === k ? 'on' : ''}" onclick="setCarteraAlertas('${k}')">${t}</button>`).join('')}</div></div>
       <div class="alu-tabla-wrap"><table class="asig-tabla">
-        <thead><tr><th>Unidad</th><th class="alu-num">Registros</th><th class="alu-num">Vencidos</th><th class="alu-num">Este mes</th>
+        <thead><tr><th>Órgano</th><th>Unidades</th><th class="alu-num">Registros</th><th class="alu-num">Vencidos</th><th class="alu-num">Este mes</th>
           <th class="alu-num">Próximo mes</th><th>Último correo preparado</th><th></th></tr></thead>
-        <tbody id="alu-body">${lista.map(u => { const c = correosAlerta[u.unidad]; return `
-          <tr><td><strong>${esc(u.unidad)}</strong></td><td class="alu-num">${u.codigos.size}</td>${num(u.vencido, 'vencido')}${num(u.mes, 'mes')}${num(u.proximo, 'proximo')}
+        <tbody id="alu-body">${lista.map(u => { const c = correosAlerta[u.destino]; return `
+          <tr><td><strong>${esc(u.destino)}</strong></td><td>${u.organo ? esc(u.unidades.map(x => x.unidad).join(', ')) : 'Entidad adscrita'}</td><td class="alu-num">${u.codigos.size}</td>${num(u.vencido, 'vencido')}${num(u.mes, 'mes')}${num(u.proximo, 'proximo')}
             <td>${c ? `${esc(c.fecha.split(' ')[0])} · ${esc(c.usuario)}${c.cartera && c.cartera !== 'Todas' ? ` · ${esc(c.cartera)}` : ''}` : '–'}</td>
-            <td style="text-align:right"><button class="btn-corte" data-unidad="${esc(u.unidad)}" onclick="abrirCorreoAlerta(this.dataset.unidad)">Preparar correo</button></td></tr>`; }).join('')
-          || '<tr><td colspan="7" style="text-align:center;padding:18px">Sin hitos vencidos ni por vencer</td></tr>'}</tbody></table></div>
+            <td style="text-align:right"><button class="btn-corte" data-destino="${esc(u.destino)}" onclick="abrirCorreoAlerta(this.dataset.destino)">Preparar correo</button></td></tr>`; }).join('')
+          || '<tr><td colspan="8" style="text-align:center;padding:18px">Sin hitos vencidos ni por vencer</td></tr>'}</tbody></table></div>
       <div class="corte-botones"><button class="btn-corte" onclick="descargarAlertas()"${lista.length ? '' : ' disabled'}>Descargar Excel</button>
         <button class="btn-corte" onclick="cerrarAlertas()">Cerrar</button></div>
     </div>`;
   ov.querySelector('.alu-tabla-wrap').scrollTop = scroll;
 }
 
-// Asunto y contenido del correo. Los estilos van en cada elemento: es lo que conserva el correo al pegar.
-function correoAlerta(u) {
-  const hoy = indiceMesHoy(), nv = u.vencido.length, np = u.mes.length + u.proximo.length;
+// Asunto y contenido del correo: resumen por unidad y, debajo, el detalle de cada una. Los estilos van en
+// cada elemento (es lo que conserva el correo al pegar) y son breves: Gmail recorta los mensajes largos.
+function correoAlerta(g) {
+  const hoy = indiceMesHoy(), nv = g.vencido.length, np = g.mes.length + g.proximo.length;
   const clase = nv && np ? 'vencidos y por vencer' : nv ? 'vencidos' : 'por vencer';
-  const asunto = `Hitos ${clase} – ${u.unidad}${carteraAlertas === 'pri' ? ' – Cartera Priorizada' : carteraAlertas === 'nopri' ? ' – Hoja de Ruta (mensual)' : ''} – ${etiquetaMesIdx(hoy)}`;
-  const deCartera = carteraAlertas === 'pri' ? ' de la Cartera Priorizada' : carteraAlertas === 'nopri' ? ' de la Hoja de Ruta (mensual)' : '';
+  const cartera = carteraAlertas === 'pri' ? 'Cartera Priorizada' : carteraAlertas === 'nopri' ? 'Hoja de Ruta (mensual)' : '';
+  const asunto = `Hitos ${clase} – ${g.destino}${cartera ? ' – ' + cartera : ''} – ${etiquetaMesIdx(hoy)}`;
+  const deQuien = `${cartera ? ' de la ' + cartera : ''} ${g.organo ? 'de las unidades de' : 'de'} ${g.destino}`;
   const intro = nv
-    ? `Compartimos los hitos${deCartera} de ${u.unidad} ${np ? 'con fecha vencida y los próximos a vencer' : 'con fecha vencida'}, para que puedan revisarlos antes del siguiente corte.`
-    : `Compartimos los hitos${deCartera} de ${u.unidad} próximos a vencer, para que puedan prever su cumplimiento antes del siguiente corte.`;
-  const pedido = 'Agradeceremos que en ese reporte marquen los cumplidos o, si alguno no se alcanzó o no se alcanzará, registren la nueva fecha y el motivo de la reprogramación.';
-  const secciones = [['vencido', 'Vencidos'], ['mes', 'Vencen este mes: ' + etiquetaMesIdx(hoy)], ['proximo', 'Vencen el próximo mes: ' + etiquetaMesIdx(hoy + 1)]]
-    .filter(([k]) => u[k].length);
-  const cols = ['Intervención', 'Hito', 'Fecha', 'Estado', 'Veces reprogramado'], anchos = ['42%', '27%', '8%', '12%', '11%'];
+    ? `Compartimos los hitos${deQuien} ${np ? 'con fecha vencida y los próximos a vencer' : 'con fecha vencida'}, para su revisión antes del siguiente corte.`
+    : `Compartimos los hitos${deQuien} próximos a vencer, para prever su cumplimiento antes del siguiente corte.`;
+  const pedido = g.organo
+    ? 'Agradeceremos coordinar con las unidades para que en ese reporte marquen los cumplidos o, si alguno no se alcanzó o no se alcanzará, registren la nueva fecha y el motivo de la reprogramación.'
+    : 'Agradeceremos que en ese reporte marquen los cumplidos o, si alguno no se alcanzó o no se alcanzará, registren la nueva fecha y el motivo de la reprogramación.';
+  const titulos = { vencido: 'Vencidos', mes: 'Vencen este mes (' + etiquetaMesIdx(hoy) + ')', proximo: 'Vencen el próximo mes (' + etiquetaMesIdx(hoy + 1) + ')' };
+  const niveles = ALERTAS_CORREO.filter(k => g[k].length), color = k => NIVELES_ALERTA.find(a => a.k === k).color;
+  const total = x => ALERTAS_CORREO.reduce((n, k) => n + x[k].length, 0);
   const fecha = x => (parseCumplimiento(x.eh.fechaCumplimiento) || {}).label || '';
   const veces = x => (x.eh.veces ? String(x.eh.veces) : '–');
-  const td = 'border-bottom:1px solid #D5DDEA;padding:7px 9px;vertical-align:top;font-family:Arial,sans-serif;font-size:12px;color:#1a1a1a';
-  const p = 'margin:0 0 12px;font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#1a1a1a';
-  const cortesTxt = [['Mensual', 'Hoja de Ruta (mensual)'], ['Quincenal', 'Cartera Priorizada']].filter(([c]) => u.ciclos.has(c))
+  const cortesTxt = [['Mensual', 'Hoja de Ruta (mensual)'], ['Quincenal', 'Cartera Priorizada']].filter(([c]) => g.ciclos.has(c))
     .map(([c, nom]) => { const f = fechaCortePublicado(c); return f ? `${nom} del ${f}` : ''; }).filter(Boolean);
   const pie = (cortesTxt.length ? `Información según ${cortesTxt.length === 1 ? 'el último corte publicado' : 'los últimos cortes publicados'}: ${cortesTxt.join(' y ')}. ` : '') +
-    'Si ya registraron un avance posterior, se verá en el siguiente corte.';
+    'Si ya se registró un avance posterior, se verá en el siguiente corte.';
+
+  const p = 'margin:0 0 12px;font-size:13px;line-height:1.5', b = 'border-bottom:1px solid #D5DDEA';
+  const tabla = (ancho, cols, filas) => `<table cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;max-width:${ancho}px;font-family:Arial,sans-serif;font-size:12px;color:#1a1a1a">` +
+    `<thead><tr bgcolor="#0055A5">${cols.map(([t, w, c]) => `<th width="${w}" align="${c ? 'center' : 'left'}" style="color:#fff">${esc(t)}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table>`;
+  const num = (x, k, neg) => `<td align="center" style="${neg ? '' : b}${x[k].length ? ';color:' + color(k) : ''}">${neg || x[k].length ? '<b>' + x[k].length + '</b>' : '0'}</td>`;
+  const resumen = tabla(620, [['Unidad', '30%'], ...niveles.map(k => [titulos[k], '', 1]), ['Total', '12%', 1]],
+    g.unidades.map(u => `<tr><td style="${b}"><b>${esc(u.unidad)}</b></td>${niveles.map(k => num(u, k)).join('')}<td align="center" style="${b}"><b>${total(u)}</b></td></tr>`).join('') +
+    (g.unidades.length > 1 ? `<tr bgcolor="#F3F6FA"><td><b>Total</b></td>${niveles.map(k => num(g, k, true)).join('')}<td align="center"><b>${total(g)}</b></td></tr>` : ''));
+  const detalle = g.unidades.map(u => `<p style="margin:18px 0 6px;font-size:13px;color:#003F7D"><b>${esc(u.unidad)} (${total(u)})</b></p>` +
+    tabla(900, [['Intervención', '43%'], ['Hito', '28%'], ['Fecha', '8%'], ['Estado', '11%'], ['Veces reprogramado', '10%', 1]],
+      ALERTAS_CORREO.map(k => u[k].map(x => `<tr valign="top"><td style="${b}"><b>${esc(x.i.codigo)}</b><br>${esc(x.i.nombre)}</td><td style="${b}">${esc(x.h.nombre)}</td>` +
+        `<td nowrap style="${b};color:${color(k)}"><b>${esc(fecha(x))}</b></td><td style="${b}">${esc(estadoHito(x.eh))}</td><td align="center" style="${b}">${veces(x)}</td></tr>`).join('')).join(''))).join('');
   const html = `<div style="font-family:Arial,sans-serif;color:#1a1a1a"><p style="${p}">Estimados:</p><p style="${p}">${esc(intro)} ${esc(pedido)}</p>` +
-    secciones.map(([k, t]) => `<p style="${p};margin:16px 0 6px;color:${NIVELES_ALERTA.find(a => a.k === k).color}"><b>${esc(t)} (${u[k].length})</b></p>` +
-      `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;max-width:900px"><thead><tr>${cols.map((c, j) =>
-        `<th style="width:${anchos[j]};background:#0055A5;color:#ffffff;text-align:${j === 4 ? 'center' : 'left'};padding:7px 9px;font-family:Arial,sans-serif;font-size:12px">${c}</th>`).join('')}</tr></thead><tbody>` +
-      u[k].map(x => `<tr><td style="${td}"><b>${esc(x.i.codigo)}</b><br>${esc(x.i.nombre)}</td><td style="${td}">${esc(x.h.nombre)}</td>` +
-        `<td style="${td};white-space:nowrap">${esc(fecha(x))}</td><td style="${td}">${esc(estadoHito(x.eh))}</td><td style="${td};text-align:center">${veces(x)}</td></tr>`).join('') +
-      '</tbody></table>').join('') +
-    `<p style="${p};margin-top:16px">Ante cualquier consulta, pueden responder a este correo.</p>` +
-    `<p style="${p};font-size:11.5px;color:#5A6472">${esc(pie)}</p></div>`;
-  const texto = ['Estimados:', '', intro + ' ' + pedido, ''].concat(...secciones.map(([k, t]) => [`${t} (${u[k].length})`,
-    ...u[k].map(x => `- ${x.i.codigo} · ${x.i.nombre} | ${x.h.nombre} | ${fecha(x)} | ${estadoHito(x.eh)} | Veces reprogramado: ${veces(x)}`), '']),
-    ['Ante cualquier consulta, pueden responder a este correo.', '', pie]).join('\n');
+    `<p style="margin:16px 0 6px;font-size:13px"><b>Resumen por unidad (cantidad de hitos)</b></p>${resumen}` +
+    `<p style="margin:22px 0 0;font-size:13px"><b>Detalle de los hitos</b></p>${detalle}` +
+    `<p style="${p};margin-top:16px">Ante cualquier consulta, pueden responder a este correo.</p><p style="${p};font-size:11.5px;color:#5A6472">${esc(pie)}</p></div>`;
+  const texto = ['Estimados:', '', intro + ' ' + pedido, '', 'Resumen por unidad (cantidad de hitos)',
+    ...g.unidades.map(u => `- ${u.unidad}: ${niveles.map(k => `${titulos[k]}: ${u[k].length}`).join(' · ')} · Total: ${total(u)}`), '', 'Detalle de los hitos',
+    ...g.unidades.flatMap(u => ['', `${u.unidad} (${total(u)})`, ...ALERTAS_CORREO.flatMap(k => u[k].map(x =>
+      `- ${x.i.codigo} · ${x.i.nombre} | ${x.h.nombre} | ${fecha(x)} | ${estadoHito(x.eh)} | Veces reprogramado: ${veces(x)}`))]),
+    '', 'Ante cualquier consulta, pueden responder a este correo.', '', pie].join('\n');
   return { asunto, html, texto };
 }
 // Fecha del último corte publicado de un ciclo, la misma que muestra el aviso público ('' si no hay)
@@ -2859,17 +2876,17 @@ function fechaCortePublicado(ciclo) {
   if (!p) return '';
   return p.conFechaCorte === false ? (ultimoRegistroPublicado(ciclo) || p.apertura) : fechaCorteDeCorte(p);
 }
-function abrirCorreoAlerta(unidad) {
-  const u = alertasPorUnidad().find(x => x.unidad === unidad), ov = document.getElementById('dialogo-alertas');
+function abrirCorreoAlerta(destino) {
+  const u = alertasPorOrgano().find(x => x.destino === destino), ov = document.getElementById('dialogo-alertas');
   if (!u || !ov) return;
   const c = correoAlerta(u);
   ov.innerHTML = `
     <div class="corte-dialogo alu-dialogo" role="dialog" aria-modal="true" aria-labelledby="alu-titulo">
-      <h3 id="alu-titulo">Correo a ${esc(unidad)}</h3>
+      <h3 id="alu-titulo">Correo a ${esc(destino)}</h3>
       <label>Asunto</label><div class="dc-apertura-fija" style="margin-bottom:10px">${esc(c.asunto)}</div>
       <div class="alu-correo" id="alu-correo"></div>
       <div class="corte-botones" style="align-items:center"><span class="irev-falta">Pega el contenido en el correo con Ctrl+V</span>
-        <button class="btn-corte" onclick="renderAlertasUnidad()">Volver</button>
+        <button class="btn-corte" onclick="renderAlertasOrgano()">Volver</button>
         <button class="btn-corte primario" id="alu-copiar">Copiar y abrir mi correo</button></div>
     </div>`;
   // Aislado de los estilos de la página: se ve como llegará al correo
@@ -2893,23 +2910,23 @@ function copiarYAbrirCorreo(u, c) {
   if (!w) { mostrarToast('El navegador bloqueó la ventana del correo: permite las ventanas emergentes del Hub.', 'error'); return; }
   try { w.opener = null; } catch (e) {}
   mostrarToast('Contenido copiado', 'exito');
-  postBackend({ accion: 'registrarCorreoAlerta', unidad: u.unidad, cartera: carteraAlertas, vencidos: u.vencido.length, mes: u.mes.length, proximo: u.proximo.length })
+  postBackend({ accion: 'registrarCorreoAlerta', destino: u.destino, cartera: carteraAlertas, vencidos: u.vencido.length, mes: u.mes.length, proximo: u.proximo.length })
     .then(d => {
       if (!d.ok) { mostrarToast(d.mensaje || 'No se pudo registrar el correo preparado.', 'error'); return; }
-      correosAlerta[d.unidad] = { fecha: d.fecha, usuario: d.usuario, cartera: d.cartera };
-      if (document.getElementById('alu-body')) renderAlertasUnidad();
+      correosAlerta[d.destino] = { fecha: d.fecha, usuario: d.usuario, cartera: d.cartera };
+      if (document.getElementById('alu-body')) renderAlertasOrgano();
     }).catch(e => mostrarToast('No se pudo registrar el correo preparado: ' + e.message, 'error'));
 }
 function descargarAlertas() {
-  const enc = ['Unidad', 'COD INTERNO', 'Intervención Estratégica', 'Hito(s) clave(s)', 'Fecha de cumplimiento', 'Alerta',
+  const enc = ['Órgano', 'Unidad', 'COD INTERNO', 'Intervención Estratégica', 'Hito(s) clave(s)', 'Fecha de cumplimiento', 'Alerta',
                'Estado de cumplimiento', 'Veces reprogramado', 'Motivo de reprogramación'];
   const rows = [['ALERTAS DE HITOS – HOJA DE RUTA MTC'], [], enc], colores = [];
-  alertasPorUnidad().forEach(u => ['vencido', 'mes', 'proximo'].forEach(k => u[k].forEach(x => {
+  alertasPorOrgano().forEach(g => g.unidades.forEach(u => ALERTAS_CORREO.forEach(k => u[k].forEach(x => {
     const a = NIVELES_ALERTA.find(n => n.k === k);
-    rows.push([u.unidad, x.i.codigo, x.i.nombre, x.h.nombre, (parseCumplimiento(x.eh.fechaCumplimiento) || {}).label || '', a.badge,
+    rows.push([g.organo ? g.destino : '-', u.unidad, x.i.codigo, x.i.nombre, x.h.nombre, (parseCumplimiento(x.eh.fechaCumplimiento) || {}).label || '', a.badge,
                estadoHito(x.eh), x.eh.veces || (x.eh.veces === 0 ? 0 : ''), estadoHito(x.eh) === 'Reprogramado' ? (x.eh.motivo || '') : '']);
     colores.push(a);
-  })));
+  }))));
   rows[1] = [`Hitos: ${colores.length}  ·  Cartera: ${CARTERAS_ALERTAS[carteraAlertas]}  ·  Hitos no cumplidos según el último corte publicado, al ${fechaDMY(new Date())}`];
   const ws = XLSX.utils.aoa_to_sheet(rows);
   const celda = (f, c) => ws[XLSX.utils.encode_cell({ r: f, c })];
@@ -2920,10 +2937,10 @@ function descargarAlertas() {
     alignment: { vertical: 'center', horizontal: 'center', wrapText: true } }; });
   colores.forEach((a, i) => enc.forEach((_, c) => {
     const x = celda(i + 3, c); if (!x) return;
-    x.s = { font: { sz: 10 }, alignment: { vertical: 'top', horizontal: [4, 5, 6, 7].includes(c) ? 'center' : 'left', wrapText: true }, border: { bottom: borde } };
-    if (c === 5) { x.s.fill = { patternType: 'solid', fgColor: { rgb: a.fondo.slice(1) } }; x.s.font = { sz: 10, bold: true, color: { rgb: a.color.slice(1) } }; }
+    x.s = { font: { sz: 10 }, alignment: { vertical: 'top', horizontal: [5, 6, 7, 8].includes(c) ? 'center' : 'left', wrapText: true }, border: { bottom: borde } };
+    if (c === 6) { x.s.fill = { patternType: 'solid', fgColor: { rgb: a.fondo.slice(1) } }; x.s.font = { sz: 10, bold: true, color: { rgb: a.color.slice(1) } }; }
   }));
-  ws['!cols'] = [16, 20, 55, 45, 14, 20, 16, 14, 50].map(w => ({ wch: w }));
+  ws['!cols'] = [12, 16, 20, 55, 45, 14, 20, 16, 14, 50].map(w => ({ wch: w }));
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: rows.length - 1, c: enc.length - 1 } }) };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Alertas');
