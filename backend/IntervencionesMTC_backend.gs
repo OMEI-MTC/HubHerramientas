@@ -691,7 +691,8 @@ function loginHub_(pase) {
   if (String(props.getProperty('MODO_ACCESO') || '').toUpperCase() !== 'HUB') return { ok: false, hubDesactivado: true, mensaje: 'Ingreso con la sesión del Hub no habilitado.' };
   var v = verificarPaseHub_(pase);
   if (!v.ok) return { ok: false, paseInvalido: true, mensaje: v.mensaje };
-  var acc = leerAccesos(false).filter(function (a) { return clave(a.usuario) === clave(v.usuario) && a.activo; })[0];
+  // Al entrar se lee el piloto sin caché (y se renueva la caché): un cambio de permisos rige en el siguiente ingreso
+  var acc = leerAccesos(true).filter(function (a) { return clave(a.usuario) === clave(v.usuario) && a.activo; })[0];
   if (!acc) return { ok: false, mensaje: 'Tu usuario no está activo.' };
   if (!acc.funciones.length) return { ok: false, mensaje: 'Tu perfil (' + acc.unidad + ' · ' + acc.rolHub + ') no tiene acceso a ' + MODULO + '. Comunícate con el administrador de la plataforma.' };
   return abrirSesion(sesionDe(acc));

@@ -1660,9 +1660,11 @@ function normHub_(v) {
 // para no abrir el piloto en cada acción. Un cambio en Permisos o «Activo» rige como máximo al minuto.
 var PILOTO_ = null;
 var CACHE_PILOTO_SEG = 60;
-function leerPiloto_() {
-  if (PILOTO_) return PILOTO_;
-  var cache = CacheService.getScriptCache(), guardado = cache.get('piloto_hub');
+// fresco = true (al entrar a la edición): lee el piloto sin caché y la renueva, así un cambio de permisos
+// rige en el siguiente ingreso. Las acciones siguientes usan la caché.
+function leerPiloto_(fresco) {
+  if (PILOTO_ && !fresco) return PILOTO_;
+  var cache = CacheService.getScriptCache(), guardado = fresco ? null : cache.get('piloto_hub');
   if (guardado) { try { PILOTO_ = JSON.parse(guardado); return PILOTO_; } catch (e) {} }
   var id = PropertiesService.getScriptProperties().getProperty('ACCESOS_ID');
   if (!id) throw new Error('Falta la propiedad ACCESOS_ID en este Apps Script.');
@@ -1769,6 +1771,7 @@ function puedeHub_(p, f, cod, info) {
 function autorizarHub_(datos) {
   var v = verificarPaseHub_(datos.pase);
   if (!v.ok) return { ok: false, sesion: false, mensaje: v.mensaje };
+  if (datos.accion === 'sesionHub') { leerPiloto_(true); VALIDADORES_ = null; }   // al entrar: permisos al día
   var p = permisosHub_(v.usuario);
   if (!p.ok) return p;
   datos.registradoPor = p.usuario;
