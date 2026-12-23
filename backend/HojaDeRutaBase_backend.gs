@@ -3,7 +3,8 @@
  * HOJA DE RUTA Y CARTERA PRIORIZADA — base propia (piloto) · OGAME
  * Apps Script del Sheet «Base de la Hoja de Ruta (piloto)».
  * De «Carpeta Departamental» lee (sin escribir) monto, modalidad y beneficiarios para la ayuda memoria.
- * No lee ni escribe en el Sheet «Hoja de Ruta - Intervenciones + Normativa» ni reemplaza a
+ * Del Sheet «Hoja de Ruta - Intervenciones + Normativa» usa solo la pestaña IntervencionesMTC (el universo vigente):
+ * busca ahí si una intervención ya existe y, al aprobar una nueva, le agrega una línea. No toca lo demás ni reemplaza a
  * HojaDeRuta_backend.gs, que sigue atendiendo a la página publicada.
  * ═══════════════════════════════════════════════════════════════════════════
  *
@@ -29,9 +30,11 @@
  *   · La fecha de cada hito debe ser coherente con su estado respecto del mes de la fecha de corte.
  *
  * SOLICITUDES (van directo a OGAME, haya o no un corte abierto; no impiden publicarlo)
- *   Alta · Corrección · Retiro de la Cartera Priorizada · Retiro de la Hoja de Ruta ·
+ *   Alta · Paso a la Cartera Priorizada · Corrección · Retiro de la Cartera Priorizada · Retiro de la Hoja de Ruta ·
  *   Alta de hito · Corrección de hito · Baja de hito
  *   · Al aprobar cambia Universo o Hitos. Lo publicado (Actual) recién cambia al publicar el corte del ciclo.
+ *   · Alta: si la intervención ya está en el universo se incorpora con su mismo código y datos; si es nueva, se piden los
+ *     mismos datos que en Intervenciones MTC. Proyectos y servicios nuevos se agregan también al universo.
  *   · Un hito nuevo entra al reporte abierto; si la unidad ya había registrado, el registro vuelve a ella
  *     para que ponga la fecha y el estado.
  *
@@ -51,6 +54,9 @@
 var BASE_ID = '1UX-Z9LjlWozPUqJ88nGUw3pSLu95Qfh0yRoLWSM_QKA';
 var CONFIG_HUB_ID = '1o9a-eKu8FqNb-OcsihkGDkBFQpnhXOgPXhpI61vadJA';   // solo si PORTADA = SI
 var CARPETA_ID = '17nD83Qr1sAJWHKJMFp-81dYNDRvwP-zEA4-NCiiiaRo';      // «Carpeta Departamental» › Actual (solo lectura)
+// Universo vigente. Cuando entre en funcionamiento la base de Intervenciones MTC, se apunta a ella (solo cambian estas
+// líneas y las funciones de la sección UNIVERSO DE INTERVENCIONES).
+var UNIVERSO_ID = '1Bjp130MWeO7sQx-EzrXh_hOs8GlGc2qg9Kq17WNLdcY', UNIVERSO_HOJA = 'IntervencionesMTC';
 var TZ = 'America/Lima';
 var CICLOS = ['Mensual', 'Quincenal'];
 var MODULO_DE_CICLO = { Mensual: 'Hoja de Ruta', Quincenal: 'Cartera Priorizada' };
@@ -97,7 +103,7 @@ var NUMERICAS = ['Intervenciones', 'Hitos', 'Hitos vigentes', 'Hitos cumplidos',
 // Estados del registro en el corte abierto. Sin fila en «Reporte abierto» = pendiente de la unidad.
 var E_OBS = 'Observado', E_ORG = 'Pendiente del órgano', E_OG = 'Pendiente OGAME', E_VAL = 'Validado por OGAME';
 var AMBITO = 'Hoja de Ruta';
-var S_ALTA = 'Alta', S_CORR = 'Corrección', S_RCART = 'Retiro de la Cartera Priorizada', S_RHR = 'Retiro de la Hoja de Ruta',
+var S_ALTA = 'Alta', S_PCART = 'Paso a la Cartera Priorizada', S_CORR = 'Corrección', S_RCART = 'Retiro de la Cartera Priorizada', S_RHR = 'Retiro de la Hoja de Ruta',
     S_HALTA = 'Alta de hito', S_HCORR = 'Corrección de hito', S_HBAJA = 'Baja de hito';
 // Datos de la intervención que se corrigen por solicitud. El nombre, el tipo y la unidad no: vienen del universo.
 var CAMPOS_CORRECCION = ['Detalle de Intervención', 'Área de influencia', 'Tipo de Código', 'Código', 'Relevancia sectorial', 'Incluida en'];
@@ -112,7 +118,7 @@ function doPost(e) {
 }
 function responder_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-var LECTURA = { datos: accDatos_, leerCorreosAlerta: accLeerCorreos_, financiera: accFinanciera_ };
+var LECTURA = { datos: accDatos_, leerCorreosAlerta: accLeerCorreos_, financiera: accFinanciera_, universo: accUniverso_ };
 var ESCRITURA = { registrar: accRegistrar_, validarOrgano: accValidarOrgano_, validarOgame: accValidarOgame_,
                   solicitar: accSolicitar_, resolverSolicitudes: accResolver_, abrirCorte: accAbrirCorte_,
                   publicarCorte: accPublicarCorte_, asignarResponsables: accAsignar_, registrarCorreoAlerta: accRegistrarCorreo_ };
@@ -666,10 +672,42 @@ function revisarDatos_(x, completo, tipo) {
     } else cods = [];
     o['Tipo de Código'] = tc; o['Código'] = cods.join(', ');
   }
+  if (completo) {
+    var td = cat.tipos[tipo], rp = x.reporte || {}, rep = { 'Estado situacional': txt_(rp['Estado situacional']) };
+    if (rep['Estado situacional'].length < 15) e.push('Estado situacional: mínimo 15 caracteres');
+    if (td && td.datos) {
+      var lis = function (k, l) { o[k] = deLista_(l, x[k]); if (!o[k]) e.push('Elige: ' + k); };
+      lis('Tipo de Infraestructura', INFRAESTRUCTURAS); lis('Tipo de Órgano ejecutor', EJECUTORES);
+      o['Crédito suplementario'] = deLista_(['SI', 'NO'], x['Crédito suplementario']); if (!o['Crédito suplementario']) e.push('Indica si tiene crédito suplementario');
+      o['Monto del crédito S/'] = o['Crédito suplementario'] === 'SI' ? monto_(x['Monto del crédito S/']) : '';
+      if (o['Crédito suplementario'] === 'SI' && !(Number(o['Monto del crédito S/']) > 0)) e.push('Monto del crédito obligatorio');
+      rep['Modalidad de ejecución'] = deLista_(Object.keys(MODALIDADES), rp['Modalidad de ejecución']);
+      rep['Fase'] = deLista_(MODALIDADES[rep['Modalidad de ejecución']] || [], rp['Fase']);
+      rep['Financiamiento (SI/NO)'] = deLista_(['SI', 'NO', 'NO REQUIERE'], rp['Financiamiento (SI/NO)']);
+      rep['Nivel de alerta'] = deLista_(NIVELES_ALERTA, rp['Nivel de alerta']);
+      ['Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Nivel de alerta'].forEach(function (k) { if (!rep[k]) e.push('Elige: ' + k); });
+      ['Monto reportado S/', 'Beneficiarios'].forEach(function (k) { rep[k] = monto_(rp[k]); if (rep[k] === null) { e.push(k + ': número no válido'); rep[k] = ''; } });
+    }
+    o.reporte = rep;
+  }
   if (hay('Relevancia sectorial')) { o['Relevancia sectorial'] = txt_(x['Relevancia sectorial']); if (o['Relevancia sectorial'].length < 20) e.push('Relevancia sectorial: mínimo 20 caracteres'); }
   if (hay('Incluida en')) o['Incluida en'] = txt_(x['Incluida en']).split(';').map(txt_).filter(Boolean).map(function (v) {
     var d = delCatalogo_('Incluida en', v); if (!d) e.push('«Incluida en» no válido: ' + v); return d; }).filter(Boolean).join('; ');
   return { datos: o, error: e.join('; ') };
+}
+function deLista_(l, v) { var k = clave_(v); for (var i = 0; i < l.length; i++) if (k && clave_(l[i]) === k) return l[i]; return ''; }
+// «1,234.50» → «1234.5»; vacío → «»; null si no es un número
+function monto_(v) { var s = txt_(v).replace(/^S\/\.?\s*/i, '').replace(/,/g, ''); return s === '' ? '' : /^\d+(\.\d+)?$/.test(s) ? String(Number(s)) : null; }
+// Alta de una intervención que ya está en el universo: su identificación sale de ahí; solo se piden los datos del módulo
+function datosDesdeUniverso_(x) {
+  var u = universo_()[clave_(x.codUniverso)];
+  if (!u) return { error: 'El código ' + txt_(x.codUniverso) + ' no está en el universo de intervenciones.' };
+  if (!u.vigente) return { error: u.cod + ' figura como no vigente en el universo de intervenciones.' };
+  if (!catalogos_().unidades[u.unidad]) return { error: 'La unidad ' + u.unidad + ' no está en Cat_Unidades.' };
+  var r = revisarDatos_({ 'Detalle de Intervención': txt_(x['Detalle de Intervención']), 'Relevancia sectorial': txt_(x['Relevancia sectorial']), 'Incluida en': txt_(x['Incluida en']) }, false, u.tipo), d = r.datos;
+  Object.assign(d, { codUniverso: u.cod, 'Tipo': u.tipo, 'Unidad reportante': u.unidad, 'Nombre de la intervención': u.nombre, 'Área de influencia': u.area,
+    'Tipo de Código': u.tipoCod, 'Código': u.codigo, 'Tipo de Infraestructura': u.infra, 'Cartera Priorizada': si_(x['Cartera Priorizada']) ? 'SI' : 'NO' });
+  return r;
 }
 function revisarHitoNuevo_(x) {
   var n = txt_(x['Hito clave']).replace(/\s+/g, ' '), c = txt_(x['Categoría del hito']), k = c ? delCatalogo_('Categoría del hito', c) : null;
@@ -684,7 +722,11 @@ function revisarSolicitud_(tipo, codhito, datos, i, m, pend) {
   datos = datos || {};
   var otras = pend.filter(function (s) { return s['Tipo'] === tipo && s['CODHITOS'] === (codhito || ''); });
   if (tipo === S_ALTA) {
-    r = revisarDatos_(datos, true); if (r.error) return r;
+    r = datos.codUniverso ? datosDesdeUniverso_(datos) : revisarDatos_(datos, true); if (r.error) return r;
+    var ya = datos.codUniverso && m.info[r.datos.codUniverso];
+    if (ya && ya.ciclo) return { error: ya.cod + ' ya está en la ' + MODULO_DE_CICLO[ya.ciclo] + '.' };
+    if (pend.some(function (s) { var d = json_(s['Datos'], {}); return s['Tipo'] === S_ALTA && (datos.codUniverso ? d.codUniverso === r.datos.codUniverso : mismaCosa_(d['Nombre de la intervención'], r.datos['Nombre de la intervención'])); }))
+      return { error: 'Ya hay una solicitud pendiente para agregar esta intervención.' };
     var hs = (datos.hitos || []).map(revisarHitoNuevo_), mal = hs.filter(function (x) { return x.error; })[0];
     if (!hs.length) return { error: 'Agrega al menos un hito.' };
     if (mal) return { error: mal.error };
@@ -696,6 +738,12 @@ function revisarSolicitud_(tipo, codhito, datos, i, m, pend) {
     if (tipo === S_RCART && i.ciclo !== 'Quincenal') return { error: 'La intervención no está en la Cartera Priorizada.' };
     if (tipo === S_RHR) return { datos: { destino: 'Fuera' }, error: i.ciclo !== 'Mensual' ? 'Usa «Retirar de la Cartera Priorizada».' : '' };
     return { datos: { destino: datos.destino }, error: ['Mensual', 'Fuera'].indexOf(datos.destino) < 0 ? 'Indica si sigue en la Hoja de Ruta mensual o sale del todo.' : '' };
+  }
+  if (tipo === S_PCART) {
+    if (i.ciclo !== 'Mensual') return { error: 'La intervención ya está en la Cartera Priorizada.' };
+    if (otras.length) return { error: 'Ya hay una solicitud pendiente para pasarla a la Cartera Priorizada.' };
+    return revisarDatos_({ 'Relevancia sectorial': datos['Relevancia sectorial'] === undefined ? f['Relevancia sectorial'] : datos['Relevancia sectorial'],
+      'Incluida en': datos['Incluida en'] === undefined ? f['Incluida en'] : datos['Incluida en'] }, false, f['Tipo']);
   }
   if (tipo === S_CORR) {
     if (otras.length) return { error: 'Ya hay una corrección de datos pendiente para esta intervención.' };
@@ -740,17 +788,19 @@ function accSolicitar_(u, d) {
   var i = m.info[cod], alta = items[0].tipo === S_ALTA, err;
   if (alta) {
     if (items.length > 1) return no_('Un alta se solicita por separado.');
-    var x = items[0].datos || {}, un = txt_(x['Unidad reportante']), cu = catalogos_().unidades[un] || {};
+    var x = items[0].datos || {}, uv = x.codUniverso && universo_()[clave_(x.codUniverso)], un = uv ? uv.unidad : txt_(x['Unidad reportante']), cu = catalogos_().unidades[un] || {};
     i = { cod: '', ciclo: si_(x['Cartera Priorizada']) ? 'Quincenal' : 'Mensual', unidad: un, organo: cu.organo || '', resp: '', alta: true };
   }
   if ((err = permiso_(u, 'SOLICITAR', i, cod))) return no_(err, { sinPermiso: true });
   if (items.length > 1 && items.some(function (t) { return t.tipo === S_RCART || t.tipo === S_RHR; })) return no_('El retiro se solicita por separado.');
-  var corte = m.cortes[i.ciclo].abierto, pend = pendientesDe_(sols, cod), malos = [];
+  if (items.length > 1 && items.some(function (t) { return t.tipo === S_PCART; })) return no_('El paso a la Cartera Priorizada se solicita por separado.');
+  var ciclo = items[0].tipo === S_PCART ? 'Quincenal' : i.ciclo;   // la solicitud se atiende en el ciclo al que entra
+  var corte = m.cortes[ciclo].abierto, malos = [], pend = alta ? sols.filter(function (s) { return s['Estado'] === 'Pendiente' && s['Tipo'] === S_ALTA; }) : pendientesDe_(sols, cod);
   // Primero lo que agrega, para poder reemplazar un hito en el mismo envío
   items.slice().sort(function (a, b) { return (a.tipo === S_HBAJA) - (b.tipo === S_HBAJA); }).forEach(function (t) {
-    var r = revisarSolicitud_(t.tipo, txt_(t.codhito), t.datos, alta ? null : i, m, alta ? [] : pend);
+    var r = revisarSolicitud_(t.tipo, txt_(t.codhito), t.datos, alta ? null : i, m, pend);
     if (r.error) { malos.push(r.error); return; }
-    var s = { 'ID solicitud': id(), 'Tipo': t.tipo, 'Corte': etiquetaCorte_(i.ciclo, corte && corte['Corte']), 'COD INTERNO': cod, 'Unidad reportante': i.unidad,
+    var s = { 'ID solicitud': id(), 'Tipo': t.tipo, 'Corte': etiquetaCorte_(ciclo, corte && corte['Corte']), 'COD INTERNO': cod, 'Unidad reportante': i.unidad,
       'Datos': JSON.stringify(r.datos), 'Motivo': txt_(d.motivo), 'Estado': 'Pendiente', 'Solicitado por': u.usuario, 'Fecha de solicitud': ahora_(),
       'Resuelto por': '', 'Fecha de resolución': '', 'COD asignado': '', 'Sustento OGAME': '', 'CODHITOS': txt_(t.codhito), 'Corte en que se publica': '' };
     nuevas.push(s); pend.push(s);
@@ -774,6 +824,8 @@ function accResolver_(u, d) {
     res.push({ id: it.id, ok: true, estado: s['Estado'], cod: s['COD INTERNO'], codhito: s['CODHITOS'] });
     hay.sol = true;
   });
+  // Primero el universo de intervenciones: si esa línea no se graba, no se aprueba nada
+  if (hay.nuevas) agregarAlUniverso_(hay.nuevas);
   if (hay.uni) escribir_(H.UNIVERSO, universo);
   if (hay.hit) escribir_(H.HITOS, hitos);
   if (hay.rep) guardarMesa_(m);
@@ -799,21 +851,27 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
   var f = i.fila, firma = { 'Última modificación': t, 'Modificado por': u.usuario };
 
   if (alta) {
-    var nuevo = txt_(it.codAsignado).toUpperCase().replace(/\s+/g, '');
-    if (!/^[A-Z]+-\d+(-\d+)*$/.test(nuevo)) return 'Escribe el COD INTERNO. Si la intervención ya está en el universo de Intervenciones MTC, usa ese mismo código.';
-    if (m.info[nuevo]) return 'El COD INTERNO ' + nuevo + ' ya existe en la base.';
-    var fila = { 'COD INTERNO': nuevo, 'Vigente': 'SI', 'Hoja de Ruta': 'SI', 'Fecha de alta': t, 'Registrado por': s['Solicitado por'] + ' / ' + u.usuario };
-    Object.keys(r.datos).forEach(function (k) { if (k !== 'hitos') fila[k] = r.datos[k]; });
-    fila['Crédito suplementario'] = catalogos_().tipos[fila['Tipo']].datos ? 'NO' : '';
-    universo.push(fila);
+    var nuevo = r.datos.codUniverso || txt_(it.codAsignado).toUpperCase().replace(/\s+/g, '') || siguienteCodigo_(s['Unidad reportante'], m.info);
+    if (!/^[A-Z]+-\d+(-\d+)*$/.test(nuevo)) return 'COD INTERNO no válido: ' + nuevo;
+    var fila = m.info[nuevo] && m.info[nuevo].fila;   // estuvo en la Hoja de Ruta y se retiró: vuelve con su misma fila
+    if (fila && !r.datos.codUniverso) return 'El COD INTERNO ' + nuevo + ' ya existe en la base.';
+    if (!r.datos.codUniverso && universo_()[clave_(nuevo)]) return 'El COD INTERNO ' + nuevo + ' ya existe en el universo de intervenciones.';
+    if (!fila) { fila = { 'COD INTERNO': nuevo, 'Fecha de alta': t, 'Registrado por': s['Solicitado por'] + ' / ' + u.usuario }; universo.push(fila); }
+    else Object.assign(fila, firma);
+    Object.keys(r.datos).forEach(function (k) { if (ENC[H.UNIVERSO].indexOf(k) >= 0) fila[k] = r.datos[k]; });
+    Object.assign(fila, { 'Vigente': 'SI', 'Hoja de Ruta': 'SI' });
+    if (!r.datos.codUniverso && catalogos_().tipos[fila['Tipo']].datos) (hay.nuevas = hay.nuevas || []).push({ fila: fila, organo: i.organo, reporte: r.datos.reporte });
     m.info[nuevo] = { cod: nuevo, fila: fila, ciclo: cicloDe_(fila), unidad: fila['Unidad reportante'], organo: i.organo, resp: '' };
-    m.vig[nuevo] = [];
-    r.datos.hitos.forEach(function (h) { nuevoHito_(h, nuevo, s, u, m, hitos, t); });
+    m.vig[nuevo] = m.vig[nuevo] || [];
+    r.datos.hitos.forEach(function (h) {
+      if (!m.vig[nuevo].some(function (v) { return mismaCosa_(v['Hito clave'], h['Hito clave']); })) nuevoHito_(h, nuevo, s, u, m, hitos, t);
+    });
     s['COD INTERNO'] = nuevo; s['COD asignado'] = nuevo; hay.uni = hay.hit = true;
   } else if (s['Tipo'] === S_CORR) {
     Object.assign(f, r.datos, firma); hay.uni = true;
-  } else if (s['Tipo'] === S_RCART || s['Tipo'] === S_RHR) {
-    if (r.datos.destino === 'Mensual') f['Cartera Priorizada'] = 'NO';
+  } else if ([S_RCART, S_RHR, S_PCART].indexOf(s['Tipo']) >= 0) {
+    if (s['Tipo'] === S_PCART) Object.assign(f, r.datos, { 'Cartera Priorizada': 'SI' });
+    else if (r.datos.destino === 'Mensual') f['Cartera Priorizada'] = 'NO';
     else { f['Hoja de Ruta'] = 'NO'; f['Cartera Priorizada'] = ''; }
     Object.assign(f, firma); hay.uni = true;
     i.ciclo = cicloDe_(f);
@@ -901,6 +959,106 @@ function accRegistrarCorreo_(u, d) {
 }
 
 
+// ── UNIVERSO DE INTERVENCIONES ─────────────────────────────────────────────
+// Listas y reglas del formulario de Intervenciones MTC
+var INFRAESTRUCTURAS = ['AEROPUERTOS', 'COMUNICACIONES', 'FERROVIARIA', 'FLUVIAL', 'PUENTES', 'VIAL'];
+var EJECUTORES = ['NACIONAL', 'REGIONAL', 'PROVINCIAL', 'DISTRITAL'];
+var NIVELES_ALERTA = ['POR INICIAR', 'NORMAL', 'EN OBSERVACIÓN', 'EN ALERTA', 'CRÍTICO', 'CONCLUIDO / EN OPERACIÓN'];
+var MODALIDADES = {
+  'OBRA PÚBLICA': ['Perfil', 'Factibilidad', 'Adjudicación de Expediente Técnico', 'Con contrato de ET', 'Elaboración del ET', 'ET aprobado', 'Adjudicación de Obra', 'Con contrato de Obra', 'Ejecución Contractual de Obra', 'Ejecución Suspendida', 'Gestión Predial', 'Entrega de Obra', 'Funcionamiento', 'Liquidación'],
+  'APP': ['Código Idea', 'Formulación (Preinversión)', 'Estructuración', 'Planeamiento y Programación', 'Proceso de Selección (concurso de licitación)', 'Ejecución Contractual', 'Elaboración del ET', 'Gestión Predial', 'Ejecución Suspendida', 'Operación', 'Concluido'],
+  'APP PA': ['Formulación (Preinversión)', 'Estructuración', 'Planeamiento y Programación', 'Ejecución Contractual', 'Ejecución Suspendida', 'Operación', 'Concluido'],
+  'ACUERDO GOBIERNO A GOBIERNO (GTOG)': ['Formulación (Preinversión)', 'Evaluación de la modalidad G2G', 'Selección de Gob y suscripción del acuerdo', 'Diseño de la contratación', 'Procura internacional', 'Ejecución del contrato', 'ET', 'ET y construcción', 'Construcción', 'Finalización'],
+  'OBRAS POR IMPUESTOS': ['Preinversión', 'Priorización', 'Informe previo de la CGR', 'Aprobación de las bases', 'Selección', 'Firma de Convenio', 'Concluido'],
+  'ADM. DIRECTA - POR CONTRATA': ['Actos previos', 'Fase de consentimiento', 'Programado', 'Ejecución Contractual de Obra', 'Funcionamiento', 'Desactivado'],
+  'CANON/TASA POR COBERTURA': ['Implementación', 'Concluido'],
+  'INVERSIÓN PRIVADA': ['Implementación', 'Concluido'],
+  'POR DEFINIR': ['No iniciado', 'IDEA', 'Formulación (Preinversión)']
+};
+var ABREVIATURAS = { 'OBRA PÚBLICA': 'OP', 'ACUERDO GOBIERNO A GOBIERNO (GTOG)': 'GtoG', 'OBRAS POR IMPUESTOS': 'OxI', 'ADM. DIRECTA - POR CONTRATA': 'ADM. DIRECTA - CONTRATA',
+  'INVERSIÓN PRIVADA': 'CANON/TASA POR COBERTURA' };
+var TIPOS_UNIVERSO = { PROYECTO: 'Proyecto', SERVICIO: 'Servicio', POLITICAS: 'Política', SUPERVISION: 'Supervisión' };
+function hojaUniverso_() {
+  var h = SpreadsheetApp.openById(UNIVERSO_ID).getSheetByName(UNIVERSO_HOJA); if (!h) throw new Error('No existe la pestaña ' + UNIVERSO_HOJA + ' en la Hoja de Ruta actual.');
+  return h;
+}
+// Encabezado (está en la fila 3, debajo del título) y filas
+function leerHojaUniverso_(h) {
+  var v = h.getDataRange().getDisplayValues();
+  for (var i = 0; i < Math.min(v.length, 10); i++) if (txt_(v[i][0]) === 'COD INTERNO') return { enc: v[i].map(txt_), fila: i + 1, v: v };
+  throw new Error('La pestaña ' + UNIVERSO_HOJA + ' no tiene la columna COD INTERNO.');
+}
+// { CÓDIGO → { cod, vigente, unidad, nombre, tipo, tipoCod, codigo, area, infra, modalidad } }
+function universo_() {
+  if (MEMO.universo) return MEMO.universo;
+  var x = leerHojaUniverso_(hojaUniverso_()), c = {}, r = {};
+  x.enc.forEach(function (k, j) { if (k) c[k] = j; });
+  ['Vigente', 'Entidad Reportante', 'Nombre de la intervención', 'Área de influencia', 'Tipo de Código', 'Código', 'Proyecto / Servicio', 'Tipo de Infraestructura'].forEach(function (k) {
+    if (c[k] === undefined) throw new Error('La pestaña ' + UNIVERSO_HOJA + ' no tiene la columna «' + k + '».');
+  });
+  x.v.slice(x.fila).forEach(function (f) {
+    var g = function (k) { return txt_(f[c[k]]).replace(/\s+/g, ' '); }, cod = g('COD INTERNO'); if (!cod) return;
+    var tc = g('Tipo de Código'), num = g('Código').match(/\d{5,7}/g) || [];
+    if (tc === 'CUI' && !num.length) tc = 'PENDIENTE';   // CUI «Por definir»
+    r[clave_(cod)] = { cod: cod, vigente: clave_(g('Vigente')) !== 'NO', unidad: g('Entidad Reportante'), nombre: g('Nombre de la intervención'),
+      tipo: TIPOS_UNIVERSO[clave_(g('Proyecto / Servicio'))] || 'Proyecto', tipoCod: tc || 'No aplica', codigo: tc === 'CUI' || tc === 'IDEA' ? num.join(', ') : '',
+      area: g('Área de influencia').split(',').map(txt_).filter(Boolean).map(function (a) { return delCatalogo_('Departamento', a) || a.toUpperCase(); }).join(', '), infra: g('Tipo de Infraestructura') };
+  });
+  return (MEMO.universo = r);
+}
+// PVN-2026235 → el siguiente correlativo del año, sobre los códigos del universo y los de esta base
+function siguienteCodigo_(unidad, info) {
+  var pre = unidad + '-' + Utilities.formatDate(new Date(), TZ, 'yyyy'), max = 0, un = universo_();
+  Object.keys(un).map(function (k) { return un[k].cod; }).concat(Object.keys(info)).forEach(function (c) {
+    if (c.indexOf(pre) === 0 && /^\d+(-|$)/.test(c.slice(pre.length))) max = Math.max(max, parseInt(c.slice(pre.length), 10));
+  });
+  return pre + ('00' + (max + 1)).slice(-Math.max(3, String(max + 1).length));
+}
+// Para el buscador de «Agregar intervención»: el universo más lo que solo está en esta base
+function accUniverso_(u) {
+  if (!CICLOS.some(function (c) { return tieneHub_(u, c, 'SOLICITAR') || tieneHub_(u, c, 'VALIDAR N2'); })) return no_('Tu usuario no tiene la función «Solicitar».', { sinPermiso: true });
+  var un = universo_(), info = info_(), sig = {}, l = [];
+  Object.keys(un).forEach(function (k) {
+    var x = un[k], i = info[x.cod], c = i ? i.ciclo : '';
+    l.push([x.cod, x.unidad, x.nombre, x.tipo, x.tipoCod, x.codigo, x.area, x.infra, x.vigente ? 'SI' : 'NO', c]);
+  });
+  Object.keys(info).forEach(function (c) {
+    var i = info[c], f = i.fila; if (un[clave_(c)] || !i.ciclo) return;
+    l.push([c, i.unidad, f['Nombre de la intervención'], f['Tipo'], f['Tipo de Código'], f['Código'], f['Área de influencia'], f['Tipo de Infraestructura'], 'SI', i.ciclo]);
+  });
+  Object.keys(catalogos_().unidades).forEach(function (s) { sig[s] = siguienteCodigo_(s, info); });
+  return { ok: true, lista: { k: ['cod', 'unidad', 'nombre', 'tipo', 'tipoCod', 'codigo', 'area', 'infra', 'vigente', 'ciclo'], f: l }, siguientes: sig,
+           listas: { infraestructura: INFRAESTRUCTURAS, ejecutor: EJECUTORES, alerta: NIVELES_ALERTA, modalidades: MODALIDADES } };
+}
+// Una línea por cada proyecto o servicio nuevo, después de la última. nuevas = [{ fila, organo, reporte }]
+function agregarAlUniverso_(nuevas) {
+  var h = hojaUniverso_(), x = leerHojaUniverso_(h), ult = h.getLastRow(), an = x.enc.length, ya = {};
+  x.v.slice(x.fila).forEach(function (f) { ya[clave_(f[0])] = true; });
+  var filas = nuevas.map(function (n) {
+    var f = n.fila, cart = si_(f['Cartera Priorizada']), inc = clave_(f['Incluida en']), mod = (n.reporte || {})['Modalidad de ejecución'] || '';
+    if (ya[clave_(f['COD INTERNO'])]) throw new Error('El COD INTERNO ' + f['COD INTERNO'] + ' ya existe en el universo de intervenciones.');
+    var o = { 'COD INTERNO': f['COD INTERNO'], 'Vigente': 'SI', 'Viceministerio': n.organo || '-', 'Entidad Reportante': f['Unidad reportante'],
+      'Discurso 28 de julio': inc.indexOf('DISCURSO 28') >= 0 ? 'MENCIONADO' : '', 'Discurso Premier': inc.indexOf('DISCURSO PREMIER') >= 0 ? 'MENCIONADO' : '-',
+      'PRIORIZADOS': cart ? 'SI' : 'NO', 'Nueva Cartera Priorizada': cart ? 'SI' : '', 'Nombre de la intervención': f['Nombre de la intervención'],
+      'Área de influencia': f['Área de influencia'], 'Tipo de Código': f['Tipo de Código'], 'Código': f['Código'] || (f['Tipo de Código'] === 'PENDIENTE' ? 'Por definir' : 'No aplica'),
+      'Proyecto / Servicio': f['Tipo'].toUpperCase(), 'Tipo de Infraestructura': f['Tipo de Infraestructura'], 'Modalidad de ejecución': mod,
+      'Abreviatura Modalidad': ABREVIATURAS[mod] || mod, 'HOJA DE RUTA': 'SI' };   // en las demás filas es una fórmula sobre Maestro_interv
+    return x.enc.map(function (k) { var v = o[k] || ''; return v.charAt(0) === '=' ? "'" + v : v; });
+  });
+  // El filtro se quita para grabar (una fila oculta no se escribe) y se vuelve a poner, sin criterios, hasta la última línea
+  var filtro = h.getFilter(), rf = filtro && filtro.getRange(), col = rf && rf.getColumn(), nc = rf && rf.getNumColumns();
+  if (filtro) filtro.remove();
+  var falta = ult + filas.length - h.getMaxRows(); if (falta > 0) h.insertRowsAfter(h.getMaxRows(), falta);
+  var d = h.getRange(ult + 1, 1, filas.length, an);
+  h.getRange(ult, 1, 1, an).copyTo(d, { formatOnly: true });
+  d.setNumberFormat('@'); d.setValues(filas);
+  SpreadsheetApp.flush();
+  var g = d.getDisplayValues(), mal = filas.some(function (f, i) { return txt_(g[i][0]) !== f[0]; });
+  if (filtro) h.getRange(x.fila, col, ult + filas.length - x.fila + 1, nc).createFilter();
+  if (mal) throw new Error('No se grabó la línea nueva en el universo de intervenciones: no se aprobó la solicitud.');
+}
+
+
 // ── DATOS PARA LA PÁGINA ───────────────────────────────────────────────────
 // Todo usuario activo recibe lo publicado. El universo, los hitos, el reporte abierto y las solicitudes solo van a
 // quien tiene funciones de edición: lo de su alcance y, si gestiona el corte o asigna, todo el ciclo.
@@ -929,6 +1087,13 @@ function accDatos_(u) {
   r.concluidas = Object.keys(visible).filter(function (c) { return !m.rep[c] && concluida_(m.vig[c], m.pub); });
   r.responsables = {}; Object.keys(visible).forEach(function (c) { if (m.info[c].resp) r.responsables[c] = m.info[c].resp; });
   r.validadores = { Mensual: lista('Mensual'), Quincenal: lista('Quincenal') };
+  // Solicitudes que este usuario puede resolver
+  r.resolubles = sols.filter(function (s) {
+    if (s['Estado'] !== 'Pendiente') return false;
+    var d = json_(s['Datos'], {}), un = s['Unidad reportante'];
+    var i = s['Tipo'] === S_ALTA ? { ciclo: si_(d['Cartera Priorizada']) ? 'Quincenal' : 'Mensual', unidad: un, organo: (cat.unidades[un] || {}).organo || '', resp: '', alta: true } : m.info[s['COD INTERNO']];
+    return !permiso_(u, 'VALIDAR N2', i, s['COD INTERNO']);
+  }).map(function (s) { return s['ID solicitud']; });
   r.solicitudes = tabla_(H.SOL, sols.filter(function (s) {
     if (s['Solicitado por'] === u.usuario) return true;
     if (s['COD INTERNO'] && m.info[s['COD INTERNO']] && m.info[s['COD INTERNO']].ciclo) return mias(s);
