@@ -20,7 +20,9 @@ El corte sigue los pasos de la directiva v2, pero dentro del Hub:
 | 4. Financiera | Administrador | Descarga la lista de CUI vigentes y carga el archivo de la consulta masiva MEF (pestaña `base`) con vista previa |
 | 5–8. Publicación | Administrador o Dirección | Solo con el 100 % validado, sin solicitudes pendientes y con financiera: respalda Actual como «dd-mm», escribe Actual (criterio único del monto), CUI vigentes y KPIs |
 
-Reglas que aplica el sistema (en la página y otra vez en el servidor): desplegables encadenados (Tipo → tipos de código y bloques; Modalidad → solo sus fases, Anexo 04; Crédito SI → monto del crédito; Hoja de Ruta SI → Cartera Priorizada, Relevancia sectorial e Incluida en), CUI de 7 dígitos, monto obligatorio sin CUI, aviso de nombres parecidos y de CUI compartidos. Los valores de las listas vienen de las pestañas `Cat_*`: para agregar una opción se agrega una fila, sin tocar el código.
+Reglas que aplica el sistema (en la página y otra vez en el servidor): desplegables encadenados (Tipo → tipos de código y bloques; la fase, solo entre las de la modalidad de la intervención, Anexo 04; Crédito SI → monto del crédito; Hoja de Ruta SI → Cartera Priorizada, Relevancia sectorial e Incluida en), CUI de 7 dígitos, monto obligatorio sin CUI, aviso de nombres parecidos y de CUI compartidos. Los valores de las listas vienen de las pestañas `Cat_*`: para agregar una opción se agrega una fila, sin tocar el código.
+
+**Modalidad de ejecución: dato fijo del universo.** Se pide al dar de alta la intervención y no se actualiza en cada reporte (la fase sí). Cambia con una solicitud de corrección aprobada o desde Editar universo. Cada reporte guarda una copia para el histórico. Si al cambiarla la fase del corte abierto ya no corresponde, el reporte vuelve a la unidad para que elija la nueva. Si el script trae columnas nuevas: pegar, «Nueva versión» y ejecutar `prepararBase()` enseguida.
 
 Asignaciones: Carpeta Departamental por unidad reportante; Hoja de Ruta y Cartera Priorizada por intervención. Lo que no tiene especialista lo ven todos los especialistas. Cada cambio guarda el historial.
 

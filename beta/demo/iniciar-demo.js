@@ -62,7 +62,8 @@
 
   function asegurarBase() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (!ss.getSheetByName('Universo') || !ss.getSheetByName('Usuarios') || !ss.getSheetByName('Reporte abierto')) return construirBase();   // demo de una versión anterior → se rehace
+    if (!ss.getSheetByName('Universo') || !ss.getSheetByName('Usuarios') || !ss.getSheetByName('Reporte abierto') ||
+        ss.getSheetByName('Universo').getDataRange().getValues()[0].indexOf('Modalidad de ejecución') < 0) return construirBase();   // demo de una versión anterior → se rehace
     return null;
   }
 

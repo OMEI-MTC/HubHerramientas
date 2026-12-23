@@ -14,6 +14,7 @@
     h.getName = () => h._nombre;
     h.getLastRow = () => { for (let i = h._d.length - 1; i >= 0; i--) if (h._d[i].some(c => c !== '' && c != null)) return i + 1; return 0; };
     h.getLastColumn = () => ancho();
+    h.getMaxColumns = () => Math.max(ancho(), 26); h.insertColumnsAfter = () => h;
     h.clearContents = () => { h._d = []; };
     h.setFrozenRows = () => h;
     h.hideSheet = () => h; h.showSheet = () => h;

@@ -63,7 +63,8 @@ ENC[H.UNIVERSO] = ['COD INTERNO', 'Tipo', 'Vigente', 'Unidad reportante',   // �
    'Nombre de la intervención',
   'Área de influencia', 'Tipo de Código', 'Código', 'Tipo de Infraestructura', 'Tipo de Órgano ejecutor',
   'Crédito suplementario', 'Monto del crédito S/', 'Hoja de Ruta', 'Cartera Priorizada', 'Relevancia sectorial',
-  'Incluida en', 'Fecha de alta', 'Registrado por', 'Última modificación', 'Modificado por'];
+  'Incluida en', 'Fecha de alta', 'Registrado por', 'Última modificación', 'Modificado por',
+  'Modalidad de ejecución'];   // al final: la pestaña existente gana la columna sin mover las demás
 ENC[H.REPORTES] = COLS_REPORTE;
 ENC[H.ULTIMO] = COLS_REPORTE;
 ENC[H.HIST] = COLS_REPORTE;
@@ -231,7 +232,7 @@ var TIPOS_CODIGO = ['CUI', 'IDEA', 'PENDIENTE', 'No aplica'];
 var CAMPOS_CAMBIO_DIRECTO = [];
 // Datos de identificación que se cambian por solicitud de corrección
 var CAMPOS_IDENTIDAD = ['Tipo', 'Nombre de la intervención', 'Área de influencia', 'Tipo de Código', 'Código',
-  'Tipo de Infraestructura', 'Tipo de Órgano ejecutor', 'Crédito suplementario', 'Monto del crédito S/',
+  'Tipo de Infraestructura', 'Tipo de Órgano ejecutor', 'Modalidad de ejecución', 'Crédito suplementario', 'Monto del crédito S/',
   'Hoja de Ruta', 'Cartera Priorizada', 'Relevancia sectorial', 'Incluida en'];
 // Campos que se piden por «Solicitar corrección»: la identificación (sin el nombre, que no se modifica por esta vía)
 // más el traspaso a otra unidad reportante (intervenciones que cambian de unidad según la fase).
@@ -239,7 +240,9 @@ var CAMPOS_CORRECCION = CAMPOS_IDENTIDAD.filter(function (k) { return k !== 'Nom
 // Catálogo fijo del Tipo de Órgano ejecutor (nivel de gobierno del ejecutor; verificable en el Banco de Inversiones para los CUI)
 var FINANCIAMIENTO = ['SI', 'NO', 'NO REQUIERE'];   // financiamiento del año
 var ORGANOS_EJECUTORES = ['NACIONAL', 'REGIONAL', 'PROVINCIAL', 'DISTRITAL'];
-var CAMPOS_REPORTE = ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase',
+// La modalidad de ejecución no se reporta: es un dato fijo del universo y cambia solo por solicitud de corrección.
+// Cada reporte guarda una copia (ver modalidadEnReporte) para el histórico y para comprobar la fase.
+var CAMPOS_REPORTE = ['Monto reportado S/', 'Beneficiarios', 'Fase',
   'Financiamiento (SI/NO)', 'Estado situacional', 'Nivel de alerta'];
 // Nivel de alerta: reporte libre de la unidad (sin reglas de coherencia con fase ni financiamiento)
 var NIVELES_ALERTA = ['POR INICIAR', 'NORMAL', 'EN OBSERVACIÓN', 'EN ALERTA', 'CRÍTICO', 'CONCLUIDO / EN OPERACIÓN'];
@@ -464,8 +467,11 @@ function completarEncabezado(nombre) {
   while (act.length && !act[act.length - 1]) act.pop();
   if (act.length >= enc.length) return;
   if (act.join('|') !== enc.slice(0, act.length).join('|')) return;   // formato distinto: no se toca
+  asegurarAncho(h, enc.length);
   h.getRange(1, act.length + 1, 1, enc.length - act.length).setValues([enc.slice(act.length)]);
 }
+// Si la cuadrícula tiene menos columnas que el encabezado, se agregan al final
+function asegurarAncho(h, n) { var f = n - h.getMaxColumns(); if (f > 0) h.insertColumnsAfter(h.getMaxColumns(), f); }
 function actualizarFilas(nombre, todas, indices) {
   antesDeEscribir();
   marca('actualizar filas · ' + nombre + ' · ' + indices.length);
@@ -490,7 +496,7 @@ function escribir(nombre, filas) {
   marca('reescribir pestaña · ' + nombre + ' · ' + filas.length + ' filas');
   olvidar(nombre);
   var h = hoja(nombre, true); var enc = ENC[nombre];
-  h.clearContents();
+  h.clearContents(); asegurarAncho(h, enc.length);
   h.getRange(1, 1, 1, enc.length).setValues([enc]);
   if (filas.length) {
     var r = h.getRange(2, 1, filas.length, enc.length);
@@ -586,6 +592,7 @@ function validarIdentidad(d, cat) {
   if (t.datos) {
     if (!enLista(cat, 'Tipo de Infraestructura', d['Tipo de Infraestructura'])) e.push('Tipo de Infraestructura no válido');
     if (!enLista(cat, 'Tipo de Órgano ejecutor', d['Tipo de Órgano ejecutor'])) e.push('Tipo de Órgano ejecutor no válido');
+    if (!cat.modalidades[d['Modalidad de ejecución']]) e.push('Modalidad de ejecución no válida');
   }
   if (t.datos) {   // código, monto y crédito solo para los tipos con datos de intervención (Proyecto, Servicio)
     if (['SI', 'NO'].indexOf(clave(d['Crédito suplementario'])) < 0) e.push('Indica si tiene crédito suplementario');
@@ -612,10 +619,11 @@ function normalizarIdentidad(d, cat) {
   var areas = o['Área de influencia'].split(',').map(txt).filter(Boolean);
   o['Área de influencia'] = areas.some(function (a) { return clave(a) === 'NACIONAL'; }) ? 'NACIONAL'
     : areas.map(function (a) { return valorCatalogo(cat, 'Departamento', a); }).join(', ');
-  if (t && !t.datos) { o['Tipo de Infraestructura'] = ''; o['Tipo de Órgano ejecutor'] = ''; }
+  if (t && !t.datos) { o['Tipo de Infraestructura'] = ''; o['Tipo de Órgano ejecutor'] = ''; o['Modalidad de ejecución'] = ''; }
   else {
     o['Tipo de Infraestructura'] = valorCatalogo(cat, 'Tipo de Infraestructura', o['Tipo de Infraestructura']);
     o['Tipo de Órgano ejecutor'] = valorCatalogo(cat, 'Tipo de Órgano ejecutor', o['Tipo de Órgano ejecutor']);
+    o['Modalidad de ejecución'] = normModalidad(o['Modalidad de ejecución']);
   }
   if (t && !t.datos) { o['Crédito suplementario'] = ''; o['Monto del crédito S/'] = ''; }
   else {
@@ -638,7 +646,7 @@ function validarReporte(r, tipo, tipoCodigo, cat) {
   if (txt(r['Estado situacional']).length < 15) e.push('Estado situacional: mínimo 15 caracteres');
   if (!t || !t.datos) return e;
   var fases = cat.modalidades[r['Modalidad de ejecución']];
-  if (!fases) e.push('Modalidad de ejecución no válida');
+  if (!fases) e.push('Falta la modalidad de ejecución en el universo: pídela con «Solicitar corrección»');
   else if (!fases.some(function (f) { return f.fase === r['Fase']; })) e.push('La fase no corresponde a la modalidad ' + r['Modalidad de ejecución']);
   if (FINANCIAMIENTO.indexOf(clave(r['Financiamiento (SI/NO)'])) < 0) e.push('Financiamiento: SI, NO o NO REQUIERE');
   if (!nivelAlertaDe(r['Nivel de alerta'])) e.push('Nivel de alerta: elige uno de la lista');
@@ -647,8 +655,10 @@ function validarReporte(r, tipo, tipoCodigo, cat) {
   var m = num(r['Monto reportado S/']); if (txt(r['Monto reportado S/']) !== '' && (isNaN(m) || m < 0)) e.push('Monto: número no válido');
   return e;
 }
-function normalizarReporte(r, tipo, cat) {
+// modalidad: la del universo; no se toma de lo que envía la unidad
+function normalizarReporte(r, tipo, cat, modalidad) {
   var o = {}; CAMPOS_REPORTE.forEach(function (k) { o[k] = txt(r[k]); });
+  o['Modalidad de ejecución'] = txt(modalidad);
   var t = tipoDe(cat, tipo);
   if (!t || !t.datos) { ['Monto reportado S/', 'Beneficiarios', 'Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Nivel de alerta'].forEach(function (k) { o[k] = ''; }); return o; }
   o['Nivel de alerta'] = nivelAlertaDe(o['Nivel de alerta']);
@@ -776,6 +786,7 @@ function restaurarPuntoRestauracion() {
   if (!hl) return 'No hay punto de restauración guardado.';
   hojasDeTrabajo().forEach(function (n) { if (ss.getSheetByName(PREFIJO_RESP + n)) copiarHoja(ss, PREFIJO_RESP + n, n); });
   limpiarCaches();
+  completarEncabezado(H.UNIVERSO); olvidar(H.UNIVERSO); completarModalidad();   // por si el punto es anterior a la columna
   var antes = {}; hl.getDataRange().getValues().forEach(function (r) { antes[txt(r[0])] = true; });
   ss.getSheets().forEach(function (h) { var n = h.getName(); if (!antes[n] && n.indexOf(PREFIJO_RESP) !== 0) ss.deleteSheet(h); });
   return 'Datos de prueba reiniciados: la base volvió al punto de restauración.';
@@ -942,13 +953,13 @@ function accGuardarReportes(u, d) {
     });
     if (Object.keys(cambios).length && txt(it.motivo).length < 5) { errores.push(it.cod + ': indica el motivo del cambio de código o crédito'); return; }
     var propuesta = normalizarIdentidad(aplicarCambios(fila, cambios), cat);
-    var rep = normalizarReporte(it.campos || {}, fila['Tipo'], cat);
+    var rep = normalizarReporte(it.campos || {}, fila['Tipo'], cat, fila['Modalidad de ejecución']);
     var err = Object.keys(cambios).length ? validarIdentidad(aplicarCambios(propuesta, { 'Unidad reportante': fila['Unidad reportante'] }), cat) : [];
     if (it.enviar) err = err.concat(validarReporte(rep, fila['Tipo'], propuesta['Tipo de Código'], cat));
     if (err.length) { errores.push(it.cod + ': ' + err.join('; ')); return; }
     var cambiosNorm = {}; Object.keys(cambios).forEach(function (k) { cambiosNorm[k] = propuesta[k]; });
     var o = previo || { 'ID reporte': idReporte(it.cod, corte['Corte']), 'Corte': corte['Corte'], 'COD INTERNO': it.cod, 'Unidad reportante': fila['Unidad reportante'] };
-    CAMPOS_REPORTE.forEach(function (k) { o[k] = rep[k]; });
+    CAMPOS_REPORTE.concat(['Modalidad de ejecución']).forEach(function (k) { o[k] = rep[k]; });
     o['Cambios de identificación'] = Object.keys(cambiosNorm).length ? JSON.stringify(cambiosNorm) : '';
     o['Motivo de los cambios'] = Object.keys(cambiosNorm).length ? txt(it.motivo) : '';
     o['Estado'] = it.enviar ? 'Enviado' : 'Borrador';
@@ -976,7 +987,7 @@ function accRegistrarAlta(u, d) {
   if (!alc[unidad]) return { ok: false, mensaje: 'La unidad ' + unidad + ' no está dentro de tu alcance' };
   var ident = normalizarIdentidad(aplicarCambios(d.identidad || {}, { 'Unidad reportante': unidad }), cat);
   ident['Unidad reportante'] = unidad;
-  var rep = normalizarReporte(d.reporte || {}, ident['Tipo'], cat);
+  var rep = normalizarReporte(d.reporte || {}, ident['Tipo'], cat, ident['Modalidad de ejecución']);
   var err = validarIdentidad(ident, cat).concat(validarReporte(rep, ident['Tipo'], ident['Tipo de Código'], cat));
   if (err.length) return { ok: false, mensaje: err.join('; '), errores: err };
   var datos = { identidad: ident, reporte: rep };
@@ -1059,9 +1070,9 @@ function accRevisarReportes(u, d) {
     if (rep['Estado'] !== 'Enviado') { errores.push(it.cod + ': solo se valida un reporte enviado por la unidad'); return; }
     // Valores de la unidad
     var cambiosUnidad = jsonSeguro(rep['Cambios de identificación'], {});
-    var repUnidad = {}; CAMPOS_REPORTE.forEach(function (k) { repUnidad[k] = rep[k]; });
+    var repUnidad = { 'Modalidad de ejecución': fila['Modalidad de ejecución'] }; CAMPOS_REPORTE.forEach(function (k) { repUnidad[k] = rep[k]; });
     // Valores finales (OMEI puede corregir)
-    var camposFin = it.campos ? normalizarReporte(it.campos, fila['Tipo'], cat) : repUnidad;
+    var camposFin = it.campos ? normalizarReporte(it.campos, fila['Tipo'], cat, fila['Modalidad de ejecución']) : repUnidad;
     var cambiosFin = it.cambios ? it.cambios : cambiosUnidad;
     var limpios = {}; Object.keys(cambiosFin).forEach(function (k) {
       if (CAMPOS_CAMBIO_DIRECTO.indexOf(k) >= 0 && txt(cambiosFin[k]) !== txt(fila[k])) limpios[k] = cambiosFin[k];
@@ -1078,7 +1089,7 @@ function accRevisarReportes(u, d) {
       if (vu !== vf) corr.push({ campo: k, unidad: vu, omei: vf });
     });
     if (corr.length && txt(it.sustento).length < 5) { errores.push(it.cod + ': indica el sustento de la corrección'); return; }
-    CAMPOS_REPORTE.forEach(function (k) { rep[k] = camposFin[k]; });
+    CAMPOS_REPORTE.concat(['Modalidad de ejecución']).forEach(function (k) { rep[k] = camposFin[k]; });
     var corrPrev = jsonSeguro(rep['Correcciones OMEI'], []);
     if (corr.length) { rep['Correcciones OMEI'] = JSON.stringify(corrPrev.concat(corr)); rep['Sustento OMEI'] = [rep['Sustento OMEI'], txt(it.sustento)].filter(Boolean).join(' | '); }
     // Rastro: niveles saltados y el nivel validado (con marca si lo validó el administrador sin tener la función)
@@ -1142,9 +1153,10 @@ function accResolverSolicitud(u, d) {
   var corte = corteAbierto();
   if (s['Tipo'] === 'Alta') {
     var identU = datos.identidad || {}, repU = datos.reporte || {};
+    if (!identU['Modalidad de ejecución']) identU['Modalidad de ejecución'] = txt(repU['Modalidad de ejecución']);   // altas pedidas cuando la modalidad iba en el reporte
     var ident = normalizarIdentidad(aplicarCambios(d.identidad || identU, { 'Unidad reportante': s['Unidad reportante'] }), cat);
     ident['Unidad reportante'] = s['Unidad reportante'];
-    var rep = normalizarReporte(d.reporte || repU, ident['Tipo'], cat);
+    var rep = normalizarReporte(d.reporte || repU, ident['Tipo'], cat, ident['Modalidad de ejecución']);
     var err = validarIdentidad(ident, cat).concat(validarReporte(rep, ident['Tipo'], ident['Tipo de Código'], cat));
     var cod = txt(d.codAsignado) || sugerirCodigo(s['Unidad reportante'], universo, corte ? anioCorte(corte['Corte']) : null);
     if (!/^[A-Z]+-\d+(-\d+)?$/.test(cod)) err.push('COD INTERNO no válido: ' + cod);
@@ -1163,7 +1175,7 @@ function accResolverSolicitud(u, d) {
         'Estado': 'Validado', 'Registrado por': s['Solicitado por'], 'Fecha de registro': s['Fecha de solicitud'],
         'Revisado por': u.usuario, 'Fecha de revisión': ahora(),
         'Correcciones OMEI': corr.length ? JSON.stringify(corr) : '', 'Sustento OMEI': corr.length ? txt(d.sustento) : '' };
-      CAMPOS_REPORTE.forEach(function (k) { o[k] = rep[k]; });
+      CAMPOS_REPORTE.concat(['Modalidad de ejecución']).forEach(function (k) { o[k] = rep[k]; });
       reps.push(o); escribir(H.REPORTES, reps);
     }
     s['COD INTERNO'] = cod; s['COD asignado'] = cod;
@@ -1185,7 +1197,9 @@ function accResolverSolicitud(u, d) {
       var e2 = validarIdentidad(prop, cat); if (e2.length) return { ok: false, mensaje: e2.join('; ') };
       var c2 = diferencias(datos, prop, Object.keys(datos));
       if (c2.length && txt(d.sustento).length < 5) return { ok: false, mensaje: 'Indica el sustento de la corrección' };
+      var modAntes = txt(fila['Modalidad de ejecución']);
       CAMPOS_IDENTIDAD.forEach(function (k) { fila[k] = prop[k]; });
+      if (txt(prop['Modalidad de ejecución']) !== modAntes) modalidadEnReporte(fila, cat, corte);
       if (prop['Unidad reportante'] !== fila['Unidad reportante']) traspasarUnidad(fila, prop['Unidad reportante'], cat, corte);
       s['Sustento OMEI'] = txt(d.sustento);
     }
@@ -1196,6 +1210,35 @@ function accResolverSolicitud(u, d) {
   escribir(H.SOLICITUDES, sols);
   anotar(u.usuario, 'Solicitud aprobada', s['ID solicitud'] + ' · ' + s['Tipo'] + ' · ' + s['COD INTERNO']);
   return { ok: true, cod: s['COD INTERNO'], mensaje: s['Tipo'] === 'Alta' ? 'Alta aprobada: ' + s['COD INTERNO'] : 'Solicitud aprobada' };
+}
+// Cambió la modalidad de una intervención: el reporte del corte abierto toma la nueva. Si su fase no existe en ella,
+// queda vacía y, si ya se había enviado, vuelve a la unidad para que elija la que corresponde.
+function modalidadEnReporte(fila, cat, corte) {
+  if (!corte) return;
+  var reps = leer(H.REPORTES), i = -1;
+  reps.forEach(function (r, k) { if (r['Corte'] === corte['Corte'] && r['COD INTERNO'] === fila['COD INTERNO']) i = k; });
+  if (i < 0) return;
+  var r = reps[i], m = fila['Modalidad de ejecución'];
+  r['Modalidad de ejecución'] = m;
+  if (txt(r['Fase']) && !(cat.modalidades[m] || []).some(function (f) { return f.fase === r['Fase']; })) {
+    r['Fase'] = '';
+    if (r['Estado'] !== 'Borrador') { r['Estado'] = 'Devuelto'; r['Observación'] = 'La modalidad cambió a ' + m + ': elige la fase que corresponde y vuelve a enviar.'; r['Validaciones'] = ''; r['Nivel pendiente'] = ''; }
+  }
+  actualizarFilas(H.REPORTES, reps, [i]);
+}
+// Llena la modalidad de las filas del universo que no la tienen, con lo último reportado o, si no hay, con la carga inicial
+function completarModalidad() {
+  var cat = leerCatalogos(), universo = leer(H.UNIVERSO), rep = {}, ult = {}, ini = {}, n = 0, faltan = [];
+  leer(H.REPORTES).forEach(function (r) { rep[r['COD INTERNO']] = r['Modalidad de ejecución']; });
+  leer(H.ULTIMO).forEach(function (r) { ult[r['COD INTERNO']] = r['Modalidad de ejecución']; });
+  if (libro().getSheetByName(H.CARGA_UNIVERSO)) leerCarga(H.CARGA_UNIVERSO, 'COD INTERNO').forEach(function (r) { ini[campo(r, ['COD INTERNO'])] = campo(r, ['Modalidad de ejecución']); });
+  universo.forEach(function (f) {
+    var t = tipoDe(cat, f['Tipo']), c = f['COD INTERNO']; if (!t || !t.datos || txt(f['Modalidad de ejecución'])) return;
+    var m = [rep[c], ult[c], ini[c]].map(normModalidad).filter(function (x) { return cat.modalidades[x]; })[0];
+    if (m) { f['Modalidad de ejecución'] = m; n++; } else if (esSi(f['Vigente'])) faltan.push(c);
+  });
+  if (n) escribir(H.UNIVERSO, universo);
+  return { n: n, faltan: faltan };
 }
 // Traspaso de una intervención a otra unidad reportante: conserva el COD INTERNO y su historial;
 // el reporte del corte en curso y el último reporte publicado pasan a la nueva unidad.
@@ -1342,7 +1385,7 @@ function calcularActual(corte, alcance, enCorte, financiera, ultimos) {
       'Monto de la intervención S/': monto, 'Fuente del monto': fuente, 'CUI compartido': compartido,
       'Detalle del monto por CUI': detalle,
       'Beneficiarios': isNaN(num(rep['Beneficiarios'])) ? '' : num(rep['Beneficiarios']),
-      'Modalidad de ejecución': rep['Modalidad de ejecución'] || '', 'Fase (Depende de la Modalidad)': rep['Fase'] || '',
+      'Modalidad de ejecución': r['Modalidad de ejecución'] || rep['Modalidad de ejecución'] || '', 'Fase (Depende de la Modalidad)': rep['Fase'] || '',
       'Crédito suplementario': r['Crédito suplementario'], 'Monto del crédito S/': r['Monto del crédito S/'] === '' ? '' : num(r['Monto del crédito S/']),
       'Hoja de Ruta': r['Hoja de Ruta'], 'Cartera Priorizada': r['Cartera Priorizada'],
       'Estado Situacional': rep['Estado situacional'] || '',
@@ -1468,9 +1511,11 @@ function accEditarUniverso(u, d) {
   var dif = diferencias(fila, prop, CAMPOS_IDENTIDAD);
   if (d.cambios && 'Vigente' in d.cambios) { var v = esSi(d.cambios['Vigente']) ? 'SI' : 'NO'; if (v !== fila['Vigente']) { dif.push({ campo: 'Vigente', unidad: fila['Vigente'], omei: v }); fila['Vigente'] = v; } }
   if (!dif.length) return { ok: true, mensaje: 'Sin cambios' };
+  var modAntes = txt(fila['Modalidad de ejecución']);
   CAMPOS_IDENTIDAD.forEach(function (k) { fila[k] = prop[k]; });
   fila['Última modificación'] = ahora(); fila['Modificado por'] = u.usuario;
   escribir(H.UNIVERSO, universo);
+  if (txt(fila['Modalidad de ejecución']) !== modAntes) modalidadEnReporte(fila, cat, corteAbierto());
   anotar(u.usuario, 'Editar universo', d.cod + ' · ' + JSON.stringify(dif) + ' · ' + txt(d.sustento));
   return { ok: true, mensaje: 'Universo actualizado' };
 }
@@ -1525,7 +1570,11 @@ function prepararBase() {
   [H.CARGA_UNIVERSO, H.CARGA_ACTUAL, H.CARGA_MAESTRO, H.CARGA_FINANCIERA, H.CARGA_CREDITO].forEach(function (n) {
     if (!ss.getSheetByName(n)) ss.insertSheet(n);
   });
-  return 'Base preparada';
+  completarEncabezado(H.UNIVERSO); olvidar(H.UNIVERSO);
+  var m = completarModalidad(), msg = 'Base preparada · Modalidad completada en ' + m.n + ' intervenciones' +
+    (m.faltan.length ? ' · Vigentes sin modalidad: ' + m.faltan.join(', ') : '');
+  console.log(msg);
+  return msg;
 }
 
 // Catálogo Modalidades-Fase (Anexo N° 04 de la directiva)
@@ -1650,7 +1699,8 @@ function importarCargaInicial() {
       'Tipo de Infraestructura': infra, 'Tipo de Órgano ejecutor': organo,
       'Crédito suplementario': mc !== undefined ? 'SI' : 'NO', 'Monto del crédito S/': mc !== undefined ? String(num(mc) || 0) : '',
       'Hoja de Ruta': hr, 'Cartera Priorizada': cartera, 'Relevancia sectorial': relev, 'Incluida en': incl,
-      'Fecha de alta': t, 'Registrado por': 'Carga inicial', 'Última modificación': '', 'Modificado por': ''
+      'Fecha de alta': t, 'Registrado por': 'Carga inicial', 'Última modificación': '', 'Modificado por': '',
+      'Modalidad de ejecución': conDatos ? normModalidad(campo(a, ['Modalidad de ejecución']) || campo(r, ['Modalidad de ejecución'])) : ''
     });
     if (a && Object.keys(a).length) {
       var corte = campo(a, ['Corte']);

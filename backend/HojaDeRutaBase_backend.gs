@@ -4,7 +4,8 @@
  * Apps Script del Sheet «Base de la Hoja de Ruta (piloto)».
  * De «Carpeta Departamental» lee (sin escribir) monto, modalidad y beneficiarios para la ayuda memoria.
  * Del Sheet «Hoja de Ruta - Intervenciones + Normativa» usa solo la pestaña IntervencionesMTC (el universo vigente):
- * busca ahí si una intervención ya existe y, al aprobar una nueva, le agrega una línea. No toca lo demás ni reemplaza a
+ * busca ahí si una intervención ya existe; al aprobar una nueva, le agrega una línea; y al aprobar un cambio de información
+ * fija, corrige su fila (área, código, modalidad, discursos). No toca lo demás ni reemplaza a
  * HojaDeRuta_backend.gs, que sigue atendiendo a la página publicada.
  * ═══════════════════════════════════════════════════════════════════════════
  *
@@ -72,7 +73,7 @@ var ENC = {};
 ENC[H.UNIVERSO] = ['COD INTERNO', 'Tipo', 'Vigente', 'Unidad reportante', 'Nombre de la intervención', 'Detalle de Intervención',
   'Área de influencia', 'Tipo de Código', 'Código', 'Tipo de Infraestructura', 'Tipo de Órgano ejecutor', 'Crédito suplementario',
   'Monto del crédito S/', 'Hoja de Ruta', 'Cartera Priorizada', 'Relevancia sectorial', 'Incluida en', 'Fecha de alta',
-  'Registrado por', 'Última modificación', 'Modificado por'];
+  'Registrado por', 'Última modificación', 'Modificado por', 'Modalidad de ejecución'];
 ENC[H.HITOS] = ['CODHITOS', 'COD INTERNO', 'Hito clave', 'Categoría del hito', 'Vigente', 'Fecha prevista inicial', 'Fecha de alta',
   'Registrado por', 'Última modificación', 'Modificado por'];
 ENC[H.CORTES] = ['Ciclo', 'Corte', 'Estado', 'Abierto por', 'Fecha de apertura', 'Publicado por', 'Fecha de publicación',
@@ -107,7 +108,7 @@ var AMBITO = 'Hoja de Ruta';
 var S_ALTA = 'Alta', S_PCART = 'Paso a la Cartera Priorizada', S_CORR = 'Corrección', S_RCART = 'Retiro de la Cartera Priorizada', S_RHR = 'Retiro de la Hoja de Ruta',
     S_HALTA = 'Alta de hito', S_HCORR = 'Corrección de hito', S_HBAJA = 'Baja de hito';
 // Datos de la intervención que se corrigen por solicitud. El nombre, el tipo y la unidad no: vienen del universo.
-var CAMPOS_CORRECCION = ['Detalle de Intervención', 'Área de influencia', 'Tipo de Código', 'Código', 'Relevancia sectorial', 'Incluida en'];
+var CAMPOS_CORRECCION = ['Detalle de Intervención', 'Área de influencia', 'Tipo de Código', 'Código', 'Modalidad de ejecución', 'Relevancia sectorial', 'Incluida en'];
 
 
 // ── ENTRADA WEB ────────────────────────────────────────────────────────────
@@ -246,7 +247,7 @@ function agrupar_(filas, k) { var o = {}; filas.forEach(function (f) { (o[f[k]] 
 // ── CATÁLOGOS E INFORMACIÓN DE CADA INTERVENCIÓN ───────────────────────────
 function catalogos_() {
   if (MEMO.cat) return MEMO.cat;
-  var c = { unidades: {}, tipos: {}, listas: {} };
+  var c = { unidades: {}, tipos: {}, listas: {}, modalidades: MODALIDADES };
   leer_(H.CAT_U).forEach(function (r) { c.unidades[r['Sigla']] = { nombre: r['Nombre'] || r['Sigla'], grupo: r['Grupo'], organo: r['Órgano'] }; });
   leer_(H.CAT_T).forEach(function (r) {
     c.tipos[r['Tipo']] = { codigos: r['Tipos de código'].split(';').map(txt_).filter(Boolean), datos: si_(r['Datos de intervención']),
@@ -677,11 +678,15 @@ function revisarDatos_(x, completo, tipo) {
     var td = cat.tipos[tipo], lis = function (k, l, opcional) { o[k] = deLista_(l, x[k]); if (!o[k] && (!opcional || txt_(x[k]))) e.push('Elige: ' + k); };
     lis('Tipo de Infraestructura', INFRAESTRUCTURAS, !(td && td.datos));
     if (td && td.datos) {
-      lis('Tipo de Órgano ejecutor', EJECUTORES); lis('Modalidad de ejecución', MODALIDADES);
+      lis('Tipo de Órgano ejecutor', EJECUTORES);
       o['Crédito suplementario'] = deLista_(['SI', 'NO'], x['Crédito suplementario']); if (!o['Crédito suplementario']) e.push('Indica si tiene crédito suplementario');
       o['Monto del crédito S/'] = o['Crédito suplementario'] === 'SI' ? monto_(x['Monto del crédito S/']) : '';
       if (o['Crédito suplementario'] === 'SI' && !(Number(o['Monto del crédito S/']) > 0)) e.push('Monto del crédito obligatorio');
     }
+  }
+  if ((cat.tipos[tipo] || {}).datos ? hay('Modalidad de ejecución') : txt_(x['Modalidad de ejecución'])) {   // dato fijo: solo proyectos y servicios
+    o['Modalidad de ejecución'] = (cat.tipos[tipo] || {}).datos ? deLista_(MODALIDADES, x['Modalidad de ejecución']) : '';
+    if ((cat.tipos[tipo] || {}).datos && !o['Modalidad de ejecución']) e.push('Elige: Modalidad de ejecución');
   }
   if (hay('Relevancia sectorial')) { o['Relevancia sectorial'] = txt_(x['Relevancia sectorial']); if (o['Relevancia sectorial'].length < 20) e.push('Relevancia sectorial: mínimo 20 caracteres'); }
   if (hay('Incluida en')) o['Incluida en'] = txt_(x['Incluida en']).split(';').map(txt_).filter(Boolean).map(function (v) {
@@ -699,7 +704,7 @@ function datosDesdeUniverso_(x) {
   if (!catalogos_().unidades[u.unidad]) return { error: 'La unidad ' + u.unidad + ' no está en Cat_Unidades.' };
   var r = revisarDatos_({ 'Detalle de Intervención': txt_(x['Detalle de Intervención']), 'Relevancia sectorial': txt_(x['Relevancia sectorial']), 'Incluida en': txt_(x['Incluida en']) }, false, u.tipo), d = r.datos;
   Object.assign(d, { codUniverso: u.cod, 'Tipo': u.tipo, 'Unidad reportante': u.unidad, 'Nombre de la intervención': u.nombre, 'Área de influencia': u.area,
-    'Tipo de Código': u.tipoCod, 'Código': u.codigo, 'Tipo de Infraestructura': u.infra, 'Cartera Priorizada': si_(x['Cartera Priorizada']) ? 'SI' : 'NO' });
+    'Tipo de Código': u.tipoCod, 'Código': u.codigo, 'Tipo de Infraestructura': u.infra, 'Modalidad de ejecución': u.modalidad, 'Cartera Priorizada': si_(x['Cartera Priorizada']) ? 'SI' : 'NO' });
   return r;
 }
 function revisarHitoNuevo_(x) {
@@ -817,7 +822,8 @@ function accResolver_(u, d) {
     res.push({ id: it.id, ok: true, estado: s['Estado'], cod: s['COD INTERNO'], codhito: s['CODHITOS'] });
     hay.sol = true;
   });
-  // Primero el universo de intervenciones: si esa línea no se graba, no se aprueba nada
+  // Primero el universo de intervenciones en uso: si no se graba ahí, no se aprueba nada
+  if (hay.fijos) corregirUniverso_(hay.fijos);
   if (hay.nuevas) agregarAlUniverso_(hay.nuevas);
   if (hay.uni) escribir_(H.UNIVERSO, universo);
   if (hay.hit) escribir_(H.HITOS, hitos);
@@ -853,7 +859,7 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
     else Object.assign(fila, firma);
     Object.keys(r.datos).forEach(function (k) { if (ENC[H.UNIVERSO].indexOf(k) >= 0) fila[k] = r.datos[k]; });
     Object.assign(fila, { 'Vigente': 'SI', 'Hoja de Ruta': 'SI' });
-    if (!r.datos.codUniverso) (hay.nuevas = hay.nuevas || []).push({ fila: fila, organo: i.organo, modalidad: r.datos['Modalidad de ejecución'] || '' });
+    if (!r.datos.codUniverso) (hay.nuevas = hay.nuevas || []).push({ fila: fila, organo: i.organo, modalidad: fila['Modalidad de ejecución'] || '' });
     m.info[nuevo] = { cod: nuevo, fila: fila, ciclo: cicloDe_(fila), unidad: fila['Unidad reportante'], organo: i.organo, resp: '' };
     m.vig[nuevo] = m.vig[nuevo] || [];
     r.datos.hitos.forEach(function (h) {
@@ -861,6 +867,7 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
     });
     s['COD INTERNO'] = nuevo; s['COD asignado'] = nuevo; hay.uni = hay.hit = true;
   } else if (s['Tipo'] === S_CORR) {
+    if (universo_()[clave_(cod)]) (hay.fijos = hay.fijos || []).push({ cod: cod, antes: Object.assign({}, f), datos: r.datos });
     Object.assign(f, r.datos, firma); hay.uni = true;
   } else if ([S_RCART, S_RHR, S_PCART].indexOf(s['Tipo']) >= 0) {
     if (s['Tipo'] === S_PCART) Object.assign(f, r.datos, { 'Cartera Priorizada': 'SI' });
@@ -987,7 +994,8 @@ function universo_() {
     if (tc === 'CUI' && !num.length) tc = 'PENDIENTE';   // CUI «Por definir»
     r[clave_(cod)] = { cod: cod, vigente: clave_(g('Vigente')) !== 'NO', unidad: g('Entidad Reportante'), nombre: g('Nombre de la intervención'),
       tipo: TIPOS_UNIVERSO[clave_(g('Proyecto / Servicio'))] || 'Proyecto', tipoCod: tc || 'No aplica', codigo: tc === 'CUI' || tc === 'IDEA' ? num.join(', ') : '',
-      area: g('Área de influencia').split(',').map(txt_).filter(Boolean).map(function (a) { return delCatalogo_('Departamento', a) || a.toUpperCase(); }).join(', '), infra: g('Tipo de Infraestructura') };
+      area: g('Área de influencia').split(',').map(txt_).filter(Boolean).map(function (a) { return delCatalogo_('Departamento', a) || a.toUpperCase(); }).join(', '), infra: g('Tipo de Infraestructura'),
+      modalidad: c['Modalidad de ejecución'] === undefined ? '' : deLista_(MODALIDADES, g('Modalidad de ejecución')) };
   });
   return (MEMO.universo = r);
 }
@@ -1005,15 +1013,55 @@ function accUniverso_(u) {
   var un = universo_(), info = info_(), sig = {}, l = [];
   Object.keys(un).forEach(function (k) {
     var x = un[k], i = info[x.cod], c = i ? i.ciclo : '';
-    l.push([x.cod, x.unidad, x.nombre, x.tipo, x.tipoCod, x.codigo, x.area, x.infra, x.vigente ? 'SI' : 'NO', c]);
+    l.push([x.cod, x.unidad, x.nombre, x.tipo, x.tipoCod, x.codigo, x.area, x.infra, x.modalidad, x.vigente ? 'SI' : 'NO', c]);
   });
   Object.keys(info).forEach(function (c) {
     var i = info[c], f = i.fila; if (un[clave_(c)] || !i.ciclo) return;
-    l.push([c, i.unidad, f['Nombre de la intervención'], f['Tipo'], f['Tipo de Código'], f['Código'], f['Área de influencia'], f['Tipo de Infraestructura'], 'SI', i.ciclo]);
+    l.push([c, i.unidad, f['Nombre de la intervención'], f['Tipo'], f['Tipo de Código'], f['Código'], f['Área de influencia'], f['Tipo de Infraestructura'], f['Modalidad de ejecución'], 'SI', i.ciclo]);
   });
   Object.keys(catalogos_().unidades).forEach(function (s) { sig[s] = siguienteCodigo_(s, info); });
-  return { ok: true, lista: { k: ['cod', 'unidad', 'nombre', 'tipo', 'tipoCod', 'codigo', 'area', 'infra', 'vigente', 'ciclo'], f: l }, siguientes: sig,
+  return { ok: true, lista: { k: ['cod', 'unidad', 'nombre', 'tipo', 'tipoCod', 'codigo', 'area', 'infra', 'modalidad', 'vigente', 'ciclo'], f: l }, siguientes: sig,
            listas: { infraestructura: INFRAESTRUCTURAS, ejecutor: EJECUTORES, modalidades: MODALIDADES } };
+}
+// Corrección aprobada de un dato fijo: se cambia también en la fila que la intervención ya tiene en el universo en uso.
+// Solo las celdas de lo solicitado. cambios = [{ cod, antes: fila previa de la base, datos }]
+function corregirUniverso_(cambios) {
+  var h = hojaUniverso_(), x = leerHojaUniverso_(h), col = {}, final = {};   // final: lo que queda en cada celda si hay varias correcciones juntas
+  x.enc.forEach(function (k, j) { if (k) col[k] = j + 1; });
+  cambios.forEach(function (c) {
+    var d = c.datos, o = {}, n = -1;
+    for (var i = x.fila; i < x.v.length && n < 0; i++) if (clave_(x.v[i][0]) === clave_(c.cod)) n = i + 1;
+    if (n < 0) return;
+    if (d['Área de influencia'] !== undefined) o['Área de influencia'] = d['Área de influencia'];
+    if (d['Tipo de Código'] !== undefined || d['Código'] !== undefined) {
+      var tc = d['Tipo de Código'] !== undefined ? d['Tipo de Código'] : c.antes['Tipo de Código'];
+      o['Tipo de Código'] = tc;
+      o['Código'] = (d['Código'] !== undefined ? d['Código'] : c.antes['Código']) || (tc === 'PENDIENTE' ? 'Por definir' : 'No aplica');
+    }
+    if (d['Modalidad de ejecución']) { o['Modalidad de ejecución'] = d['Modalidad de ejecución']; o['Abreviatura Modalidad'] = ABREVIATURAS[d['Modalidad de ejecución']] || d['Modalidad de ejecución']; }
+    // Los discursos son dos columnas aparte: solo la que cambia con lo solicitado
+    if (d['Incluida en'] !== undefined) [['Discurso 28 de julio', 'DISCURSO 28', ''], ['Discurso Premier', 'DISCURSO PREMIER', '-']].forEach(function (q) {
+      var esta = clave_(d['Incluida en']).indexOf(q[1]) >= 0;
+      if (esta !== clave_(c.antes['Incluida en']).indexOf(q[1]) >= 0) o[q[0]] = esta ? 'MENCIONADO' : q[2];
+    });
+    Object.keys(o).forEach(function (k) { if (col[k]) final[n + '|' + col[k]] = { f: n, c: col[k], v: o[k] }; });
+  });
+  var celdas = Object.keys(final).map(function (k) { return final[k]; }).filter(function (c) { return txt_(x.v[c.f - 1][c.c - 1]) !== c.v; });
+  if (!celdas.length) return;
+  // Una fila oculta por el filtro no se escribe: se quita, se graba y se vuelve a poner igual
+  var filtro = h.getFilter(), rf = filtro && filtro.getRange(), crit = [];
+  if (filtro) {
+    for (var j = rf.getColumn(); j < rf.getColumn() + rf.getNumColumns(); j++) { var q = filtro.getColumnFilterCriteria(j); if (q) crit.push([j, q.copy().build()]); }
+    filtro.remove();
+  }
+  try {
+    celdas.forEach(function (c) { h.getRange(c.f, c.c).setValue(c.v.charAt(0) === '=' ? "'" + c.v : c.v); });
+    SpreadsheetApp.flush();
+  } finally {
+    if (filtro) { var nuevo = rf.createFilter(); crit.forEach(function (c) { nuevo.setColumnFilterCriteria(c[0], c[1]); }); }
+  }
+  MEMO.universo = null;
+  if (celdas.some(function (c) { return txt_(h.getRange(c.f, c.c).getValues()[0][0]) !== c.v; })) throw new Error('No se grabó el cambio en el universo de intervenciones: no se aprobó la solicitud.');
 }
 // Una línea por cada intervención nueva, de cualquier tipo, después de la última. nuevas = [{ fila, organo, modalidad }]
 function agregarAlUniverso_(nuevas) {
@@ -1209,19 +1257,40 @@ function onOpen() {
 function menuRevisar() { MEMO = {}; SpreadsheetApp.getUi().alert(revisarBase_()); }
 function menuKpis() { MEMO = {}; var k = actualizarKpis_(); SpreadsheetApp.getUi().alert(k.valores.map(function (v) { return v[0] + ': ' + v[1]; }).join('\n')); }
 
-// Ejecutar UNA vez al instalar: completa encabezados y pestañas que falten y revisa la base. No borra datos.
-function prepararBase() {
-  MEMO = {};
+// Pestañas y columnas que falten en el libro en uso. No borra ni mueve nada.
+function crearPestanas_() {
   var ss = libro_();
   Object.keys(ENC).forEach(function (n) {
     var h = ss.getSheetByName(n) || ss.insertSheet(n), an = Math.max(1, h.getLastColumn());
     var enc = h.getRange(1, 1, 1, an).getValues()[0].map(txt_).filter(Boolean);
-    if (!enc.length) { h.getRange(1, 1, 1, ENC[n].length).setValues([ENC[n]]); h.setFrozenRows(1); }
+    if (!enc.length) { h.getRange(1, 1, 1, ENC[n].length).setValues([ENC[n]]); h.setFrozenRows(1); return; }
+    // Columnas nuevas: se agregan al final, sin mover las demás
+    var nuevas = ENC[n].filter(function (k) { return enc.indexOf(k) < 0; });
+    if (!nuevas.length) return;
+    var faltan = enc.length + nuevas.length - h.getMaxColumns(); if (faltan > 0) h.insertColumnsAfter(h.getMaxColumns(), faltan);
+    h.getRange(1, enc.length + 1, 1, nuevas.length).setValues([nuevas]);
   });
+}
+// Ejecutar UNA vez al instalar y cada vez que el script traiga columnas nuevas: completa encabezados y pestañas que falten y revisa la base. No borra datos.
+function prepararBase() {
+  MEMO = {};
+  crearPestanas_();
+  var mod = completarModalidad_();
   var k = actualizarKpis_();
-  var t = revisarBase_() + '\nIndicadores: ' + k.valores.map(function (v) { return v[0] + ' ' + v[1]; }).join(' · ');
+  var t = 'Modalidad completada en ' + mod.n + ' intervenciones; sin modalidad: ' + mod.faltan + '\n' + revisarBase_() + '\nIndicadores: ' + k.valores.map(function (v) { return v[0] + ' ' + v[1]; }).join(' · ');
   console.log(t);
   return t;
+}
+// Proyectos y servicios sin modalidad: se toma del universo vigente. Los que no están ahí quedan vacíos hasta que se solicite.
+function completarModalidad_() {
+  var filas = leer_(H.UNIVERSO), un = universo_(), tipos = catalogos_().tipos, n = 0, faltan = 0;
+  filas.forEach(function (f) {
+    if (!(tipos[f['Tipo']] || {}).datos || f['Modalidad de ejecución']) return;
+    var m = (un[clave_(f['COD INTERNO'])] || {}).modalidad;
+    if (m) { f['Modalidad de ejecución'] = m; n++; } else faltan++;
+  });
+  if (n) escribir_(H.UNIVERSO, filas);
+  return { n: n, faltan: faltan };
 }
 function revisarBase_() {
   var info = info_(), cat = catalogos_(), hv = hitosVigentes_(), l = [], n = { Mensual: 0, Quincenal: 0 }, vistos = {}, nh = 0;
@@ -1258,9 +1327,11 @@ function menuVolverAlPunto() {
 function volverAlPunto_(id) {
   // Primero se lee todo de la copia; recién después se escribe
   MEMO = { ss: SpreadsheetApp.openById(id) };
+  crearPestanas_();   // un punto anterior a una columna nueva también sirve
   var datos = {}; hojasDeTrabajo_().forEach(function (n) { datos[n] = leer_(n); });
   MEMO = {};
   hojasDeTrabajo_().forEach(function (n) { escribir_(n, datos[n]); });
+  completarModalidad_();
   SpreadsheetApp.flush();
   return hojasDeTrabajo_().length;
 }

@@ -1351,7 +1351,7 @@ function intervencionDe(f, ciclo, resp) {
     grupo: u.grupo || '', resumenGrupo: u.grupo || '', vice: organo, organo: unidad, equipo: u.nombre || unidad,
     sinOrgano: organo === '-',                       // adscritos: sin validación del órgano, pasa directo a OGAME
     nombre: f['Nombre de la intervención'], detalle: f['Detalle de Intervención'], relevancia: f['Relevancia sectorial'],
-    area: f['Área de influencia'], tipo: f['Tipo'],
+    area: f['Área de influencia'], tipo: f['Tipo'], modalidad: f['Modalidad de ejecución'] || '',
     priorizadas: (f['Incluida en'] || '').split(';').map(s => s.trim()).filter(Boolean),
     cui: tipoCod === 'CUI' ? codigo : '',
     cuiTexto: tipoCod === 'CUI' ? codigo : tipoCod === 'IDEA' ? 'Código de idea ' + codigo : tipoCod === 'PENDIENTE' ? 'Pendiente' : 'No aplica',
@@ -2944,7 +2944,7 @@ function amDatos(interv, r) {   // r: fila de la Carpeta Departamental o null
   if (!esTipoIntervencion(interv.tipo)) {
     cui = modalidad = monto = benef = 'No aplica';
   } else if (r) {
-    modalidad = r['Modalidad de ejecución'] || '-';
+    modalidad = interv.modalidad || r['Modalidad de ejecución'] || '-';
     const m = amNumero(r['Monto de la intervención S/']), compartido = r['CUI compartido'], b = amNumero(r['Beneficiarios']);
     if (!isNaN(m)) {
       monto = 'S/ ' + amMiles(m);
@@ -2958,7 +2958,7 @@ function amDatos(interv, r) {   // r: fila de la Carpeta Departamental o null
   } else {
     const dc = DATOS_COMPLEMENTARIOS[interv.codigo] || {};
     if (!interv.cui && dc.cui) cui = dc.cui;
-    modalidad = dc.modalidad || '-';
+    modalidad = interv.modalidad || dc.modalidad || '-';
     if (dc.monto) monto = 'S/ ' + amMiles(dc.monto);
     if (dc.benef) benef = amMiles(dc.benef);
   }
@@ -3220,8 +3220,8 @@ const PASO_CARTERA = 'Paso a la Cartera Priorizada';
 const esRetiro = s => s['Tipo'] === RETIRO_CARTERA || s['Tipo'] === RETIRO_HR;
 const pendientesDe = cod => solicitudes.filter(s => s['COD INTERNO'] === cod && s['Estado'] === 'Pendiente');
 const datosSol = s => { try { return JSON.parse(s['Datos'] || '{}'); } catch (e) { return {}; } };
-const CAMPOS_SOL = ['Área de influencia', 'Incluida en', 'Relevancia sectorial'];
-const valorCampo = (i, k) => k === 'Área de influencia' ? i.area : k === 'Incluida en' ? i.priorizadas.join('; ') : k === 'Relevancia sectorial' ? i.relevancia : k === 'Detalle de Intervención' ? i.detalle : '';
+const valorCampo = (i, k) => k === 'Área de influencia' ? i.area : k === 'Incluida en' ? i.priorizadas.join('; ') : k === 'Relevancia sectorial' ? i.relevancia : k === 'Detalle de Intervención' ? i.detalle : k === 'Modalidad de ejecución' ? i.modalidad : '';
+const selModalidad = (v, extra) => `<select class="sol-texto" aria-label="Modalidad de ejecución" ${extra || ''}><option value="">${v ? 'Elige…' : 'Sin registrar'}</option>${base.catalogos.modalidades.map(m => `<option${m === v ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
 // «AVANCE DE OBRA» → «Avance de obra»
 const oracion = t => t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : '';
 const catalogo = l => base.catalogos.listas[l] || [];
@@ -3286,6 +3286,7 @@ function prepararSolicitud(i) {
       <div class="sol-datos">
         <div><label>Área de influencia</label>${multi('Área de influencia', i.area, corr)}</div>
         <div><label>Incluida en</label>${multi('Incluida en', valorCampo(i, 'Incluida en'), corr)}</div>
+        ${esTipoIntervencion(i.tipo) && base.catalogos.modalidades ? `<div class="todo"><label>Modalidad de ejecución</label>${selModalidad(i.modalidad, `id="sol-modalidad" onchange="contarSolicitudes()" ${corr ? 'disabled' : ''}`)}</div>` : ''}
         <div class="todo"><label for="sol-relevancia">Relevancia sectorial</label><textarea id="sol-relevancia" rows="2" ${corr ? 'disabled' : ''} oninput="contarSolicitudes()">${esc(i.relevancia)}</textarea></div>
       </div></div>
     <div class="modal-seccion" style="margin-bottom:0"><div class="modal-seccion-titulo"><label for="sol-motivo">Motivo de la solicitud *</label></div>
@@ -3337,6 +3338,7 @@ function itemsSolicitud() {
   });
   const datos = {};
   document.querySelectorAll('#sol-cuerpo .multi').forEach(m => { datos[m.dataset.campo] = leerMulti(m); });
+  const mod = document.getElementById('sol-modalidad'); if (mod && mod.value) datos['Modalidad de ejecución'] = mod.value;
   const rel = document.getElementById('sol-relevancia'); if (rel) datos['Relevancia sectorial'] = rel.value.trim();
   Object.keys(datos).forEach(k => { if (mismoValor(k, datos[k], valorCampo(intervModal, k) || '')) delete datos[k]; });
   if (Object.keys(datos).length) items.push({ tipo: 'Corrección', datos });
@@ -3478,7 +3480,7 @@ async function revisarSol(id) {
     const txt = { Mensual: 'Continúa en la Hoja de Ruta (mensual)', Fuera: 'Sale de la Hoja de Ruta' };
     filas = fila('Seguimiento', t === RETIRO_CARTERA ? 'Cartera Priorizada (quincenal)' : 'Hoja de Ruta (mensual)',
       t === RETIRO_CARTERA ? `<select class="sol-texto" aria-label="Seguimiento">${Object.keys(txt).map(k => `<option value="${k}"${d.destino === k ? ' selected' : ''}>${txt[k]}</option>`).join('')}</select>` : txt.Fuera, txt[d.destino]);
-  } else filas = Object.keys(d).map(k => fila(k, i ? valorCampo(i, k) : '', k === 'Área de influencia' || k === 'Incluida en' ? multi(k, d[k]) : `<textarea class="sol-texto" rows="3" aria-label="${esc(k)}">${esc(d[k])}</textarea>`, d[k])).join('');
+  } else filas = Object.keys(d).map(k => fila(k, i ? valorCampo(i, k) : '', k === 'Área de influencia' || k === 'Incluida en' ? multi(k, d[k]) : k === 'Modalidad de ejecución' ? selModalidad(d[k]) : `<textarea class="sol-texto" rows="3" aria-label="${esc(k)}">${esc(d[k])}</textarea>`, d[k])).join('');
   const nota = t === 'Alta' ? (d.codUniverso ? 'Ya está en el universo de intervenciones: se incorpora con su mismo código y no se agrega otra línea.' : 'Al aprobar se agrega también una línea en el universo de intervenciones que se usa hoy (pestaña IntervencionesMTC de la Hoja de Ruta).') : t === 'Alta de hito' && i && prevInterv[i.codigo]?.delCorte ? 'La unidad ya registró esta intervención: al aprobar, el registro vuelve a ella para que ponga la fecha y el estado del hito.' : '';
   caja.className = 'corte-dialogo sol-revisar';
   caja.innerHTML = `<h3>${esc(t)} · ${esc(id)}</h3>
@@ -3598,7 +3600,7 @@ function dibujarAlta() {
   else {
     if (alta.paso === 'existente') {
       const i = alta.i;
-      c = `<div class="alta-ficha"><div class="alta-nom">${esc(i.nombre)}</div><dl>${[['Código', i.cod], ['Unidad', i.unidad], ['Tipo', i.tipo], [i.tipoCod === 'IDEA' ? 'Código de idea' : 'CUI', i.codigo || oracion(i.tipoCod)], ['Área de influencia', i.area], ['Infraestructura', oracion(i.infra) || '—']].map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl><div class="sol-antes">${pasa ? 'Ya está en la Hoja de Ruta mensual: conserva sus hitos y pasa a reporte quincenal.' : 'Datos del universo de intervenciones. No se vuelven a pedir.'}</div></div>`;
+      c = `<div class="alta-ficha"><div class="alta-nom">${esc(i.nombre)}</div><dl>${[['Código', i.cod], ['Unidad', i.unidad], ['Tipo', i.tipo], [i.tipoCod === 'IDEA' ? 'Código de idea' : 'CUI', i.codigo || oracion(i.tipoCod)], ['Área de influencia', i.area], ['Infraestructura', oracion(i.infra) || '—'], ...(esTipoIntervencion(i.tipo) ? [['Modalidad de ejecución', i.modalidad || 'Sin registrar']] : [])].map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl><div class="sol-antes">${pasa ? 'Ya está en la Hoja de Ruta mensual: conserva sus hitos y pasa a reporte quincenal.' : 'Datos del universo de intervenciones. No se vuelven a pedir.'}</div></div>`;
     } else {
       const us = unidadesAlta();
       c = sec('1 · Información fija de la intervención', `<div class="sol-datos">${cA('Tipo *', segA('Tipo', Object.keys(base.catalogos.tipos)), 'todo')}${cA('Unidad reportante *', us.length === 1 ? `<input class="sol-texto" disabled value="${esc(us[0])}">` : selA('Unidad reportante', us))}${cA('Área de influencia *', multi('Área de influencia', d['Área de influencia'] || ''))}
