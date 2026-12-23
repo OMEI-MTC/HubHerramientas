@@ -33,8 +33,9 @@
  *   Alta · Paso a la Cartera Priorizada · Corrección · Retiro de la Cartera Priorizada · Retiro de la Hoja de Ruta ·
  *   Alta de hito · Corrección de hito · Baja de hito
  *   · Al aprobar cambia Universo o Hitos. Lo publicado (Actual) recién cambia al publicar el corte del ciclo.
- *   · Alta: si la intervención ya está en el universo se incorpora con su mismo código y datos; si es nueva, se piden los
- *     mismos datos que en Intervenciones MTC. Proyectos y servicios nuevos se agregan también al universo.
+ *   · Alta: si la intervención ya está en el universo se incorpora con su mismo código y datos; si es nueva (de cualquier
+ *     tipo), se pide su información fija y se agrega también al universo. Los datos que cambian cada mes (estado situacional,
+ *     fase, monto, beneficiarios, financiamiento…) no se piden aquí: se reportan en el corte de cada módulo.
  *   · Un hito nuevo entra al reporte abierto; si la unidad ya había registrado, el registro vuelve a ella
  *     para que ponga la fecha y el estado.
  *
@@ -672,23 +673,15 @@ function revisarDatos_(x, completo, tipo) {
     } else cods = [];
     o['Tipo de Código'] = tc; o['Código'] = cods.join(', ');
   }
-  if (completo) {
-    var td = cat.tipos[tipo], rp = x.reporte || {}, rep = { 'Estado situacional': txt_(rp['Estado situacional']) };
-    if (rep['Estado situacional'].length < 15) e.push('Estado situacional: mínimo 15 caracteres');
+  if (completo) {   // solo información fija; lo que cambia cada mes se reporta en el corte
+    var td = cat.tipos[tipo], lis = function (k, l, opcional) { o[k] = deLista_(l, x[k]); if (!o[k] && (!opcional || txt_(x[k]))) e.push('Elige: ' + k); };
+    lis('Tipo de Infraestructura', INFRAESTRUCTURAS, !(td && td.datos));
     if (td && td.datos) {
-      var lis = function (k, l) { o[k] = deLista_(l, x[k]); if (!o[k]) e.push('Elige: ' + k); };
-      lis('Tipo de Infraestructura', INFRAESTRUCTURAS); lis('Tipo de Órgano ejecutor', EJECUTORES);
+      lis('Tipo de Órgano ejecutor', EJECUTORES); lis('Modalidad de ejecución', MODALIDADES);
       o['Crédito suplementario'] = deLista_(['SI', 'NO'], x['Crédito suplementario']); if (!o['Crédito suplementario']) e.push('Indica si tiene crédito suplementario');
       o['Monto del crédito S/'] = o['Crédito suplementario'] === 'SI' ? monto_(x['Monto del crédito S/']) : '';
       if (o['Crédito suplementario'] === 'SI' && !(Number(o['Monto del crédito S/']) > 0)) e.push('Monto del crédito obligatorio');
-      rep['Modalidad de ejecución'] = deLista_(Object.keys(MODALIDADES), rp['Modalidad de ejecución']);
-      rep['Fase'] = deLista_(MODALIDADES[rep['Modalidad de ejecución']] || [], rp['Fase']);
-      rep['Financiamiento (SI/NO)'] = deLista_(['SI', 'NO', 'NO REQUIERE'], rp['Financiamiento (SI/NO)']);
-      rep['Nivel de alerta'] = deLista_(NIVELES_ALERTA, rp['Nivel de alerta']);
-      ['Modalidad de ejecución', 'Fase', 'Financiamiento (SI/NO)', 'Nivel de alerta'].forEach(function (k) { if (!rep[k]) e.push('Elige: ' + k); });
-      ['Monto reportado S/', 'Beneficiarios'].forEach(function (k) { rep[k] = monto_(rp[k]); if (rep[k] === null) { e.push(k + ': número no válido'); rep[k] = ''; } });
     }
-    o.reporte = rep;
   }
   if (hay('Relevancia sectorial')) { o['Relevancia sectorial'] = txt_(x['Relevancia sectorial']); if (o['Relevancia sectorial'].length < 20) e.push('Relevancia sectorial: mínimo 20 caracteres'); }
   if (hay('Incluida en')) o['Incluida en'] = txt_(x['Incluida en']).split(';').map(txt_).filter(Boolean).map(function (v) {
@@ -860,7 +853,7 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
     else Object.assign(fila, firma);
     Object.keys(r.datos).forEach(function (k) { if (ENC[H.UNIVERSO].indexOf(k) >= 0) fila[k] = r.datos[k]; });
     Object.assign(fila, { 'Vigente': 'SI', 'Hoja de Ruta': 'SI' });
-    if (!r.datos.codUniverso && catalogos_().tipos[fila['Tipo']].datos) (hay.nuevas = hay.nuevas || []).push({ fila: fila, organo: i.organo, reporte: r.datos.reporte });
+    if (!r.datos.codUniverso) (hay.nuevas = hay.nuevas || []).push({ fila: fila, organo: i.organo, modalidad: r.datos['Modalidad de ejecución'] || '' });
     m.info[nuevo] = { cod: nuevo, fila: fila, ciclo: cicloDe_(fila), unidad: fila['Unidad reportante'], organo: i.organo, resp: '' };
     m.vig[nuevo] = m.vig[nuevo] || [];
     r.datos.hitos.forEach(function (h) {
@@ -960,24 +953,16 @@ function accRegistrarCorreo_(u, d) {
 
 
 // ── UNIVERSO DE INTERVENCIONES ─────────────────────────────────────────────
-// Listas y reglas del formulario de Intervenciones MTC
+// Listas de la información fija de una intervención
 var INFRAESTRUCTURAS = ['AEROPUERTOS', 'COMUNICACIONES', 'FERROVIARIA', 'FLUVIAL', 'PUENTES', 'VIAL'];
 var EJECUTORES = ['NACIONAL', 'REGIONAL', 'PROVINCIAL', 'DISTRITAL'];
-var NIVELES_ALERTA = ['POR INICIAR', 'NORMAL', 'EN OBSERVACIÓN', 'EN ALERTA', 'CRÍTICO', 'CONCLUIDO / EN OPERACIÓN'];
-var MODALIDADES = {
-  'OBRA PÚBLICA': ['Perfil', 'Factibilidad', 'Adjudicación de Expediente Técnico', 'Con contrato de ET', 'Elaboración del ET', 'ET aprobado', 'Adjudicación de Obra', 'Con contrato de Obra', 'Ejecución Contractual de Obra', 'Ejecución Suspendida', 'Gestión Predial', 'Entrega de Obra', 'Funcionamiento', 'Liquidación'],
-  'APP': ['Código Idea', 'Formulación (Preinversión)', 'Estructuración', 'Planeamiento y Programación', 'Proceso de Selección (concurso de licitación)', 'Ejecución Contractual', 'Elaboración del ET', 'Gestión Predial', 'Ejecución Suspendida', 'Operación', 'Concluido'],
-  'APP PA': ['Formulación (Preinversión)', 'Estructuración', 'Planeamiento y Programación', 'Ejecución Contractual', 'Ejecución Suspendida', 'Operación', 'Concluido'],
-  'ACUERDO GOBIERNO A GOBIERNO (GTOG)': ['Formulación (Preinversión)', 'Evaluación de la modalidad G2G', 'Selección de Gob y suscripción del acuerdo', 'Diseño de la contratación', 'Procura internacional', 'Ejecución del contrato', 'ET', 'ET y construcción', 'Construcción', 'Finalización'],
-  'OBRAS POR IMPUESTOS': ['Preinversión', 'Priorización', 'Informe previo de la CGR', 'Aprobación de las bases', 'Selección', 'Firma de Convenio', 'Concluido'],
-  'ADM. DIRECTA - POR CONTRATA': ['Actos previos', 'Fase de consentimiento', 'Programado', 'Ejecución Contractual de Obra', 'Funcionamiento', 'Desactivado'],
-  'CANON/TASA POR COBERTURA': ['Implementación', 'Concluido'],
-  'INVERSIÓN PRIVADA': ['Implementación', 'Concluido'],
-  'POR DEFINIR': ['No iniciado', 'IDEA', 'Formulación (Preinversión)']
-};
+var MODALIDADES = ['OBRA PÚBLICA', 'APP', 'APP PA', 'ACUERDO GOBIERNO A GOBIERNO (GTOG)', 'OBRAS POR IMPUESTOS', 'ADM. DIRECTA - POR CONTRATA',
+  'CANON/TASA POR COBERTURA', 'INVERSIÓN PRIVADA', 'POR DEFINIR'];
 var ABREVIATURAS = { 'OBRA PÚBLICA': 'OP', 'ACUERDO GOBIERNO A GOBIERNO (GTOG)': 'GtoG', 'OBRAS POR IMPUESTOS': 'OxI', 'ADM. DIRECTA - POR CONTRATA': 'ADM. DIRECTA - CONTRATA',
   'INVERSIÓN PRIVADA': 'CANON/TASA POR COBERTURA' };
-var TIPOS_UNIVERSO = { PROYECTO: 'Proyecto', SERVICIO: 'Servicio', POLITICAS: 'Política', SUPERVISION: 'Supervisión' };
+// Columna «Proyecto / Servicio» del universo
+var TIPOS_UNIVERSO = { PROYECTO: 'Proyecto', SERVICIO: 'Servicio', POLITICAS: 'Política', SUPERVISION: 'Supervisión', ACCION: 'Acción' };
+var TIPO_EN_UNIVERSO = { 'Proyecto': 'PROYECTO', 'Servicio': 'SERVICIO', 'Política': 'POLÍTICAS', 'Supervisión': 'SUPERVISIÓN', 'Acción': 'ACCIÓN' };
 function hojaUniverso_() {
   var h = SpreadsheetApp.openById(UNIVERSO_ID).getSheetByName(UNIVERSO_HOJA); if (!h) throw new Error('No existe la pestaña ' + UNIVERSO_HOJA + ' en la Hoja de Ruta actual.');
   return h;
@@ -1028,20 +1013,20 @@ function accUniverso_(u) {
   });
   Object.keys(catalogos_().unidades).forEach(function (s) { sig[s] = siguienteCodigo_(s, info); });
   return { ok: true, lista: { k: ['cod', 'unidad', 'nombre', 'tipo', 'tipoCod', 'codigo', 'area', 'infra', 'vigente', 'ciclo'], f: l }, siguientes: sig,
-           listas: { infraestructura: INFRAESTRUCTURAS, ejecutor: EJECUTORES, alerta: NIVELES_ALERTA, modalidades: MODALIDADES } };
+           listas: { infraestructura: INFRAESTRUCTURAS, ejecutor: EJECUTORES, modalidades: MODALIDADES } };
 }
-// Una línea por cada proyecto o servicio nuevo, después de la última. nuevas = [{ fila, organo, reporte }]
+// Una línea por cada intervención nueva, de cualquier tipo, después de la última. nuevas = [{ fila, organo, modalidad }]
 function agregarAlUniverso_(nuevas) {
   var h = hojaUniverso_(), x = leerHojaUniverso_(h), ult = h.getLastRow(), an = x.enc.length, ya = {};
   x.v.slice(x.fila).forEach(function (f) { ya[clave_(f[0])] = true; });
   var filas = nuevas.map(function (n) {
-    var f = n.fila, cart = si_(f['Cartera Priorizada']), inc = clave_(f['Incluida en']), mod = (n.reporte || {})['Modalidad de ejecución'] || '';
+    var f = n.fila, cart = si_(f['Cartera Priorizada']), inc = clave_(f['Incluida en']), mod = n.modalidad;
     if (ya[clave_(f['COD INTERNO'])]) throw new Error('El COD INTERNO ' + f['COD INTERNO'] + ' ya existe en el universo de intervenciones.');
     var o = { 'COD INTERNO': f['COD INTERNO'], 'Vigente': 'SI', 'Viceministerio': n.organo || '-', 'Entidad Reportante': f['Unidad reportante'],
       'Discurso 28 de julio': inc.indexOf('DISCURSO 28') >= 0 ? 'MENCIONADO' : '', 'Discurso Premier': inc.indexOf('DISCURSO PREMIER') >= 0 ? 'MENCIONADO' : '-',
       'PRIORIZADOS': cart ? 'SI' : 'NO', 'Nueva Cartera Priorizada': cart ? 'SI' : '', 'Nombre de la intervención': f['Nombre de la intervención'],
       'Área de influencia': f['Área de influencia'], 'Tipo de Código': f['Tipo de Código'], 'Código': f['Código'] || (f['Tipo de Código'] === 'PENDIENTE' ? 'Por definir' : 'No aplica'),
-      'Proyecto / Servicio': f['Tipo'].toUpperCase(), 'Tipo de Infraestructura': f['Tipo de Infraestructura'], 'Modalidad de ejecución': mod,
+      'Proyecto / Servicio': TIPO_EN_UNIVERSO[f['Tipo']] || f['Tipo'].toUpperCase(), 'Tipo de Infraestructura': f['Tipo de Infraestructura'], 'Modalidad de ejecución': mod,
       'Abreviatura Modalidad': ABREVIATURAS[mod] || mod, 'HOJA DE RUTA': 'SI' };   // en las demás filas es una fórmula sobre Maestro_interv
     return x.enc.map(function (k) { var v = o[k] || ''; return v.charAt(0) === '=' ? "'" + v : v; });
   });

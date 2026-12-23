@@ -1407,12 +1407,6 @@ function aplicarDatos(d) {
   });
   filasDe(d.reportesHitos).forEach(h => { prevHitos[h['CODHITOS']] = hitoReportado(h, ''); });
 
-  // Recién agregada: el estado situacional de su solicitud es el texto base del primer reporte
-  solicitudes.filter(s => s['Tipo'] === 'Alta' && s['Estado'] === 'Aprobada' && !prevInterv[s['COD INTERNO']]).forEach(s => {
-    const e = (datosSol(s).reporte || {})['Estado situacional'];
-    if (e) prevInterv[s['COD INTERNO']] = { fechaReg: '', fechaCorte: '', estado: e, delCorte: false, estadoVal: 'Pendiente', observacion: '', validadoOgame: false };
-  });
-
   // Validaciones marcadas y aún sin guardar: se conservan sobre los datos nuevos
   Object.keys(cambiosPendientes).forEach(cod => {
     const est = prevInterv[cod], p = cambiosPendientes[cod];
@@ -3465,12 +3459,12 @@ async function revisarSol(id) {
   const area = (k, v) => `<textarea class="sol-texto" rows="2" aria-label="${esc(k)}">${esc(v)}</textarea>`;
   if (t === 'Alta') {
     if (si && !d.codUniverso) { try { await pedirUniverso(); } catch (e) { mostrarToast(e.message, 'error'); return; } }
-    const lee = (k, v) => v ? `<tr><th>${esc(k)}</th><td colspan="2" style="white-space:pre-line">${esc(v)}</td></tr>` : '', rp = d.reporte || {}, edita = (k, c) => si ? `<tr data-k="${esc(k)}"><th>${esc(k)}</th><td colspan="2">${c}</td></tr>` : lee(k, d[k]);
+    const lee = (k, v) => v ? `<tr><th>${esc(k)}</th><td colspan="2" style="white-space:pre-line">${esc(v)}</td></tr>` : '', edita = (k, c) => si ? `<tr data-k="${esc(k)}"><th>${esc(k)}</th><td colspan="2">${c}</td></tr>` : lee(k, d[k]);
     const cod = d.codUniverso || (si ? universo.siguientes[s['Unidad reportante']] : '');
     filas = (d.codUniverso ? lee('COD INTERNO', cod) : si ? `<tr><th>COD INTERNO</th><td colspan="2"><input class="sol-texto" id="sol-cod" aria-label="COD INTERNO" value="${esc(cod)}" style="max-width:220px"> <span class="sol-antes">Siguiente correlativo; puedes cambiarlo</span></td></tr>` : '') +
       (d.codUniverso ? '' : edita('Nombre de la intervención', area('Nombre de la intervención', d['Nombre de la intervención']))) +
-      ['Tipo', 'Área de influencia', 'Tipo de Código', 'Código', 'Tipo de Infraestructura', 'Tipo de Órgano ejecutor', 'Crédito suplementario', 'Monto del crédito S/'].map(k => lee(k, d[k])).join('') +
-      Object.keys(rp).map(k => lee(k, rp[k])).join('') + edita('Relevancia sectorial', area('Relevancia sectorial', d['Relevancia sectorial'])) +
+      ['Tipo', 'Área de influencia', 'Tipo de Código', 'Código', 'Tipo de Infraestructura', 'Tipo de Órgano ejecutor', 'Modalidad de ejecución', 'Crédito suplementario', 'Monto del crédito S/'].map(k => lee(k, d[k])).join('') +
+      edita('Relevancia sectorial', area('Relevancia sectorial', d['Relevancia sectorial'])) +
       lee('Incluida en', d['Incluida en']) + lee('Detalle de Intervención', d['Detalle de Intervención']) +
       lee('Hitos clave', (d.hitos || []).map(x => `• ${x['Hito clave']} (${oracion(x['Categoría del hito'])})`).join('\n'));
   } else if (t === PASO_CARTERA) filas = fila('Seguimiento', 'Hoja de Ruta (mensual)', '<b>Cartera Priorizada (quincenal)</b>', 'Cartera Priorizada (quincenal)') +
@@ -3485,7 +3479,7 @@ async function revisarSol(id) {
     filas = fila('Seguimiento', t === RETIRO_CARTERA ? 'Cartera Priorizada (quincenal)' : 'Hoja de Ruta (mensual)',
       t === RETIRO_CARTERA ? `<select class="sol-texto" aria-label="Seguimiento">${Object.keys(txt).map(k => `<option value="${k}"${d.destino === k ? ' selected' : ''}>${txt[k]}</option>`).join('')}</select>` : txt.Fuera, txt[d.destino]);
   } else filas = Object.keys(d).map(k => fila(k, i ? valorCampo(i, k) : '', k === 'Área de influencia' || k === 'Incluida en' ? multi(k, d[k]) : `<textarea class="sol-texto" rows="3" aria-label="${esc(k)}">${esc(d[k])}</textarea>`, d[k])).join('');
-  const nota = t === 'Alta' ? (d.codUniverso ? 'Ya está en el universo de intervenciones: se incorpora con su mismo código y no se agrega otra línea.' : base.catalogos.tipos[d['Tipo']]?.datos ? 'Al aprobar se agrega también una línea en el universo de intervenciones que se usa hoy (pestaña IntervencionesMTC de la Hoja de Ruta).' : '') : t === 'Alta de hito' && i && prevInterv[i.codigo]?.delCorte ? 'La unidad ya registró esta intervención: al aprobar, el registro vuelve a ella para que ponga la fecha y el estado del hito.' : '';
+  const nota = t === 'Alta' ? (d.codUniverso ? 'Ya está en el universo de intervenciones: se incorpora con su mismo código y no se agrega otra línea.' : 'Al aprobar se agrega también una línea en el universo de intervenciones que se usa hoy (pestaña IntervencionesMTC de la Hoja de Ruta).') : t === 'Alta de hito' && i && prevInterv[i.codigo]?.delCorte ? 'La unidad ya registró esta intervención: al aprobar, el registro vuelve a ella para que ponga la fecha y el estado del hito.' : '';
   caja.className = 'corte-dialogo sol-revisar';
   caja.innerHTML = `<h3>${esc(t)} · ${esc(id)}</h3>
     <div class="sol-interv">${esc(nombreSol(s))}<small>${codigoSol(s) ? esc(s['COD INTERNO'] || codigoSol(s)) + ' · ' : ''}${esc(s['Unidad reportante'])} · solicitado por ${esc(s['Solicitado por'])} el ${esc(s['Fecha de solicitud'])}</small></div>
@@ -3524,10 +3518,10 @@ async function resolverSol(id, decision, btn) {
 
 // ── AGREGAR UNA INTERVENCIÓN ────────────────────────────────────────────────────
 // Primero se busca por nombre, CUI o código en el universo. Si ya existe, se incorpora con sus datos; si no, se
-// registra con los mismos datos que pide Intervenciones MTC. En ambos casos se agregan los del módulo.
+// registra su información fija. En ambos casos se agregan los datos del módulo. Lo que cambia cada mes se reporta en el corte.
 const CARTERA_ACTIVA = () => cicloActivo() === 'Quincenal';
 let universo = null, universoEn = 0;   // { lista, siguientes, listas } del Apps Script
-let alta = null;   // { paso: 'buscar' | 'existente' | 'nueva', q, i, d, r, hitos } · d: datos · r: reporte
+let alta = null;   // { paso: 'buscar' | 'existente' | 'nueva', q, i, d, hitos } · d: datos fijos y del módulo
 async function pedirUniverso() {
   if (universo && Date.now() - universoEn < 5 * 60e3) return;
   const d = await postBackend({ accion: 'universo' });
@@ -3544,7 +3538,7 @@ function buscarUniverso(q) {
   }).filter(x => x.s >= 0.6).sort((x, y) => y.s - x.s).slice(0, 6);
 }
 async function abrirAlta() {
-  alta = { paso: 'buscar', q: '', hitos: [], d: {}, r: {} };
+  alta = { paso: 'buscar', q: '', hitos: [], d: {} };
   dialogo('dialogo-alta', 'alta-dialogo', ''); dibujarAlta();
   try { await pedirUniverso(); if (alta && alta.paso === 'buscar' && document.getElementById('alta-lista')) listaAlta(); }
   catch (e) { const l = document.getElementById('alta-lista'); if (l) l.innerHTML = `<div class="corte-error">No se pudo leer el universo: ${esc(e.message)}</div>`; }
@@ -3586,11 +3580,10 @@ function nuevaAlta() {
 }
 function tipoAlta(o) { alta.d.Tipo = o; const c = base.catalogos.tipos[o].codigos; if (!c.includes(alta.d['Tipo de Código'])) alta.d['Tipo de Código'] = c[0]; dibujarAlta(); }
 const cA = (l, h, c) => `<div class="${c || ''}"><label>${l}</label>${h}</div>`;
-// g: 'd' (identificación y módulo) o 'r' (reporte)
-const segA = (g, k, ops) => `<div class="alta-seg">${ops.map(o => `<button type="button" aria-pressed="${o === alta[g][k]}" class="${o === alta[g][k] ? 'on' : ''}" onclick="${k === 'Tipo' ? `tipoAlta('${o}')` : `alta.${g}['${k}']='${o}';dibujarAlta()`}">${o}</button>`).join('')}</div>`;
-const selA = (g, k, ops) => `<select class="sol-texto" aria-label="${k}" onchange="alta.${g}['${k}']=this.value;${k === 'Modalidad de ejecución' ? "alta.r['Fase']='';dibujarAlta()" : ''}"><option value="">Elige…</option>${ops.map(o => `<option${alta[g][k] === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-const inA = (g, k, ph, x) => `<input class="sol-texto" aria-label="${k}" value="${esc(alta[g][k] || '')}" placeholder="${ph || ''}" oninput="alta.${g}['${k}']=this.value;${x || ''}">`;
-const txA = (g, k, ph) => `<textarea class="sol-texto" rows="2" aria-label="${k}" placeholder="${ph || ''}" oninput="alta.${g}['${k}']=this.value">${esc(alta[g][k] || '')}</textarea>`;
+const segA = (k, ops) => `<div class="alta-seg">${ops.map(o => `<button type="button" aria-pressed="${o === alta.d[k]}" class="${o === alta.d[k] ? 'on' : ''}" onclick="${k === 'Tipo' ? `tipoAlta('${o}')` : `alta.d['${k}']='${o}';dibujarAlta()`}">${o}</button>`).join('')}</div>`;
+const selA = (k, ops) => `<select class="sol-texto" aria-label="${k}" onchange="alta.d['${k}']=this.value"><option value="">Elige…</option>${ops.map(o => `<option${alta.d[k] === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+const inA = (k, ph, x) => `<input class="sol-texto" aria-label="${k}" value="${esc(alta.d[k] || '')}" placeholder="${ph || ''}" oninput="alta.d['${k}']=this.value;${x || ''}">`;
+const txA = (k, ph) => `<textarea class="sol-texto" rows="2" aria-label="${k}" placeholder="${ph || ''}" oninput="alta.d['${k}']=this.value">${esc(alta.d[k] || '')}</textarea>`;
 function parecidasAlta() {
   const el = document.getElementById('alta-parecidas'); if (!el) return;
   const l = buscarUniverso((alta.d['Nombre de la intervención'] || '') + ' ' + (alta.d['Código'] || '')).slice(0, 3);
@@ -3608,19 +3601,17 @@ function dibujarAlta() {
       c = `<div class="alta-ficha"><div class="alta-nom">${esc(i.nombre)}</div><dl>${[['Código', i.cod], ['Unidad', i.unidad], ['Tipo', i.tipo], [i.tipoCod === 'IDEA' ? 'Código de idea' : 'CUI', i.codigo || oracion(i.tipoCod)], ['Área de influencia', i.area], ['Infraestructura', oracion(i.infra) || '—']].map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl><div class="sol-antes">${pasa ? 'Ya está en la Hoja de Ruta mensual: conserva sus hitos y pasa a reporte quincenal.' : 'Datos del universo de intervenciones. No se vuelven a pedir.'}</div></div>`;
     } else {
       const us = unidadesAlta();
-      c = sec('1 · Identificación', `<div class="sol-datos">${cA('Tipo *', segA('d', 'Tipo', Object.keys(base.catalogos.tipos)), 'todo')}${cA('Unidad reportante *', us.length === 1 ? `<input class="sol-texto" disabled value="${esc(us[0])}">` : selA('d', 'Unidad reportante', us))}${cA('Área de influencia *', multi('Área de influencia', d['Área de influencia'] || ''))}
-        ${cA('Nombre de la intervención *', inA('d', 'Nombre de la intervención', 'Nombre completo', 'parecidasAlta()'), 'todo')}
-        ${t.datos ? cA('Tipo de Código *', segA('d', 'Tipo de Código', t.codigos)) + cA('Código *', /CUI|IDEA/.test(d['Tipo de Código']) ? inA('d', 'Código', 'Uno o varios, separados por coma', 'parecidasAlta()') : '<input class="sol-texto" disabled placeholder="No lleva código">') : ''}</div><div id="alta-parecidas"></div>`);
-      if (t.datos) c += sec('2 · Datos para Intervenciones MTC', `<div class="sol-datos">${cA('Tipo de Infraestructura *', selA('d', 'Tipo de Infraestructura', universo.listas.infraestructura))}${cA('Tipo de Órgano ejecutor *', selA('d', 'Tipo de Órgano ejecutor', universo.listas.ejecutor))}
-        ${cA('Modalidad de ejecución *', selA('r', 'Modalidad de ejecución', Object.keys(universo.listas.modalidades)))}${cA('Fase *', selA('r', 'Fase', universo.listas.modalidades[alta.r['Modalidad de ejecución']] || []))}
-        ${cA('Monto reportado S/', inA('r', 'Monto reportado S/', 'S/'))}${cA('Beneficiarios', inA('r', 'Beneficiarios', 'Número'))}
-        ${cA('Financiamiento del año *', segA('r', 'Financiamiento (SI/NO)', ['SI', 'NO', 'NO REQUIERE']))}${cA('Nivel de alerta *', selA('r', 'Nivel de alerta', universo.listas.alerta))}
-        ${cA('¿Crédito suplementario? *', segA('d', 'Crédito suplementario', ['SI', 'NO']))}${cA('Monto del crédito S/', d['Crédito suplementario'] === 'SI' ? inA('d', 'Monto del crédito S/', 'S/') : '<input class="sol-texto" disabled placeholder="Solo si tiene crédito">')}</div>`);
-      c += sec(t.datos ? '3 · Situación actual' : '2 · Situación actual', `<div class="sol-datos">${cA('Estado situacional *', txA('r', 'Estado situacional', 'Mínimo 15 caracteres'), 'todo')}</div>`);
+      c = sec('1 · Información fija de la intervención', `<div class="sol-datos">${cA('Tipo *', segA('Tipo', Object.keys(base.catalogos.tipos)), 'todo')}${cA('Unidad reportante *', us.length === 1 ? `<input class="sol-texto" disabled value="${esc(us[0])}">` : selA('Unidad reportante', us))}${cA('Área de influencia *', multi('Área de influencia', d['Área de influencia'] || ''))}
+        ${cA('Nombre de la intervención *', inA('Nombre de la intervención', 'Nombre completo', 'parecidasAlta()'), 'todo')}
+        ${t.datos ? cA('Tipo de Código *', segA('Tipo de Código', t.codigos)) + cA('Código *', /CUI|IDEA/.test(d['Tipo de Código']) ? inA('Código', 'Uno o varios, separados por coma', 'parecidasAlta()') : '<input class="sol-texto" disabled placeholder="No lleva código">') : ''}
+        <div id="alta-parecidas" class="todo"></div>
+        ${cA('Tipo de Infraestructura' + (t.datos ? ' *' : ''), selA('Tipo de Infraestructura', universo.listas.infraestructura))}
+        ${t.datos ? cA('Tipo de Órgano ejecutor *', selA('Tipo de Órgano ejecutor', universo.listas.ejecutor)) + cA('Modalidad de ejecución *', selA('Modalidad de ejecución', universo.listas.modalidades), 'todo')
+          + cA('¿Crédito suplementario? *', segA('Crédito suplementario', ['SI', 'NO'])) + cA('Monto del crédito S/', d['Crédito suplementario'] === 'SI' ? inA('Monto del crédito S/', 'S/') : '<input class="sol-texto" disabled placeholder="Solo si tiene crédito">') : ''}</div>`);
     }
-    const n = alta.paso === 'existente' ? '' : (t.datos ? '4 · ' : '3 · ');
-    c += sec(n + 'Datos para la ' + modulo, `<div class="sol-datos">${cA('Relevancia sectorial *', txA('d', 'Relevancia sectorial', 'Por qué es relevante para el sector (mínimo 20 caracteres)'), 'todo')}
-      ${cA('Incluida en', multi('Incluida en', d['Incluida en'] || ''))}${pasa ? '' : cA('Detalle de intervención', inA('d', 'Detalle de Intervención', 'Solo si aquí se sigue una parte o tramo'))}</div>
+    const n = alta.paso === 'existente' ? '' : '2 · ';
+    c += sec(n + 'Datos para la ' + modulo, `<div class="sol-datos">${cA('Relevancia sectorial *', txA('Relevancia sectorial', 'Por qué es relevante para el sector (mínimo 20 caracteres)'), 'todo')}
+      ${cA('Incluida en', multi('Incluida en', d['Incluida en'] || ''))}${pasa ? '' : cA('Detalle de intervención', inA('Detalle de Intervención', 'Solo si aquí se sigue una parte o tramo'))}</div>
       ${pasa ? '' : `<label style="margin-top:14px">Hitos clave * (al menos uno)</label><table class="hitos-tabla" style="margin-top:4px"><tbody>${alta.hitos.map((h, k) => `<tr><td><input class="sol-texto" aria-label="Hito" value="${esc(h.n)}" placeholder="Escribe el hito" oninput="alta.hitos[${k}].n=this.value"></td><td style="width:34%"><select class="sol-texto" aria-label="Categoría del hito" onchange="alta.hitos[${k}].c=this.value">${opcionesCategoria(h.c)}</select></td><td style="width:80px" class="sol-acc"><button type="button" class="btn-corte quitar" ${alta.hitos.length < 2 ? 'disabled' : ''} onclick="alta.hitos.splice(${k},1);dibujarAlta()">Quitar</button></td></tr>`).join('')}</tbody></table>
       <button type="button" class="btn-corte" style="margin-top:8px" onclick="nuevoHitoAlta()">＋ Agregar hito</button>`}
       <label style="margin-top:14px">Motivo *</label><textarea class="sol-texto" rows="2" aria-label="Motivo" oninput="alta.motivo=this.value">${esc(alta.motivo || '')}</textarea>`);
@@ -3634,7 +3625,7 @@ async function enviarAlta(btn) {
   const d = { ...alta.d, 'Cartera Priorizada': CARTERA_ACTIVA() ? 'SI' : 'NO', hitos: alta.hitos.map(h => ({ 'Hito clave': h.n, 'Categoría del hito': h.c })) };
   if (motivo.length < 5) { falla('Escribe el motivo de la solicitud.'); return; }
   let p;
-  if (alta.paso === 'nueva') p = { cod: '', items: [{ tipo: 'Alta', datos: { ...d, reporte: alta.r } }] };
+  if (alta.paso === 'nueva') p = { cod: '', items: [{ tipo: 'Alta', datos: d }] };
   else {
     const e = { 'Relevancia sectorial': d['Relevancia sectorial'] || '', 'Incluida en': d['Incluida en'] || '' };
     p = alta.i.ciclo ? { cod: alta.i.cod, items: [{ tipo: 'Paso a la Cartera Priorizada', datos: e }] }
