@@ -111,7 +111,7 @@ var HORAS_SESION = 6;
 //   MODO_ACCESO = HUB      → «Edición Mensual» entra con la sesión del Hub (sin pedir contraseña).
 //                            Cualquier otro valor (o vacío) → ingreso anterior con usuario y contraseña.
 //   HUB_SECRETO            → el mismo valor del Apps Script «Acceso al Hub».
-//   ACCESOS_ID             → id del Sheet «Accesos del Hub OGAME (piloto)» (Usuarios y Permisos).
+//   ACCESOS_ID             → id del Sheet «Accesos del Hub OGAME» (Usuarios y Permisos).
 // Permisos (columna «Puentes MTC»): Registrar → registra; Gestionar corte → abre, corrige y publica el corte;
 // Administrar → todo. Todo dentro del «Alcance de edición»: Propia (su unidad; un órgano → sus unidades),
 // Todas, Asignadas (Puentes no tiene asignaciones: con «Edita sin asignación» = SI son todas), Ninguno.

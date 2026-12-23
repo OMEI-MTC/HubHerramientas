@@ -1632,7 +1632,7 @@ function sinOrgano(org) {
 //   MODO_ACCESO = HUB → toda acción que escribe exige el pase del Hub y los permisos del piloto.
 //                       Cualquier otro valor (o vacío) → funcionamiento anterior (pestaña Accesos).
 //   HUB_SECRETO       → el mismo valor del Apps Script «Acceso al Hub».
-//   ACCESOS_ID        → id del Sheet «Accesos del Hub OGAME (piloto)» (pestañas Usuarios y Permisos).
+//   ACCESOS_ID        → id del Sheet «Accesos del Hub OGAME» (pestañas Usuarios y Permisos).
 // Columnas de Permisos: «Hoja de Ruta» rige el ciclo Mensual y «Cartera Priorizada» el Quincenal.
 //   Registrar → registra (lápiz) · Validar N1 → valida como órgano · Validar N2 → visto bueno OGAME
 //   Gestionar corte → abre, corrige y publica el corte del ciclo · Asignar → elige el «Responsable OGAME»

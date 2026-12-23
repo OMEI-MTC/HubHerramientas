@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════════════════
  *  ACCESO AL HUB OGAME — ingreso único (usuario y contraseña) para todos los módulos
  * ════════════════════════════════════════════════════════════════════════════
- * Lee el Sheet «Accesos del Hub OGAME (piloto)» (pestañas Usuarios, Permisos y Módulos),
+ * Lee el Sheet «Accesos del Hub OGAME» (pestañas Usuarios, Permisos y Módulos),
  * verifica la contraseña EN EL SERVIDOR y entrega un «pase» firmado (HMAC-SHA256) válido
  * por HORAS_SESION horas. Las contraseñas nunca salen de este script.
  *
@@ -11,7 +11,7 @@
  *
  * Instalación (no toca ninguna página del Hub):
  *  1. Crear un proyecto de Apps Script (independiente o desde el Sheet del piloto) y pegar este archivo.
- *  2. Propiedades del script: ACCESOS_ID = ID del Sheet «Accesos del Hub OGAME (piloto)».
+ *  2. Propiedades del script: ACCESOS_ID = ID del Sheet «Accesos del Hub OGAME».
  *  3. Ejecutar una vez generarSecreto() → crea HUB_SECRETO (no se muestra completo en el registro).
  *  4. Ejecutar diagnosticoAccesos() → revisa usuarios repetidos, sin fila de Permisos, funciones fuera de lista.
  *  5. Implementar → Nueva implementación → Aplicación web: Ejecutar como «Yo», acceso «Cualquier usuario».
