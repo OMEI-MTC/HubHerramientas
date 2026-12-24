@@ -922,6 +922,9 @@
   .alta-ficha { background:#F7F9FC; border:1px solid #D5E2F5; border-radius:10px; padding:14px 16px; }
   .alta-ficha dl { display:grid; grid-template-columns:repeat(3,1fr); gap:10px 14px; margin:12px 0; } .alta-ficha dt { font-size:11px; color:var(--gris-texto); } .alta-ficha dd { font-size:12.5px; margin:0; }
   .alta-seg { display:flex; gap:4px; flex-wrap:wrap; } .alta-seg button { border:1px solid #B9C6D8; background:#fff; border-radius:7px; padding:7px 11px; font:inherit; font-size:12px; font-weight:600; color:var(--texto-2); cursor:pointer; } .alta-seg .on { background:var(--azul); border-color:var(--azul); color:#fff; }
+  #envios { position:fixed; left:24px; bottom:24px; z-index:3100; display:flex; flex-direction:column; gap:8px; width:360px; max-width:calc(100vw - 48px); }
+  .envio { background:#fff; border:1px solid #D5E2F5; border-left:4px solid var(--azul); border-radius:10px; padding:11px 14px; font-size:12.5px; box-shadow:0 4px 16px rgba(0,0,0,.14); }
+  .envio.error { border-left-color:var(--rojo); } .envio-error { color:var(--rojo); margin-top:4px; } .envio-botones { display:flex; gap:8px; justify-content:flex-end; margin-top:9px; }
 </style>
 </head>
 <body>
@@ -1446,13 +1449,41 @@ async function cargarDatos() {
 // Guarda y deja la página con lo que quedó grabado. Los guardados van de uno en uno, en orden.
 let colaGuardado = Promise.resolve();
 function guardar(payload) {
-  const r = colaGuardado.then(() => postBackend({ ...payload, conDatos: true })).then(d => {
-    if (d.datos && d.datos.ok) { aplicarDatos(d.datos); aplicarFiltros(); }
+  const r = colaGuardado.then(() => postBackend({ ...payload, conDatos: true, parcial: true })).then(d => {
+    if (d._ms) console.log('[servidor]', payload.accion, d._ms + ' ms');
+    if (d.datos && d.datos.ok) { aplicarDatos({ ...base, ...d.datos }); aplicarFiltros(); }   // lo que no cambió no viene de nuevo
     return d;
   });
   colaGuardado = r.catch(() => {});
   return r;
 }
+
+// — Envíos en segundo plano —
+// La ventana se cierra al enviar y se puede seguir trabajando. Si algo falla, el aviso queda con lo escrito para reintentar.
+let envios = [], nEnvio = 0;
+function enviarEnSegundoPlano(rotulo, payload, exito, { alCambiar, corregir } = {}) {
+  const e = { n: ++nEnvio, rotulo, error: '', alCambiar, corregir };
+  e.ir = async () => {
+    e.error = ''; dibujarEnvios();
+    try {
+      const d = await guardar(payload);
+      if (!d.ok) throw new Error(d.mensaje || 'No se pudo guardar.');
+      envios = envios.filter(x => x !== e);
+      mostrarToast(exito(d), 'exito');
+    } catch (x) { e.error = /^CORS/.test(x.message) ? 'Sin conexión con el servidor. Revisa tu internet y reintenta.' : x.message; }
+    dibujarEnvios(); if (alCambiar) alCambiar();
+  };
+  envios.push(e); e.ir();
+}
+function dibujarEnvios() {
+  let c = document.getElementById('envios');
+  if (!c) { c = document.createElement('div'); c.id = 'envios'; c.setAttribute('role', 'status'); document.body.appendChild(c); }
+  c.innerHTML = envios.map(e => `<div class="envio${e.error ? ' error' : ''}"><div><b>${e.error ? 'No se envió: ' : 'Enviando: '}</b>${esc(e.rotulo.length > 90 ? e.rotulo.slice(0, 88) + '…' : e.rotulo)}${e.error ? `<div class="envio-error">${esc(e.error)}</div>` : ''}</div>
+    ${e.error ? `<div class="envio-botones"><button class="btn-corte" onclick="descartarEnvio(${e.n})">Descartar</button><button class="btn-corte primario" onclick="envios.find(x=>x.n===${e.n}).ir()">Reintentar</button>${e.corregir ? `<button class="btn-corte" onclick="corregirEnvio(${e.n})">Corregir</button>` : ''}</div>` : ''}</div>`).join('');
+}
+function descartarEnvio(n) { const e = envios.find(x => x.n === n); envios = envios.filter(x => x !== e); dibujarEnvios(); if (e.alCambiar) e.alCambiar(n); }
+function corregirEnvio(n) { const e = envios.find(x => x.n === n); descartarEnvio(n); e.corregir(e.error); }
+window.addEventListener('beforeunload', ev => { if (envios.length) { ev.preventDefault(); ev.returnValue = ''; } });
 
 // ── SESIÓN Y PERMISOS ───────────────────────────────────────────────────────────
 // Lo que cada uno puede hacer sale de los permisos del Hub: columna «Cartera Priorizada» para el ciclo
@@ -3352,23 +3383,33 @@ function contarSolicitudes() {
   b.disabled = !n;
   b.textContent = n > 1 ? `Enviar ${n} solicitudes` : 'Enviar solicitud';
 }
-async function enviarSolicitud() {
+function enviarSolicitud() {
   const items = itemsSolicitud(), motivo = document.getElementById('sol-motivo').value.trim(), err = document.getElementById('sol-error');
   const falla = m => { err.textContent = m; err.scrollIntoView({ block: 'nearest' }); };
   if (solHitos.some(h => h.editando)) { falla('Acepta o cancela el hito que estás editando.'); return; }
   if (motivo.length < 5) { falla('Escribe el motivo de la solicitud.'); document.getElementById('sol-motivo').focus(); return; }
-  await mandarSolicitud({ cod: intervModal.codigo, motivo, items }, document.getElementById('sol-enviar'), falla);
+  mandarSolicitud({ cod: intervModal.codigo, motivo, items });
 }
-async function mandarSolicitud(p, btn, falla, ventana) {
-  const texto = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…'; falla('');
-  try {
-    const d = await guardar({ accion: 'solicitar', ...p });
-    if (!d.ok) { falla(d.mensaje || 'No se pudo enviar.'); return; }
-    document.getElementById(ventana || 'dialogo-retiro')?.remove();
-    cerrarModal();
-    mostrarToast(d.mensaje, 'exito');
-  } catch (e) { falla(e.message); }
-  finally { btn.disabled = false; btn.textContent = texto; }
+function mandarSolicitud(p) {
+  document.getElementById('dialogo-retiro')?.remove();
+  cerrarModal();
+  enviarEnSegundoPlano(`solicitud de ${p.cod} · ${nombreInterv(p.cod)}`, { accion: 'solicitar', ...p }, d => d.mensaje,
+    { corregir: p.items.some(t => esRetiro({ 'Tipo': t.tipo })) ? null : error => reabrirSolicitud(p, error) });
+}
+// Vuelve a abrir «Solicitar cambio» con lo que se había escrito
+function reabrirSolicitud(p, error) {
+  abrirModal(p.cod); pestanaEdicion('solicitud');
+  p.items.forEach(t => {
+    const d = t.datos || {}, h = solHitos.find(x => t.codhito && x.codhito === t.codhito);
+    if (t.tipo === 'Alta de hito') solHitos.push({ accion: 'nuevo', nNombre: d['Hito clave'], nCat: d['Categoría del hito'] });
+    else if (h) Object.assign(h, t.tipo === 'Baja de hito' ? { accion: 'quitar' } : { accion: 'corregir', nNombre: d['Hito clave'], nCat: d['Categoría del hito'] });
+    else Object.keys(d).forEach(k => {
+      const m = document.querySelector(`#sol-cuerpo .multi[data-campo="${k}"]`), c = document.getElementById({ 'Detalle de Intervención': 'sol-detalle', 'Relevancia sectorial': 'sol-relevancia', 'Modalidad de ejecución': 'sol-modalidad' }[k]);
+      if (m) { const v = d[k].split(/[;,]/).map(normH); m.querySelectorAll('input[type=checkbox]').forEach(x => { x.checked = v.includes(normH(x.value)); }); rotularMulti(m); } else if (c) c.value = d[k];
+    });
+  });
+  document.getElementById('sol-motivo').value = p.motivo;
+  dibujarHitosSol(); document.getElementById('sol-error').textContent = error;
 }
 
 // — Retiro —
@@ -3393,12 +3434,12 @@ function abrirRetiro() {
       <button class="btn-corte primario" id="ret-enviar" onclick="enviarRetiro()">Enviar solicitud</button></div>`);
   document.getElementById('ret-motivo').focus();
 }
-async function enviarRetiro() {
+function enviarRetiro() {
   const motivo = document.getElementById('ret-motivo').value.trim(), falla = m => { document.getElementById('ret-error') && (document.getElementById('ret-error').textContent = m); };
   if (motivo.length < 5) { falla('Escribe el motivo.'); return; }
   const cartera = esCarteraPriorizada(intervModal);
   const datos = cartera ? { destino: document.querySelector('[name=sol-destino]:checked').value } : {};
-  await mandarSolicitud({ cod: intervModal.codigo, motivo, items: [{ tipo: cartera ? RETIRO_CARTERA : RETIRO_HR, datos }] }, document.getElementById('ret-enviar'), falla);
+  mandarSolicitud({ cod: intervModal.codigo, motivo, items: [{ tipo: cartera ? RETIRO_CARTERA : RETIRO_HR, datos }] });
 }
 
 // — Bandeja —
@@ -3451,7 +3492,7 @@ function filasBandeja() {
     <td><span class="sol-tag ${claseTipo(s)}">${esc(s['Tipo'])}</span></td>
     <td class="asig-cod">${esc(codigoSol(s)) || '—'}</td><td><span class="asig-nom" title="${esc(nombreSol(s))}">${esc(nombreSol(s))}</span></td>
     <td>${textoCambio(s)}</td><td>${esc(s['Motivo'])}<div class="sol-antes">${esc(s['Unidad reportante'])} · ${esc(s['Solicitado por'])} · ${esc(soloFecha(s['Fecha de solicitud']))}</div></td>
-    <td>${pend ? `<button class="btn-corte" onclick="revisarSol('${esc(s['ID solicitud'])}')">${puedeResolver(s) ? 'Revisar' : 'Ver'}</button>`
+    <td>${resolviendo.has(s['ID solicitud']) ? '<span class="sol-antes">Guardando…</span>' : pend ? `<button class="btn-corte" onclick="revisarSol('${esc(s['ID solicitud'])}')">${puedeResolver(s) ? 'Revisar' : 'Ver'}</button>`
       : `<b style="color:${s['Estado'] === 'Aprobada' ? 'var(--verde)' : 'var(--rojo)'}">${esc(s['Estado'])}</b><div class="sol-antes">${esc(s['Resuelto por'])} · ${esc(soloFecha(s['Fecha de resolución']))}</div>
          ${s['Estado'] === 'Aprobada' ? `<div class="sol-antes">${s['Corte en que se publica'] ? 'Publicada en el corte ' + esc(s['Corte en que se publica']) : 'Se verá al publicar el corte'}</div>` : ''}${s['Sustento OGAME'] ? `<div style="margin-top:3px">${esc(s['Sustento OGAME'])}</div>` : ''}`}</td></tr>`).join('')
     || `<tr><td colspan="6" style="text-align:center;color:var(--gris-texto);padding:24px">${pend ? 'No hay solicitudes pendientes' : 'Aún no hay solicitudes resueltas'}</td></tr>`;
@@ -3494,10 +3535,11 @@ async function revisarSol(id) {
     ${si ? `<label for="sol-sustento">Sustento de OGAME (obligatorio si rechazas o corriges lo solicitado)</label><textarea id="sol-sustento" class="sol-texto" rows="2"></textarea>` : ''}
     <div class="corte-error" id="res-error" role="alert"></div>
     <div class="corte-botones"><button class="btn-corte" onclick="dibujarBandeja()">Volver</button>
-    ${si ? `<button class="btn-corte quitar" onclick="resolverSol('${esc(id)}','rechazar',this)">Rechazar</button><button class="btn-corte primario" onclick="resolverSol('${esc(id)}','aprobar',this)">Aprobar</button>` : ''}</div>`;
+    ${si ? `<button class="btn-corte quitar" onclick="resolverSol('${esc(id)}','rechazar')">Rechazar</button><button class="btn-corte primario" onclick="resolverSol('${esc(id)}','aprobar')">Aprobar</button>` : ''}</div>`;
   caja.querySelectorAll('.multi').forEach(rotularMulti);
 }
-async function resolverSol(id, decision, btn) {
+const resolviendo = new Set();   // aprobaciones y rechazos que se están guardando
+function resolverSol(id, decision) {
   const s = solicitudes.find(x => x['ID solicitud'] === id), err = document.getElementById('res-error'), sustento = document.getElementById('sol-sustento').value.trim();
   const it = { id, decision, sustento }, d = datosSol(s), nuevo = { ...d };
   if (decision === 'aprobar') {
@@ -3510,15 +3552,16 @@ async function resolverSol(id, decision, btn) {
   }
   const cod = document.getElementById('sol-cod'); if (cod && decision === 'aprobar') it.codAsignado = cod.value.trim();
   if ((decision === 'rechazar' || it.datos) && sustento.length < 5) { err.textContent = decision === 'rechazar' ? 'Escribe el motivo del rechazo.' : 'Cambiaste lo solicitado: escribe el sustento de la corrección.'; return; }
-  const bs = btn.parentNode.querySelectorAll('button'); bs.forEach(b => { b.disabled = true; }); err.textContent = '';
-  try {
-    const r = await guardar({ accion: 'resolverSolicitudes', items: [it] });
-    if (!r.ok) { err.textContent = r.mensaje || 'No se pudo resolver.'; return; }
-    if (s['Tipo'] === 'Alta') universo = null;   // cambió: se vuelve a leer
-    mostrarToast(decision === 'aprobar' && s['Tipo'] === 'Alta' ? `Aprobada con el código ${r.resultados[0].cod}: se verá al publicar el corte` : decision === 'aprobar' ? 'Solicitud aprobada: se verá en la vista general al publicar el corte' : 'Solicitud rechazada', 'exito');
-    dibujarBandeja();
-  } catch (e) { err.textContent = e.message; }
-  finally { bs.forEach(b => { b.disabled = false; }); }
+  resolviendo.add(id);
+  enviarEnSegundoPlano(`${decision === 'aprobar' ? 'aprobación' : 'rechazo'} de ${id} · ${codigoSol(s) || nombreSol(s)}`, { accion: 'resolverSolicitudes', items: [it] }, r => {
+    resolviendo.delete(id);
+    if (s['Tipo'] === 'Alta') universoEn = 0;   // cambió: se vuelve a leer la próxima vez
+    return decision === 'aprobar' && s['Tipo'] === 'Alta' ? `Aprobada con el código ${r.resultados[0].cod}: se verá al publicar el corte` : decision === 'aprobar' ? 'Solicitud aprobada: se verá en la vista general al publicar el corte' : 'Solicitud rechazada';
+  }, { alCambiar: descartado => {
+    if (descartado) resolviendo.delete(id);
+    if (!document.querySelector('#dialogo-solicitudes .sol-revisar')) dibujarBandeja();   // sin interrumpir otra revisión
+  } });
+  dibujarBandeja();
 }
 
 // ── AGREGAR UNA INTERVENCIÓN ────────────────────────────────────────────────────
@@ -3636,7 +3679,15 @@ async function enviarAlta(btn) {
     p = alta.i.ciclo ? { cod: alta.i.cod, items: [{ tipo: 'Paso a la Cartera Priorizada', datos: e }] }
       : { cod: '', items: [{ tipo: 'Alta', datos: { ...e, codUniverso: alta.i.cod, 'Detalle de Intervención': d['Detalle de Intervención'] || '', 'Cartera Priorizada': d['Cartera Priorizada'], hitos: d.hitos } }] };
   }
-  await mandarSolicitud({ ...p, motivo }, btn, falla, 'dialogo-alta');
+  // Aquí se espera la respuesta: el servidor revisa todos los datos y lo que falte se corrige en esta misma ventana
+  const texto = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…'; falla('');
+  try {
+    const r = await guardar({ accion: 'solicitar', ...p, motivo });
+    if (!r.ok) { falla(r.mensaje || 'No se pudo enviar.'); return; }
+    document.getElementById('dialogo-alta')?.remove();
+    mostrarToast(r.mensaje, 'exito');
+  } catch (e) { falla(e.message); }
+  finally { btn.disabled = false; btn.textContent = texto; }
 }
 
 // ── VALIDACIÓN DE TRES ESTADOS ──────────────────────────────────────────────

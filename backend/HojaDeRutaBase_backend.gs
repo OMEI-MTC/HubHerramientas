@@ -45,6 +45,7 @@
  *
  * INSTALACIÓN
  *   1. En el Sheet de la base: Extensiones → Apps Script, pegar este archivo completo y guardar.
+ *      (recomendado) Servicios → + → Google Sheets API → Agregar: lee todas las pestañas en una sola llamada.
  *   2. Configuración del proyecto → Propiedades del script: HUB_SECRETO y ACCESOS_ID, con los mismos valores
  *      que el Apps Script de la Hoja de Ruta. (PORTADA = SI solo cuando reemplace al módulo actual.)
  *   3. Ejecutar una vez prepararBase() y revisar el registro.
@@ -125,8 +126,17 @@ var ESCRITURA = { registrar: accRegistrar_, validarOrgano: accValidarOrgano_, va
                   solicitar: accSolicitar_, resolverSolicitudes: accResolver_, abrirCorte: accAbrirCorte_,
                   publicarCorte: accPublicarCorte_, asignarResponsables: accAsignar_, registrarCorreoAlerta: accRegistrarCorreo_ };
 
+// Acciones que no cambian lo publicado: a la página nueva se le devuelve solo lo demás (d.parcial)
+var SIN_PUBLICAR = { registrar: 1, validarOrgano: 1, validarOgame: 1, solicitar: 1, resolverSolicitudes: 1, asignarResponsables: 1 };
+function HOJAS_DATOS_() { return [H.UNIVERSO, H.HITOS, H.CORTES, H.REP, H.REPH, H.ACTUAL, H.ACTUALH, H.SOL, H.ASIG, H.CAT_U, H.CAT_T, H.CAT_L]; }
+
 function procesar(d) {
   MEMO = {};
+  var t0 = Date.now(), r = procesarAccion_(d);
+  if (r) r._ms = Date.now() - t0;   // tiempo del script; la página lo muestra en la consola
+  return r;
+}
+function procesarAccion_(d) {
   try {
     var acc = d && d.accion, fn = LECTURA[acc] || ESCRITURA[acc];
     if (!fn) return no_('Acción no reconocida: ' + acc);
@@ -135,14 +145,16 @@ function procesar(d) {
     if (acc === 'datos' && d.alEntrar) leerPiloto_(true);   // al entrar: permisos al día
     var u = permisosHub_(v.usuario);
     if (!u.ok) return u;
-    if (LECTURA[acc]) return fn(u, d);
+    if (LECTURA[acc]) { if (acc === 'datos') precargar_(HOJAS_DATOS_()); return fn(u, d); }
     // Acciones que escriben: una a la vez, leyendo de nuevo dentro del turno
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(25000)) return no_('El sistema está ocupado con otra operación. Intenta de nuevo en unos segundos.');
     try {
+      var parcial = !!(d.parcial && SIN_PUBLICAR[acc]);
+      precargar_(HOJAS_DATOS_().filter(function (n) { return !(parcial && n === H.ACTUAL); }));
       var r = fn(u, d);
       // También si solo una parte del bloque se grabó: la página debe mostrar cómo quedó
-      if (d.conDatos && (r.ok || (r.resultados || []).some(function (x) { return x.ok; }))) r.datos = accDatos_(u, d);
+      if (d.conDatos && (r.ok || (r.resultados || []).some(function (x) { return x.ok; }))) r.datos = accDatos_(u, { parcial: parcial });
       return r;
     } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
   } catch (err) {
@@ -191,21 +203,35 @@ function hoja_(n) {
   if (!h) throw new Error('No existe la pestaña «' + n + '». Ejecuta prepararBase().');
   return h;
 }
+// Lee varias pestañas en una sola llamada (servicio avanzado «Google Sheets API»). Sin el servicio, cada una se lee aparte.
+function precargar_(nombres) {
+  if (typeof Sheets === 'undefined' || !Sheets.Spreadsheets) return;
+  try {
+    var v = Sheets.Spreadsheets.Values.batchGet(BASE_ID, { ranges: nombres.map(function (n) { return "'" + n + "'"; }),
+      valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' }).valueRanges;
+    MEMO.v = {}; nombres.forEach(function (n, i) { MEMO.v[n] = v[i].values || []; });
+  } catch (e) { MEMO.v = null; console.warn('Lectura en lote no disponible: ' + (e && e.message || e)); }
+}
 // Filas como objetos { encabezado: texto }. Se ubican por nombre de columna, no por posición.
 function leer_(n) {
   MEMO.t = MEMO.t || {};
   if (MEMO.t[n]) return MEMO.t[n];
-  var v = hoja_(n).getDataRange().getValues(), enc = (v[0] || []).map(txt_), filas = [];
+  var v = (MEMO.v || {})[n] || hoja_(n).getDataRange().getValues(), enc = (v[0] || []).map(txt_), filas = [];
   ENC[n].forEach(function (c) { if (enc.indexOf(c) < 0) throw new Error('La pestaña «' + n + '» no tiene la columna «' + c + '».'); });
+  var pos = [];
   for (var i = 1; i < v.length; i++) {
     if (!v[i].some(function (c) { return txt_(c) !== ''; })) continue;
     var o = {}; enc.forEach(function (k, j) { if (k) o[k] = txt_(v[i][j]); });
-    filas.push(o);
+    filas.push(o); pos.push(i + 1);
   }
+  // Cómo estaba cada fila al leerla, para escribir después solo las que cambien
+  (MEMO.b = MEMO.b || {})[n] = enc.slice(0, ENC[n].length).join('|') !== ENC[n].join('|') ? null
+    : { filas: filas.slice(), pos: pos, texto: filas.map(function (o) { return textoFila_(n, o); }) };
   return (MEMO.t[n] = filas);
 }
 // Una fila oculta por un filtro no se escribe y Apps Script no avisa: se quita el filtro antes de escribir
 function sinFiltro_(h) { var f = h.getFilter && h.getFilter(); if (f) f.remove(); }
+function textoFila_(n, o) { return JSON.stringify(ENC[n].map(function (k) { return txt_(o[k]); })); }
 function matriz_(n, filas) {
   return filas.map(function (o) { return ENC[n].map(function (k) {
     var x = o[k];
@@ -223,8 +249,36 @@ function poner_(h, n, fila, filas) {
   enc.forEach(function (k, j) { if (NUMERICAS.indexOf(k) >= 0) h.getRange(fila, j + 1, filas.length, 1).setNumberFormat('0'); });
   r.setValues(matriz_(n, filas));
 }
-// Reescribe la pestaña completa (con el encabezado de ENC) y limpia las filas que sobran
+// Escribe solo las filas que cambiaron desde que se leyó la pestaña e intercala o agrega las nuevas. false = hay que reescribirla
+function escribirCambios_(n, filas) {
+  var b = (MEMO.b || {})[n], tope = 60;
+  if (!b) return false;
+  // Las que ya estaban deben seguir todas y en el mismo orden; entre ellas, grupos de filas nuevas
+  var k = 0, grupos = [], g = null;
+  filas.forEach(function (o) {
+    if (o === b.filas[k]) { k++; g = null; } else { if (!g) grupos.push(g = { tras: k - 1, filas: [] }); g.filas.push(o); }
+  });
+  if (k < b.filas.length || grupos.length > 10) return false;
+  var cambian = []; b.filas.forEach(function (o, i) { if (textoFila_(n, o) !== b.texto[i]) cambian.push(i); });
+  if (cambian.length > tope) return false;
+  var h = hoja_(n);
+  if (cambian.length || grupos.length) sinFiltro_(h);
+  for (var i = 0; i < cambian.length;) {   // filas seguidas, en una sola escritura
+    var j = i; while (j + 1 < cambian.length && b.pos[cambian[j + 1]] === b.pos[cambian[j]] + 1) j++;
+    poner_(h, n, b.pos[cambian[i]], cambian.slice(i, j + 1).map(function (k) { return b.filas[k]; }));
+    i = j + 1;
+  }
+  grupos.reverse().forEach(function (x) {   // de abajo hacia arriba, para no mover las posiciones que faltan
+    if (x.tras === b.filas.length - 1) { poner_(h, n, h.getLastRow() + 1, x.filas); return; }
+    var fila = x.tras < 0 ? 1 : b.pos[x.tras];
+    h.insertRowsAfter(fila, x.filas.length); poner_(h, n, fila + 1, x.filas);
+  });
+  return true;
+}
+// Deja la pestaña igual a «filas»: solo lo que cambió o, si no se puede, completa (con el encabezado de ENC)
 function escribir_(n, filas) {
+  if (escribirCambios_(n, filas)) { MEMO.t[n] = filas; MEMO.b[n] = null; return; }
+  if (MEMO.b) MEMO.b[n] = null;
   var h = hoja_(n), antes = h.getLastRow(), enc = ENC[n];
   sinFiltro_(h);
   h.getRange(1, 1, 1, enc.length).setValues([enc]);
@@ -237,7 +291,9 @@ function agregar_(n, filas) {
   if (!filas.length) return;
   var h = hoja_(n); sinFiltro_(h);
   poner_(h, n, h.getLastRow() + 1, filas);
-  if (MEMO.t) delete MEMO.t[n];
+  if (MEMO.b) MEMO.b[n] = null;
+  // Lo ya leído se completa con lo agregado, sin volver a leer la pestaña
+  if ((MEMO.t || {})[n]) MEMO.t[n] = MEMO.t[n].concat(filas.map(function (f) { var o = {}; ENC[n].forEach(function (k) { o[k] = txt_(f[k]); }); return o; }));
 }
 function anotar_(u, accion, detalle) { agregar_(H.BIT, [{ 'Fecha': ahora_(), 'Usuario': u.usuario, 'Acción': accion, 'Detalle': detalle }]); }
 function porClave_(filas, k) { var o = {}; filas.forEach(function (f) { if (f[k]) o[f[k]] = f; }); return o; }
@@ -867,7 +923,7 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
     });
     s['COD INTERNO'] = nuevo; s['COD asignado'] = nuevo; hay.uni = hay.hit = true;
   } else if (s['Tipo'] === S_CORR) {
-    if (universo_()[clave_(cod)]) (hay.fijos = hay.fijos || []).push({ cod: cod, antes: Object.assign({}, f), datos: r.datos });
+    if (EN_UNIVERSO.some(function (k) { return r.datos[k] !== undefined; })) (hay.fijos = hay.fijos || []).push({ cod: cod, antes: Object.assign({}, f), datos: r.datos });
     Object.assign(f, r.datos, firma); hay.uni = true;
   } else if ([S_RCART, S_RHR, S_PCART].indexOf(s['Tipo']) >= 0) {
     if (s['Tipo'] === S_PCART) Object.assign(f, r.datos, { 'Cartera Priorizada': 'SI' });
@@ -908,7 +964,11 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
 function nuevoHito_(h, cod, s, u, m, hitos, t) {
   // Correlativo sobre todos los usados alguna vez (también los que ya no están vigentes), para no repetir un código
   var max = 0, re = new RegExp('^' + cod + '-(\\d+)$');
-  [hitos, leer_(H.HISTH), leer_(H.ACTUALH)].forEach(function (l) { l.forEach(function (x) { if (x['COD INTERNO'] !== cod) return; var y = x['CODHITOS'].match(re); if (y) max = Math.max(max, +y[1]); }); });
+  if (!MEMO.usados) {   // del histórico basta la columna de códigos
+    var hh = hoja_(H.HISTH), ult = hh.getLastRow(), cc = ENC[H.HISTH].indexOf('CODHITOS') + 1;
+    MEMO.usados = ult < 2 ? [] : hh.getRange(2, cc, ult - 1, 1).getValues().map(function (v) { return txt_(v[0]); });
+  }
+  MEMO.usados.concat(hitos.concat(leer_(H.ACTUALH)).map(function (x) { return x['CODHITOS']; })).forEach(function (c) { var y = c.match(re); if (y) max = Math.max(max, +y[1]); });
   var f = { 'CODHITOS': cod + '-' + (max + 1), 'COD INTERNO': cod, 'Hito clave': h['Hito clave'], 'Categoría del hito': h['Categoría del hito'], 'Vigente': 'SI',
             'Fecha de alta': t, 'Registrado por': s['Solicitado por'] + ' / ' + u.usuario };
   // Se ubica después del último hito de la misma intervención
@@ -980,6 +1040,12 @@ function leerHojaUniverso_(h) {
   for (var i = 0; i < Math.min(v.length, 10); i++) if (txt_(v[i][0]) === 'COD INTERNO') return { enc: v[i].map(txt_), fila: i + 1, v: v };
   throw new Error('La pestaña ' + UNIVERSO_HOJA + ' no tiene la columna COD INTERNO.');
 }
+// Para corregir una fila basta el encabezado y la columna de códigos
+function ubicarUniverso_(h) {
+  var c = h.getRange(1, 1, 10, h.getLastColumn()).getDisplayValues();
+  for (var i = 0; i < c.length; i++) if (txt_(c[i][0]) === 'COD INTERNO') return { enc: c[i].map(txt_), fila: i + 1, cods: h.getRange(1, 1, h.getLastRow(), 1).getDisplayValues() };
+  throw new Error('La pestaña ' + UNIVERSO_HOJA + ' no tiene la columna COD INTERNO.');
+}
 // { CÓDIGO → { cod, vigente, unidad, nombre, tipo, tipoCod, codigo, area, infra, modalidad } }
 function universo_() {
   if (MEMO.universo) return MEMO.universo;
@@ -1025,13 +1091,15 @@ function accUniverso_(u) {
 }
 // Corrección aprobada de un dato fijo: se cambia también en la fila que la intervención ya tiene en el universo en uso.
 // Solo las celdas de lo solicitado. cambios = [{ cod, antes: fila previa de la base, datos }]
+var EN_UNIVERSO = ['Área de influencia', 'Tipo de Código', 'Código', 'Modalidad de ejecución', 'Incluida en'];   // lo demás no está en esa pestaña
 function corregirUniverso_(cambios) {
-  var h = hojaUniverso_(), x = leerHojaUniverso_(h), col = {}, final = {};   // final: lo que queda en cada celda si hay varias correcciones juntas
+  var h = hojaUniverso_(), x = ubicarUniverso_(h), col = {}, antes = {}, final = {};   // final: lo que queda en cada celda si hay varias correcciones juntas
   x.enc.forEach(function (k, j) { if (k) col[k] = j + 1; });
   cambios.forEach(function (c) {
     var d = c.datos, o = {}, n = -1;
-    for (var i = x.fila; i < x.v.length && n < 0; i++) if (clave_(x.v[i][0]) === clave_(c.cod)) n = i + 1;
-    if (n < 0) return;
+    for (var i = x.fila; i < x.cods.length && n < 0; i++) if (clave_(x.cods[i][0]) === clave_(c.cod)) n = i + 1;
+    if (n < 0) return;   // no está en el universo en uso: el cambio queda solo en la base
+    antes[n] = antes[n] || h.getRange(n, 1, 1, x.enc.length).getDisplayValues()[0];
     if (d['Área de influencia'] !== undefined) o['Área de influencia'] = d['Área de influencia'];
     if (d['Tipo de Código'] !== undefined || d['Código'] !== undefined) {
       var tc = d['Tipo de Código'] !== undefined ? d['Tipo de Código'] : c.antes['Tipo de Código'];
@@ -1046,10 +1114,10 @@ function corregirUniverso_(cambios) {
     });
     Object.keys(o).forEach(function (k) { if (col[k]) final[n + '|' + col[k]] = { f: n, c: col[k], v: o[k] }; });
   });
-  var celdas = Object.keys(final).map(function (k) { return final[k]; }).filter(function (c) { return txt_(x.v[c.f - 1][c.c - 1]) !== c.v; });
+  var celdas = Object.keys(final).map(function (k) { return final[k]; }).filter(function (c) { return txt_(antes[c.f][c.c - 1]) !== c.v; });
   if (!celdas.length) return;
   // Una fila oculta por el filtro no se escribe: se quita, se graba y se vuelve a poner igual
-  var filtro = h.getFilter(), rf = filtro && filtro.getRange(), crit = [];
+  var filtro = celdas.some(function (c) { return h.isRowHiddenByFilter(c.f); }) ? h.getFilter() : null, rf = filtro && filtro.getRange(), crit = [];
   if (filtro) {
     for (var j = rf.getColumn(); j < rf.getColumn() + rf.getNumColumns(); j++) { var q = filtro.getColumnFilterCriteria(j); if (q) crit.push([j, q.copy().build()]); }
     filtro.remove();
@@ -1065,8 +1133,8 @@ function corregirUniverso_(cambios) {
 }
 // Una línea por cada intervención nueva, de cualquier tipo, después de la última. nuevas = [{ fila, organo, modalidad }]
 function agregarAlUniverso_(nuevas) {
-  var h = hojaUniverso_(), x = leerHojaUniverso_(h), ult = h.getLastRow(), an = x.enc.length, ya = {};
-  x.v.slice(x.fila).forEach(function (f) { ya[clave_(f[0])] = true; });
+  var h = hojaUniverso_(), x = ubicarUniverso_(h), ult = x.cods.length, an = x.enc.length, ya = {};
+  x.cods.slice(x.fila).forEach(function (f) { ya[clave_(f[0])] = true; });
   var filas = nuevas.map(function (n) {
     var f = n.fila, cart = si_(f['Cartera Priorizada']), inc = clave_(f['Incluida en']), mod = n.modalidad;
     if (ya[clave_(f['COD INTERNO'])]) throw new Error('El COD INTERNO ' + f['COD INTERNO'] + ' ya existe en el universo de intervenciones.');
@@ -1095,13 +1163,12 @@ function agregarAlUniverso_(nuevas) {
 // ── DATOS PARA LA PÁGINA ───────────────────────────────────────────────────
 // Todo usuario activo recibe lo publicado. El universo, los hitos, el reporte abierto y las solicitudes solo van a
 // quien tiene funciones de edición: lo de su alcance y, si gestiona el corte o asigna, todo el ciclo.
-function accDatos_(u) {
+function accDatos_(u, d) {
   var m = mesa_(), cat = catalogos_(), r = { ok: true }, val = validadoresHub_(), sols = leer_(H.SOL);
   var lista = function (c) { return Object.keys(val[c]).map(function (k) { return val[c][k]; }).sort(); };
   r.sesion = { usuario: u.usuario, nombre: u.nombre, unidad: u.unidad, rol: u.rol, alcance: u.alcance, sinAsig: u.sinAsig, fun: u.fun };
   r.cortes = m.cortes;
-  r.actual = tabla_(H.ACTUAL, leer_(H.ACTUAL)); r.actualHitos = tabla_(H.ACTUALH, leer_(H.ACTUALH));
-  r.catalogos = cat;
+  if (!(d && d.parcial)) { r.actual = tabla_(H.ACTUAL, leer_(H.ACTUAL)); r.actualHitos = tabla_(H.ACTUALH, leer_(H.ACTUALH)); r.catalogos = cat; }
   var edita = {}, ve = {}, alcance = [];
   CICLOS.forEach(function (c) { edita[c] = (u.fun[c] || []).some(function (f) { return f !== 'CONSULTA'; }); ve[c] = tieneHub_(u, c, 'GESTIONAR CORTE') || tieneHub_(u, c, 'ASIGNAR'); });
   if (!edita.Mensual && !edita.Quincenal) return r;
