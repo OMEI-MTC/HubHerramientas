@@ -3290,7 +3290,7 @@ function prepararSolicitud(i) {
         <div class="todo"><label for="sol-relevancia">Relevancia sectorial</label><textarea id="sol-relevancia" rows="2" ${corr ? 'disabled' : ''} oninput="contarSolicitudes()">${esc(i.relevancia)}</textarea></div>
       </div></div>
     <div class="modal-seccion" style="margin-bottom:0"><div class="modal-seccion-titulo"><label for="sol-motivo">Motivo de la solicitud *</label></div>
-      <textarea id="sol-motivo" class="sol-texto" rows="2" placeholder="Explica por qué se pide el cambio" oninput="document.getElementById('sol-error').textContent=''"></textarea>
+      <textarea id="sol-motivo" class="sol-texto" rows="2" placeholder="Ej.: El hito cambia porque el contrato se dividió en dos tramos, según Adenda N.° …" oninput="document.getElementById('sol-error').textContent=''"></textarea>
       <div class="corte-error" id="sol-error" role="alert"></div></div>`;
   cont.querySelectorAll('.multi').forEach(rotularMulti);
   dibujarHitosSol();
@@ -3384,7 +3384,7 @@ function abrirRetiro() {
     ${cartera ? `<fieldset class="sol-destino"><legend>Después del retiro *</legend>
       <label><input type="radio" name="sol-destino" value="Mensual" checked> Continúa en la Hoja de Ruta (reporte mensual)</label>
       <label><input type="radio" name="sol-destino" value="Fuera"> Sale también de la Hoja de Ruta</label></fieldset>` : ''}
-    <label for="ret-motivo">Motivo *</label><textarea id="ret-motivo" class="sol-texto" rows="3"></textarea>
+    <label for="ret-motivo">Motivo *</label><textarea id="ret-motivo" class="sol-texto" rows="3" placeholder="Ej.: La obra concluyó y fue entregada, según Acta de recepción del 10/12."></textarea>
     <div class="corte-error" id="ret-error" role="alert"></div>
     <div class="corte-botones"><button class="btn-corte" onclick="document.getElementById('dialogo-retiro').remove()">Cancelar</button>
       <button class="btn-corte primario" id="ret-enviar" onclick="enviarRetiro()">Enviar solicitud</button></div>`);
@@ -3616,7 +3616,7 @@ function dibujarAlta() {
       ${cA('Incluida en', multi('Incluida en', d['Incluida en'] || ''))}${pasa ? '' : cA('Detalle de intervención', inA('Detalle de Intervención', 'Solo si aquí se sigue una parte o tramo'))}</div>
       ${pasa ? '' : `<label style="margin-top:14px">Hitos clave * (al menos uno)</label><table class="hitos-tabla" style="margin-top:4px"><tbody>${alta.hitos.map((h, k) => `<tr><td><input class="sol-texto" aria-label="Hito" value="${esc(h.n)}" placeholder="Escribe el hito" oninput="alta.hitos[${k}].n=this.value"></td><td style="width:34%"><select class="sol-texto" aria-label="Categoría del hito" onchange="alta.hitos[${k}].c=this.value">${opcionesCategoria(h.c)}</select></td><td style="width:80px" class="sol-acc"><button type="button" class="btn-corte quitar" ${alta.hitos.length < 2 ? 'disabled' : ''} onclick="alta.hitos.splice(${k},1);dibujarAlta()">Quitar</button></td></tr>`).join('')}</tbody></table>
       <button type="button" class="btn-corte" style="margin-top:8px" onclick="nuevoHitoAlta()">＋ Agregar hito</button>`}
-      <label style="margin-top:14px">Motivo *</label><textarea class="sol-texto" rows="2" aria-label="Motivo" oninput="alta.motivo=this.value">${esc(alta.motivo || '')}</textarea>`);
+      <label style="margin-top:14px">Motivo *</label><textarea class="sol-texto" rows="2" aria-label="Motivo" placeholder="${pasa ? 'Ej.: Por acuerdo de la reunión del 18/12 pasa a seguimiento quincenal.' : 'Ej.: Se declaró la viabilidad y se inicia el seguimiento de sus hitos, según Memorando N.° …'}" oninput="alta.motivo=this.value">${esc(alta.motivo || '')}</textarea>`);
   }
   caja.innerHTML = `<h3>Agregar a la ${modulo}</h3><div class="alta-cuerpo">${c}</div><div class="corte-error" id="alta-error" role="alert"></div><div class="corte-botones" style="margin-top:6px">${alta.paso !== 'buscar' ? '<button class="btn-corte" style="margin-right:auto" onclick="alta.paso=\'buscar\';dibujarAlta()">← Buscar otra</button>' : ''}<button class="btn-corte" onclick="document.getElementById('dialogo-alta').remove()">Cancelar</button>${alta.paso !== 'buscar' ? '<button class="btn-corte primario" onclick="enviarAlta(this)">Enviar solicitud</button>' : ''}</div>`;
   caja.querySelectorAll('.multi').forEach(m => { rotularMulti(m); m.addEventListener('change', () => { alta.d[m.dataset.campo] = leerMulti(m); }); });
