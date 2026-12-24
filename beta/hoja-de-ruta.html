@@ -86,6 +86,8 @@
     font-family: inherit; font-size: 13px; font-weight: 700;
     transition: all .15s;
   }
+  .btn-dos { display:flex; flex-direction:column; align-items:flex-start; line-height:1.25; text-align:left; }
+  .btn-dos small { font-size:11px; font-weight:500; opacity:.75; }
   .btn-ogame:hover { background: var(--azul); color: #fff; }
   .banner-ogame {
     background: var(--azul); color: #fff;
@@ -958,11 +960,11 @@
         <div style="display:flex;gap:10px;flex-shrink:0" id="botones-modo">
           <button class="btn-ogame" id="btn-edicion-quincenal" disabled onclick="entrarEdicion('Quincenal')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            Edición Quincenal
+            <span class="btn-dos">Edición Cartera Priorizada<small>Quincenal</small></span>
           </button>
           <button class="btn-ogame" id="btn-edicion-mensual" disabled onclick="entrarEdicion('Mensual')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            Edición Mensual
+            <span class="btn-dos">Edición Hoja de Ruta<small>Mensual</small></span>
           </button>
         </div>
       </div>
@@ -1481,6 +1483,7 @@ function marcarBotonesEdicion() {
     document.getElementById(id).disabled = !FUNCIONES_EDICION.some(f => hubTiene(ciclo, f));
   });
 }
+const rotuloCiclo = c => `${MODULO_HUB[c]} (${c.toLowerCase()})`;   // «Cartera Priorizada (quincenal)»
 async function entrarEdicion(ciclo) {
   if (Date.now() - baseEn > 3 * 60e3) {   // datos de hace rato: se actualizan antes de entrar
     const b = document.getElementById('btn-edicion-' + ciclo.toLowerCase());
@@ -1505,7 +1508,7 @@ function entrarConHub(ciclo, silencioso) {
   sessionStorage.setItem('hdrb_ciclo', ciclo);
   aplicarModo();
   aplicarFiltros();
-  if (!silencioso) mostrarToast(`${modo === 'edicion' ? 'Edición' : modo === 'validacion' ? 'Validación' : 'Modo OGAME'} · ${ciclo}: ${modo === 'validacion' ? oficinaEdicion : usuarioActivo}`, 'exito');
+  if (!silencioso) mostrarToast(`${modo === 'edicion' ? 'Edición' : modo === 'validacion' ? 'Validación' : 'Modo OGAME'} · ${rotuloCiclo(ciclo)}: ${modo === 'validacion' ? oficinaEdicion : usuarioActivo}`, 'exito');
 }
 // Acción del lápiz según la etapa del registro y las funciones del usuario ('' = sin lápiz).
 // Quien tiene una sola función ve lo mismo que antes; quien tiene varias, la que corresponde a la etapa.
@@ -1644,14 +1647,12 @@ function aplicarModo() {
     card.classList.toggle('modo-validacion',   modoApp === 'validacion');
     card.classList.toggle('modo-edicion',      modoApp === 'edicion');
     card.classList.toggle('modo-ogame',        modoApp === 'ogame');
-    const per = ` · ${periodicidadActiva}`;
+    const per = ` · ${rotuloCiclo(periodicidadActiva)}`;
     bannerTexto.innerHTML = modoApp === 'edicion'
       ? `<strong>Edición${per} — ${esc(usuarioActivo)}</strong> · editando solo las intervenciones de tu oficina`
       : modoApp === 'validacion'
       ? `<strong>Validación${per} — ${esc(oficinaEdicion)}</strong> · revisando y validando registros de tus órganos subordinados`
-      : (periodicidadActiva === 'Mensual'
-          ? `<strong>Modo OGAME · Mensual — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones mensuales de la Hoja de Ruta (${hubVeTodas() ? 'todas' : 'las asignadas a ti y las sin asignar'})`
-          : `<strong>Modo OGAME · Quincenal — ${esc(usuarioActivo)}</strong> · revisando y validando las intervenciones de la Cartera Priorizada (${hubVeTodas() ? 'todas' : 'las asignadas a ti y las sin asignar'})`);
+      : `<strong>Modo OGAME${per} — ${esc(usuarioActivo)}</strong> · revisando y validando ${hubVeTodas() ? 'todas las intervenciones' : 'las intervenciones asignadas a ti y las sin asignar'}`;
     // En modo edición: fijar organoSeleccion a la oficina del usuario
     if (modoApp === 'edicion') {
       organoSeleccion.clear();
