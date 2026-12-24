@@ -3284,6 +3284,7 @@ function prepararSolicitud(i) {
     <div class="modal-seccion"><div class="modal-seccion-titulo">Datos de la intervención</div>
       ${corr ? `<div class="sol-aviso">Hay una corrección de estos datos pendiente de OGAME (${esc(corr['ID solicitud'])}).</div>` : ''}
       <div class="sol-datos">
+        <div class="todo"><label for="sol-detalle">Detalle de intervención</label><input id="sol-detalle" class="sol-texto" maxlength="200" value="${esc(i.detalle)}" placeholder="Solo si aquí se sigue una parte o tramo. Ej.: Tramo 2: Dv. Poroy – Chinchero – Urubamba" ${corr ? 'disabled' : ''} oninput="contarSolicitudes()"></div>
         <div><label>Área de influencia</label>${multi('Área de influencia', i.area, corr)}</div>
         <div><label>Incluida en</label>${multi('Incluida en', valorCampo(i, 'Incluida en'), corr)}</div>
         ${esTipoIntervencion(i.tipo) && base.catalogos.modalidades ? `<div class="todo"><label>Modalidad de ejecución</label>${selModalidad(i.modalidad, `id="sol-modalidad" onchange="contarSolicitudes()" ${corr ? 'disabled' : ''}`)}</div>` : ''}
@@ -3339,6 +3340,7 @@ function itemsSolicitud() {
   const datos = {};
   document.querySelectorAll('#sol-cuerpo .multi').forEach(m => { datos[m.dataset.campo] = leerMulti(m); });
   const mod = document.getElementById('sol-modalidad'); if (mod && mod.value) datos['Modalidad de ejecución'] = mod.value;
+  const det = document.getElementById('sol-detalle'); if (det) datos['Detalle de Intervención'] = det.value.replace(/\s+/g, ' ').trim();
   const rel = document.getElementById('sol-relevancia'); if (rel) datos['Relevancia sectorial'] = rel.value.trim();
   Object.keys(datos).forEach(k => { if (mismoValor(k, datos[k], valorCampo(intervModal, k) || '')) delete datos[k]; });
   if (Object.keys(datos).length) items.push({ tipo: 'Corrección', datos });
