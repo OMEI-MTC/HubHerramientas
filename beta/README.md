@@ -24,6 +24,8 @@ Reglas que aplica el sistema (en la página y otra vez en el servidor): desplega
 
 **Modalidad de ejecución: dato fijo del universo.** Se pide al dar de alta la intervención y no se actualiza en cada reporte (la fase sí). Cambia con una solicitud de corrección aprobada o desde Editar universo. Cada reporte guarda una copia para el histórico. Si al cambiarla la fase del corte abierto ya no corresponde, el reporte vuelve a la unidad para que elija la nueva. Si el script trae columnas nuevas: pegar, «Nueva versión» y ejecutar `prepararBase()` enseguida.
 
+**Mientras el módulo esté en prueba mandan los Sheets en uso:** la información fija es la de `IntervencionesMTC` y el último reporte, el de «Carpeta Departamental» › `Actual`. `actualizarDesdeVigentes()` (menú Intervenciones) los trae: ejecutarla después de cambiar el universo o de publicar un corte. No toca lo que las unidades escribieron en el corte abierto. Un dato fijo aprobado solo en el beta vuelve al valor de `IntervencionesMTC`.
+
 Asignaciones: Carpeta Departamental por unidad reportante; Hoja de Ruta y Cartera Priorizada por intervención. Lo que no tiene especialista lo ven todos los especialistas. Cada cambio guarda el historial.
 
 ## Probar sin instalar nada (modo demo)

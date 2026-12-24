@@ -1529,6 +1529,7 @@ function onOpen() {
     .addItem('1. Preparar base (crear pestañas y catálogos)', 'prepararBase')
     .addItem('2. Importar carga inicial (pestañas Carga_*)', 'importarCargaInicial')
     .addSeparator()
+    .addItem('Actualizar desde IntervencionesMTC y Carpeta Departamental', 'menuActualizar')
     .addItem('Aplicar ya los cambios de Accesos y catálogos', 'menuLimpiarCaches')
     .addSeparator()
     .addItem('Guardar punto de restauración (antes de probar)', 'menuGuardarPunto')
@@ -1610,7 +1611,7 @@ function catalogoModalidadFase() {
 
 // Lee una pestaña Carga_* buscando la fila de encabezados (la que contiene «COD INTERNO» o «CUI»)
 function leerCarga(nombre, claveEnc) {
-  var h = libro().getSheetByName(nombre); if (!h || h.getLastRow() < 2) return [];
+  var h = typeof nombre === 'string' ? libro().getSheetByName(nombre) : nombre; if (!h || h.getLastRow() < 2) return [];   // nombre de la pestaña o la hoja de otro Sheet
   var v = h.getDataRange().getValues(); var iH = -1;
   for (var i = 0; i < Math.min(8, v.length); i++) if (v[i].some(function (c) { return clave(c) === clave(claveEnc); })) { iH = i; break; }
   if (iH < 0) return [];
@@ -1623,6 +1624,109 @@ function leerCarga(nombre, claveEnc) {
   return out;
 }
 function campo(o, nombres) { for (var i = 0; i < nombres.length; i++) { var k = clave(nombres[i]); if (o[k] !== undefined && o[k] !== '') return o[k]; } return ''; }
+
+// ── DE LAS FUENTES EN USO AL FORMATO DE ESTE MÓDULO ────────────────────────
+// Mientras el módulo esté en prueba mandan los Sheets en uso: la información fija es la de IntervencionesMTC
+// y el último reporte, el de «Carpeta Departamental» › Actual.
+var FUENTE_UNIVERSO = { id: '1Bjp130MWeO7sQx-EzrXh_hOs8GlGc2qg9Kq17WNLdcY', hoja: 'IntervencionesMTC' };
+var FUENTE_REPORTE = { id: '17nD83Qr1sAJWHKJMFp-81dYNDRvwP-zEA4-NCiiiaRo', hoja: 'Actual' };
+var MAPA_TIPO = { 'PROYECTO': 'Proyecto', 'SERVICIO': 'Servicio', 'SUPERVISION': 'Supervisión', 'POLITICAS': 'Política / Normativa', 'POLITICA': 'Política / Normativa', 'ACCIONES': 'Acción', 'ACCION': 'Acción' };
+function datosTipo(tipo) { return tipo === 'Proyecto' || tipo === 'Servicio'; }
+// r = fila de IntervencionesMTC · a = fila de Actual (de ella sale el órgano ejecutor, que el universo no tiene)
+function identidadVigente(r, a) {
+  var tipo = MAPA_TIPO[clave(campo(r, ['Proyecto / Servicio', 'Tipo']))] || 'Proyecto', conDatos = datosTipo(tipo);
+  // Tipo de Código coherente con el código: solo códigos válidos; si no queda ninguno, PENDIENTE
+  var tc = normTipoCodigo(campo(r, ['Tipo de Código'])), cods = partirCodigos(campo(r, ['Código']));
+  if (!conDatos) { tc = 'No aplica'; cods = []; }
+  else if (tc === 'CUI' || tc === 'IDEA') {
+    var forma = tc === 'CUI' ? /^\d{7}$/ : /^\d{5,7}$/;
+    cods = cods.filter(function (c) { return forma.test(c); }); if (!cods.length) tc = 'PENDIENTE';
+  } else cods = [];
+  var organo = conDatos ? campo(a, ['Tipo de Órgano ejecutor']) : '';
+  ORGANOS_EJECUTORES.forEach(function (o) { if (clave(o) === clave(organo)) organo = o; });   // «Nacional» y «NACIONAL» → NACIONAL
+  return {
+    'Tipo': tipo, 'Vigente': esSi(campo(r, ['Vigente'])) ? 'SI' : 'NO',
+    'Unidad reportante': campo(r, ['Entidad Reportante', 'Unidad reportante']), 'Nombre de la intervención': nombreNormal(campo(r, ['Nombre de la intervención'])),
+    'Área de influencia': normArea(campo(r, ['Área de influencia'])), 'Tipo de Código': tc, 'Código': unirCodigos(cods),
+    'Tipo de Infraestructura': conDatos ? (campo(r, ['Tipo de Infraestructura']) || campo(a, ['Tipo de Infraestructura'])).toUpperCase() : '',
+    'Tipo de Órgano ejecutor': organo,
+    'Modalidad de ejecución': conDatos ? normModalidad(campo(r, ['Modalidad de ejecución']) || campo(a, ['Modalidad de ejecución'])) : ''
+  };
+}
+function reporteVigente(cod, a, id, quien, t) {
+  var cifra = function (v) { var n = num(v); return isNaN(n) ? '' : String(n); }, corte = normalizarFecha(campo(a, ['Corte']));
+  return {
+    'ID reporte': idReporte(cod, corte), 'Corte': corte, 'COD INTERNO': cod, 'Unidad reportante': id['Unidad reportante'],
+    'Monto reportado S/': cifra(campo(a, ['Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Monto'])),
+    'Beneficiarios': cifra(campo(a, ['Beneficiarios'])), 'Modalidad de ejecución': id['Modalidad de ejecución'],
+    'Fase': campo(a, ['Fase (Depende de la Modalidad)', 'Fase']),
+    'Financiamiento (SI/NO)': financiamientoDe(campo(a, ['Financiamiento 2026 (SI/NO)', 'Financiamiento 2025 (SI/NO)', 'Financiamiento (SI/NO)'])),
+    'Nivel de alerta': nivelAlertaDe(campo(a, ['Nivel de alerta'])), 'Estado situacional': campo(a, ['Estado Situacional']), 'Estado': 'Validado',
+    'Registrado por': quien, 'Fecha de registro': t
+  };
+}
+/**
+ * Actualiza este Sheet con lo vigente. Ejecutar después de cambiar IntervencionesMTC o de publicar un corte en la
+ * Carpeta Departamental, hasta que el módulo entre en funcionamiento (desde entonces este universo es el que manda).
+ *   Universo        ← IntervencionesMTC: altas y todo dato fijo distinto. No toca crédito, Hoja de Ruta ni Cartera.
+ *   Último reporte  ← Carpeta Departamental › Actual, de las intervenciones que figuran ahí.
+ *   Reporte abierto ← solo los borradores que eran copia del último reporte anterior; lo escrito por las unidades queda.
+ */
+function actualizarDesdeVigentes() {
+  limpiarCaches(); prepararBase();
+  var fuente = function (f) {
+    var h = SpreadsheetApp.openById(f.id).getSheetByName(f.hoja), filas = h ? leerCarga(h, 'COD INTERNO') : [];
+    if (!filas.length) throw new Error('No se pudo leer ' + f.hoja + ': no se cambió nada.');
+    return filas;
+  };
+  var QUIEN = 'Actualización desde vigentes', t = ahora(), cat = leerCatalogos(), corte = corteAbierto(), act = {}, enU = {}, visto = {}, altas = [], cambios = [], fases = [], corteAct = '';
+  var mtc = fuente(FUENTE_UNIVERSO);
+  fuente(FUENTE_REPORTE).forEach(function (a) { act[campo(a, ['COD INTERNO'])] = a; });
+  var universo = leer(H.UNIVERSO), previo = {}, reps = leer(H.REPORTES), modal = [];
+  universo.forEach(function (f) { enU[f['COD INTERNO']] = f; });
+  leer(H.ULTIMO).forEach(function (r) { previo[r['COD INTERNO']] = r; });
+  var ultimo = Object.assign({}, previo);
+  mtc.forEach(function (r) {
+    var cod = campo(r, ['COD INTERNO']); if (!cod || visto[cod]) return; visto[cod] = true;
+    var a = act[cod], id = identidadVigente(r, a || {}), f = enU[cod];
+    if (!f) {
+      f = Object.assign({ 'COD INTERNO': cod }, id, { 'Crédito suplementario': 'NO', 'Hoja de Ruta': 'NO', 'Fecha de alta': t, 'Registrado por': QUIEN });
+      universo.push(f); enU[cod] = f; altas.push(cod);
+    } else {
+      var dif = Object.keys(id).filter(function (k) { return id[k] !== txt(f[k]) && !(k === 'Tipo de Órgano ejecutor' && !id[k]); });
+      if (dif.length) {
+        if (dif.indexOf('Modalidad de ejecución') >= 0) modal.push(f);
+        dif.forEach(function (k) { f[k] = id[k]; }); f['Última modificación'] = t; f['Modificado por'] = QUIEN;
+        cambios.push(cod + ' (' + dif.join(', ') + ')');
+      }
+    }
+    if (a && datosTipo(id['Tipo'])) {
+      var u = reporteVigente(cod, a, id, QUIEN, t), fase = (cat.modalidades[u['Modalidad de ejecución']] || []).filter(function (x) { return clave(x.fase) === clave(u['Fase']); })[0];
+      if (fase) u['Fase'] = fase.fase; else fases.push(cod);
+      if (id['Tipo de Código'] !== 'CUI' && u['Monto reportado S/'] === '') u['Monto reportado S/'] = '0';
+      ultimo[cod] = u; corteAct = u['Corte'];
+    }
+  });
+  escribir(H.UNIVERSO, universo);
+  modal.forEach(function (f) { modalidadEnReporte(f, cat, corte); });
+  escribir(H.ULTIMO, Object.keys(ultimo).map(function (k) { return ultimo[k]; }));
+  var copias = [], campos = CAMPOS_REPORTE.filter(function (k) { return k !== 'Nivel de alerta'; });   // la alerta que marcó la unidad se respeta
+  reps = leer(H.REPORTES);
+  reps.forEach(function (r, i) {
+    var c = r['COD INTERNO'], p = previo[c], u = ultimo[c]; if (r['Estado'] !== 'Borrador' || !p || !u) return;
+    if (!campos.every(function (k) { return txt(r[k]) === txt(p[k]); }) || campos.every(function (k) { return txt(u[k]) === txt(p[k]); })) return;
+    campos.concat(['Modalidad de ejecución']).forEach(function (k) { r[k] = u[k]; }); if (!txt(r['Nivel de alerta'])) r['Nivel de alerta'] = u['Nivel de alerta'];
+    copias.push(i);
+  });
+  if (copias.length) actualizarFilas(H.REPORTES, reps, copias);
+  var fuera = universo.filter(function (f) { return !visto[f['COD INTERNO']]; }).map(function (f) { return f['COD INTERNO']; });
+  var msg = 'Altas: ' + (altas.join(', ') || 'ninguna') + '\nCorregidas: ' + cambios.length + (cambios.length ? ' · ' + cambios.join('; ') : '') +
+    '\nÚltimo reporte: ' + Object.keys(act).length + ' intervenciones del corte ' + corteAct + '\nBorradores actualizados: ' + copias.length +
+    (fuera.length ? '\nSolo en este Sheet (no están en IntervencionesMTC): ' + fuera.join(', ') : '') + (fases.length ? '\nFase fuera del catálogo: ' + fases.join(', ') : '');
+  anotar(QUIEN, 'Actualizar desde vigentes', msg.replace(/\n/g, ' · ').slice(0, 2000)); console.log(msg);
+  return msg;
+}
+function menuActualizar() { SpreadsheetApp.getUi().alert(actualizarDesdeVigentes()); }
 
 /**
  * Carga inicial desde las pestañas (pegar valores, con su fila de encabezados):
@@ -1652,7 +1756,6 @@ function importarCargaInicial() {
     var m = campo(r, ['Monto asignado', 'Monto']); var k = campo(r, ['COD INTERNO']); var c = campo(r, ['CUI', 'Código']);
     if (k) cred.cod[k] = m || '0'; if (c) partirCodigos(c).forEach(function (x) { cred.cui[x] = m || '0'; });
   });
-  var mapTipo = { 'PROYECTO': 'Proyecto', 'SERVICIO': 'Servicio', 'SUPERVISION': 'Supervisión', 'POLITICAS': 'Política / Normativa', 'POLITICA': 'Política / Normativa', 'ACCIONES': 'Acción', 'ACCION': 'Acción' };
   var unidades = {}, listas = { 'Tipo de Infraestructura': {}, 'Tipo de Órgano ejecutor': {}, 'Incluida en': {} };
   var vistos = {}, universo = [], ultimos = [], corteIni = '', difHR = 0;
   var t = ahora();
@@ -1662,18 +1765,8 @@ function importarCargaInicial() {
     var a = act[cod] || {}; var m = mae[cod] || {};
     var sigla = campo(r, ['Entidad Reportante', 'Unidad reportante']);
     if (sigla) unidades[sigla] = unidades[sigla] || campo(r, ['Viceministerio', 'Órgano']);   // solo de respaldo si la unidad no está en el Maestro
-    var tipo = mapTipo[clave(campo(r, ['Proyecto / Servicio', 'Tipo']))] || 'Proyecto';
-    var conDatos = tipo === 'Proyecto' || tipo === 'Servicio';
-    // Tipo de Código coherente con el código: solo códigos válidos; si no queda ninguno, PENDIENTE
-    var tc = normTipoCodigo(campo(r, ['Tipo de Código']));
-    var cods = partirCodigos(campo(r, ['Código']));
-    if (!conDatos) { tc = 'No aplica'; cods = []; }
-    else if (tc === 'CUI') { cods = cods.filter(function (c) { return /^\d{7}$/.test(c); }); if (!cods.length) tc = 'PENDIENTE'; }
-    else if (tc === 'IDEA') { cods = cods.filter(function (c) { return /^\d{5,7}$/.test(c); }); if (!cods.length) tc = 'PENDIENTE'; }
-    else cods = [];
-    var infra = conDatos ? (campo(r, ['Tipo de Infraestructura']) || campo(a, ['Tipo de Infraestructura'])).toUpperCase() : '';
-    var organo = conDatos ? campo(a, ['Tipo de Órgano ejecutor']) : '';
-    ORGANOS_EJECUTORES.forEach(function (o) { if (clave(o) === clave(organo)) organo = o; });   // «Nacional» y «NACIONAL» → NACIONAL
+    var id = identidadVigente(r, a), conDatos = datosTipo(id['Tipo']), cods = partirCodigos(id['Código']);
+    var infra = id['Tipo de Infraestructura'], organo = id['Tipo de Órgano ejecutor'];
     if (infra) listas['Tipo de Infraestructura'][infra] = 1;
     if (organo) listas['Tipo de Órgano ejecutor'][organo] = 1;
     ORGANOS_EJECUTORES.forEach(function (o) { listas['Tipo de Órgano ejecutor'][o] = 1; });
@@ -1690,32 +1783,15 @@ function importarCargaInicial() {
     }
     var mc = cred.cod[cod]; if (mc === undefined) cods.forEach(function (c) { if (cred.cui[c] !== undefined) mc = cred.cui[c]; });
     if (!conDatos) mc = undefined;
-    var area = normArea(campo(r, ['Área de influencia']));
-    universo.push({
-      'COD INTERNO': cod, 'Tipo': tipo, 'Vigente': esSi(campo(r, ['Vigente'])) ? 'SI' : 'NO',
-      'Unidad reportante': sigla, 'Nombre de la intervención': nombreNormal(campo(r, ['Nombre de la intervención'])),
-      'Área de influencia': area,
-      'Tipo de Código': tc, 'Código': (tc === 'CUI' || tc === 'IDEA') ? unirCodigos(cods) : '',
-      'Tipo de Infraestructura': infra, 'Tipo de Órgano ejecutor': organo,
+    universo.push(Object.assign({ 'COD INTERNO': cod }, id, {
       'Crédito suplementario': mc !== undefined ? 'SI' : 'NO', 'Monto del crédito S/': mc !== undefined ? String(num(mc) || 0) : '',
       'Hoja de Ruta': hr, 'Cartera Priorizada': cartera, 'Relevancia sectorial': relev, 'Incluida en': incl,
-      'Fecha de alta': t, 'Registrado por': 'Carga inicial', 'Última modificación': '', 'Modificado por': '',
-      'Modalidad de ejecución': conDatos ? normModalidad(campo(a, ['Modalidad de ejecución']) || campo(r, ['Modalidad de ejecución'])) : ''
-    });
+      'Fecha de alta': t, 'Registrado por': 'Carga inicial', 'Última modificación': '', 'Modificado por': ''
+    }));
     if (a && Object.keys(a).length) {
       var corte = campo(a, ['Corte']);
       if (corte && ordenFecha(normalizarFecha(corte)) > ordenFecha(corteIni)) corteIni = normalizarFecha(corte);
-      ultimos.push({
-        'ID reporte': '', 'Corte': normalizarFecha(corte), 'COD INTERNO': cod, 'Unidad reportante': sigla,
-        'Monto reportado S/': String(isNaN(num(campo(a, ['Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Monto']))) ? '' : num(campo(a, ['Monto reportado por la unidad S/', 'Monto de la intervención S/', 'Monto']))),
-        'Beneficiarios': String(isNaN(num(campo(a, ['Beneficiarios']))) ? '' : num(campo(a, ['Beneficiarios']))),
-        'Modalidad de ejecución': normModalidad(campo(a, ['Modalidad de ejecución']) || campo(r, ['Modalidad de ejecución'])),
-        'Fase': campo(a, ['Fase (Depende de la Modalidad)', 'Fase']),
-        'Financiamiento (SI/NO)': financiamientoDe(campo(a, ['Financiamiento 2026 (SI/NO)', 'Financiamiento 2025 (SI/NO)', 'Financiamiento (SI/NO)'])),
-        'Nivel de alerta': nivelAlertaDe(campo(a, ['Nivel de alerta'])),
-        'Estado situacional': campo(a, ['Estado Situacional']), 'Estado': 'Validado',
-        'Registrado por': 'Carga inicial', 'Fecha de registro': t
-      });
+      ultimos.push(reporteVigente(cod, a, id, 'Carga inicial', t));
     }
   });
   // Catálogos derivados de la data vigente
