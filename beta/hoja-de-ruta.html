@@ -1658,7 +1658,7 @@ function aplicarModo() {
     // En modo edición: fijar organoSeleccion a la oficina del usuario
     if (modoApp === 'edicion') {
       organoSeleccion.clear();
-      organoSeleccion.add(oficinaEdicion);
+      if (!puedeVerCorte()) organoSeleccion.add(oficinaEdicion);   // con «Gestionar corte» elige qué mirar en «Ver»
     }
   }
   activarVistaSegunModo();
@@ -2505,7 +2505,8 @@ function renderIndicadorRevision(lista) {
 // El corte es de todo el ciclo: quien lo gestiona puede mirar lo suyo, todo el corte o lo de cada responsable.
 // Solo cambia lo que se ve: registrar, validar y devolver siguen dentro del alcance de edición.
 let vistaCorte = '';   // 'mias' | 'todo' | 'sin' | usuario responsable (normalizado)
-const puedeVerCorte = () => esOgame() && hubTiene(cicloActivo(), 'GESTIONAR CORTE');
+// Depende solo de esta función: vale igual en la vista de la unidad, del órgano o de OGAME, porque es consulta.
+const puedeVerCorte = () => modoApp !== 'general' && hubTiene(cicloActivo(), 'GESTIONAR CORTE');
 const delCiclo = () => intervenciones.filter(i => cicloDe(i) === cicloActivo());
 function enVistaCorte(i, v) { return v === 'todo' || (v === 'mias' ? hubEnAlcance(i) : v === 'sin' ? !hubAsignado(i) : hubAsignado(i) === v); }
 // Al entrar: lo suyo, como siempre; todo el corte si su alcance ya lo cubre o si no tiene nada a su cargo
@@ -2522,7 +2523,7 @@ function selectorVistaCorte() {
   const l = delCiclo(), abierto = corteAbierto(cicloActivo()), n = l.filter(hubEnAlcance).length;
   const texto = (rotulo, v) => {
     const x = l.filter(i => enVistaCorte(i, v)), p = x.filter(i => estadoRegistro(i) === 'ogame').length, f = x.filter(falta).length;
-    return `<option value="${esc(v)}" ${v === vistaCorte ? 'selected' : ''}>${esc(rotulo)} · ${x.length}${!abierto ? '' : f ? ` (faltan ${f}${p ? `, ${p} por validar` : ''})` : ' (completo)'}</option>`;
+    return `<option value="${esc(v)}" ${v === vistaCorte ? 'selected' : ''}>${esc(rotulo)} · ${x.length}${!abierto ? '' : f ? ` (faltan ${f}${p ? `, ${p} ${esOgame() ? 'por validar' : 'en OGAME'}` : ''})` : ' (completo)'}</option>`;
   };
   const resp = [...hub.valSet[cicloActivo()]].filter(k => k === vistaCorte || l.some(i => hubAsignado(i) === k)).sort();
   const nombre = k => (l.find(i => hubAsignado(i) === k) || {}).respOgame || k;
@@ -2622,8 +2623,8 @@ const ORDEN_LISTA = {
 function ordenarLista(lista) {
   const o = ORDEN_LISTA[modoApp];
   if (!o) return lista;
-  const toca = i => tocaValidar(i) || enviando.has(i.codigo) ? 0 : 1;   // en «Todo el corte», lo propio antes que lo ajeno
-  return o.flatMap(e => { const l = lista.filter(i => estadoRegistro(i) === e); return e === nivelVista() ? l.sort((a, b) => toca(a) - toca(b)) : l; });
+  const propia = i => hubEnAlcance(i) ? 0 : 1;   // en «Todo el corte», lo que está a su cargo antes que lo demás
+  return o.flatMap(e => lista.filter(i => estadoRegistro(i) === e).sort((a, b) => propia(a) - propia(b)));
 }
 function tituloEstado(e, lista) {
   const x = ESTADOS_REGISTRO.find(s => s.k === e), pueden = e === nivelVista() ? lista.filter(sePuedeMarcar) : [], n = lista.filter(i => estadoRegistro(i) === e).length;
