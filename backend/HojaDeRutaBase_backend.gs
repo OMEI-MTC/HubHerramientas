@@ -37,8 +37,8 @@
  *   · Alta: si la intervención ya está en el universo se incorpora con su mismo código y datos; si es nueva (de cualquier
  *     tipo), se pide su información fija y se agrega también al universo. Los datos que cambian cada mes (estado situacional,
  *     fase, monto, beneficiarios, financiamiento…) no se piden aquí: se reportan en el corte de cada módulo.
- *   · Un hito nuevo entra al reporte abierto; si la unidad ya había registrado, el registro vuelve a ella
- *     para que ponga la fecha y el estado.
+ *   · Un hito nuevo o modificado entra al reporte abierto; si la unidad ya había registrado, el registro vuelve a
+ *     ella para que ponga o revise la fecha y el estado, y repite la validación. Quitar un hito no lo devuelve.
  *
  * PERMISOS: los del Sheet «Accesos del Hub OGAME». Columna «Cartera Priorizada» = ciclo Quincenal y
  *   «Hoja de Ruta» = ciclo Mensual. Toda acción exige el pase del ingreso único del Hub.
@@ -949,16 +949,14 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
   } else if (s['Tipo'] === S_HALTA) {
     var h = nuevoHito_(r.datos, cod, s, u, m, hitos, t); hay.hit = true;
     s['CODHITOS'] = h['CODHITOS'];
-    var rep = m.rep[cod];
-    if (rep) {   // ya había registrado: vuelve a la unidad para que ponga la fecha y el estado del hito
-      var aviso = 'Hito nuevo por completar: «' + h['Hito clave'] + '».';
-      Object.assign(rep, { 'Estado': E_OBS, 'Observación': (rep['Estado'] === E_OBS && rep['Observación'] ? rep['Observación'] + ' ' : '') + aviso,
-        'Validado por el órgano': '', 'Fecha de validación del órgano': '', 'Validado por OGAME': '', 'Fecha de validación OGAME': '' });
-      hay.rep = true;
-    }
+    devolverPorHito_(m, cod, 'Hito nuevo por completar: «' + h['Hito clave'] + '».', hay);
   } else {
     var x = hitos.filter(function (y) { return y['CODHITOS'] === s['CODHITOS']; })[0];
-    if (s['Tipo'] === S_HCORR) Object.assign(x, r.datos, firma);
+    if (s['Tipo'] === S_HCORR) {
+      var era = x['Hito clave'];
+      Object.assign(x, r.datos, firma);
+      devolverPorHito_(m, cod, 'Hito modificado, revisa su fecha y estado: «' + x['Hito clave'] + '»' + (era !== x['Hito clave'] ? ' (antes «' + era + '»)' : ' (cambió su categoría)') + '.', hay);
+    }
     else {
       Object.assign(x, { 'Vigente': 'NO' }, firma);
       m.vig[cod] = m.vig[cod].filter(function (y) { return y !== x; });
@@ -968,6 +966,14 @@ function resolverUna_(u, it, s, m, sols, universo, hitos, hay, t) {
   }
   if (corregida) s['Datos'] = JSON.stringify(r.datos);
   return '';
+}
+// Un hito nuevo o modificado cambia lo que ya se reportó: el registro vuelve a la unidad y repite la validación.
+// Conserva lo reportado. Si la unidad aún no registra, no hay nada que devolver: lo reporta con los demás.
+function devolverPorHito_(m, cod, aviso, hay) {
+  var rep = m.rep[cod]; if (!rep) return;
+  Object.assign(rep, { 'Estado': E_OBS, 'Observación': (rep['Estado'] === E_OBS && rep['Observación'] ? rep['Observación'] + ' ' : '') + aviso,
+    'Validado por el órgano': '', 'Fecha de validación del órgano': '', 'Validado por OGAME': '', 'Fecha de validación OGAME': '' });
+  hay.rep = true;
 }
 function nuevoHito_(h, cod, s, u, m, hitos, t) {
   // Correlativo sobre todos los usados alguna vez (también los que ya no están vigentes), para no repetir un código
