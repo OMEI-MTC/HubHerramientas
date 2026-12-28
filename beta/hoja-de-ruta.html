@@ -255,7 +255,7 @@
   .irev-cab { display:flex; justify-content:space-between; gap:10px; margin-bottom:7px; font-size:12px; }
   .irev-barra { display:flex; height:8px; border-radius:4px; overflow:hidden; gap:2px; background:#F1F3F6; margin-bottom:8px; }
   .irev-barra span { display:block; cursor:pointer; transition:opacity .15s; }
-  .irev-leyenda { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .irev-leyenda { display:grid; grid-template-columns:repeat(auto-fit, minmax(165px, 1fr)); gap:6px; }
   .irev-item { display:flex; align-items:center; gap:6px; padding:3px 6px; border-radius:6px; cursor:pointer;
     border:1px solid transparent; background:none; font:inherit; color:inherit; text-align:left; }
   .irev-item:hover { background:var(--gris-bg); }
@@ -779,46 +779,39 @@
   .fila-pendiente-val td { background: #FFFDF0 !important; }
 
   /* ── SELECTOR DE ESTADO DE VALIDACIÓN ── */
-  .val-selector {
-    display: inline-flex; flex-direction: column; align-items: center; gap: 6px;
-    width: 100%;
-  }
-  .val-select {
-    width: 100%; padding: 6px 8px; border-radius: 7px; border: 2px solid;
-    font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer;
-    text-align: center; appearance: none; -webkit-appearance: none;
-  }
-  .val-select.pendiente  { border-color: #D97706; background: #FFFBEB; color: #92400E; }
-  .val-select.observado  { border-color: #DC2626; background: #FEF2F2; color: #991B1B; }
-  .val-select.validado   { border-color: #16A34A; background: #F0FDF4; color: #14532D; }
-  .val-obs-btn {
-    width: 100%; padding: 5px 8px; border-radius: 6px;
-    border: 1px solid #D1D5DB; background: #F9FAFB;
-    font-size: 11px; color: #6B7280; cursor: pointer; font-family: inherit;
-    display: flex; align-items: center; justify-content: center; gap: 4px;
-  }
-  .val-obs-btn:hover { background: #F3F4F6; }
+  .val-celda { display:flex; flex-direction:column; align-items:stretch; gap:6px; }
+  .val-estado { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:700; color:var(--texto); line-height:1.3; }
+  .val-nota { font-size:10.5px; color:var(--gris-texto); line-height:1.35; }
+  .val-marca { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; color:var(--texto); cursor:pointer; padding:3px 0; }
+  .val-marca input, .fila-grupo input { width:15px; height:15px; accent-color:var(--azul); cursor:pointer; }
+  .val-marca.no { opacity:.5; cursor:default; }
+  .val-btn { padding:6px 8px; border-radius:6px; border:1px solid #CBD5E1; background:#fff; color:var(--texto-2); font:600 11.5px inherit; font-family:inherit; cursor:pointer; line-height:1.3; }
+  .val-btn:hover { background:#F3F4F6; }
+  .val-btn.si { background:var(--verde); border-color:var(--verde); color:#fff; }
+  .val-btn.si:hover { filter:brightness(.93); }
+  .val-btn:disabled { opacity:.45; cursor:default; }
+  .val-retirar { background:none; border:0; padding:2px; color:var(--azul); font:11px inherit; font-family:inherit; text-decoration:underline; cursor:pointer; }
+  .fila-grupo td { background:#EAF1F8; padding:7px 12px; border-bottom:1px solid #CBD5E1; }
+  .fila-grupo td > div { display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:700; color:var(--texto); }
+  .fila-grupo b { padding:1px 8px; border-radius:10px; background:#fff; font-size:11.5px; }
+  .fila-grupo label { display:flex; align-items:center; gap:6px; margin-left:14px; font-weight:600; font-size:12px; color:var(--azul); cursor:pointer; }
+  .btn-guardar.valida, .lote-btn.guardar { background:var(--verde) !important; }
   .val-obs-texto {
     margin-top: 4px; font-size: 11px; color: #6B7280;
     font-style: italic; line-height: 1.4; text-align: left;
     border-left: 2px solid #D97706; padding-left: 6px; width: 100%;
   }
-  /* ── CAMBIOS SIN GUARDAR (guardado por lotes) ── */
-  .val-select.sin-guardar { box-shadow: 0 0 0 3px #FCD34D; }
-  .val-sin-guardar {
-    font-size: 10px; font-weight: 700; color: #B45309;
-    background: #FEF3C7; border-radius: 20px; padding: 2px 8px;
-  }
+  /* ── SELECCIÓN DE VARIOS REGISTROS ── */
   .lote-bar {
     position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 120px);
     z-index: 300; display: flex; align-items: center; gap: 14px;
-    background: #fff; border: 2px solid #F59E0B; border-radius: 12px;
+    background: #fff; border: 1px solid #CBD5E1; border-radius: 12px;
     padding: 10px 14px 10px 18px; box-shadow: 0 10px 30px rgba(0,0,0,.18);
     opacity: 0; pointer-events: none; transition: transform .3s, opacity .3s;
   }
   .lote-bar.visible { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
   .lote-contador { font-size: 13px; color: var(--texto); white-space: nowrap; }
-  .lote-contador strong { color: #B45309; font-size: 15px; }
+  .lote-contador strong { color: var(--azul); font-size: 15px; }
   .lote-btn {
     padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 700;
     font-family: inherit; cursor: pointer; white-space: nowrap;
@@ -844,14 +837,6 @@
   .obs-header h3 { font-size: 14px; font-weight: 700; }
   .obs-body { padding: 20px; }
   .obs-footer { padding: 12px 20px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #E5E7EB; }
-  .validar-wrap {
-    display: flex; align-items: center; gap: 10px;
-    padding: 12px 14px; border-radius: 8px;
-    background: var(--verde-bg); border: 1px solid var(--verde);
-    cursor: pointer; margin-top: 4px;
-  }
-  .validar-wrap input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--verde); cursor: pointer; }
-  .validar-wrap label { font-size: 13px; font-weight: 600; color: var(--verde); cursor: pointer; }
 
   /* ── Motivo de reprogramación ─────────────────────────────── */
   .fila-motivo td { background: #FFF8F1; padding: 8px 12px 10px !important; }
@@ -1213,17 +1198,10 @@
       </div>
 
       <!-- SECCIÓN VALIDACIÓN (solo visible para Viceministerios) -->
-      <div class="modal-seccion" id="seccion-validacion" style="display:none">
-        <div class="modal-seccion-titulo">Validación</div>
-        <div class="validar-wrap">
-          <input type="checkbox" id="m-validado">
-          <label for="m-validado" id="m-validado-label">Validar este registro (pasa a revisión de OGAME para su publicación)</label>
-        </div>
-      </div>
-
     </div>
     <div class="modal-footer" data-vista="reporte">
       <button class="btn-cancelar" onclick="cerrarModal()">Cancelar</button>
+      <button class="btn-cancelar" id="btn-devolver" onclick="abrirDevolver(intervModal.codigo)">↩ Devolver a la unidad</button>
       <button class="btn-guardar" id="btn-guardar" onclick="guardarRegistro()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
         Guardar registro
@@ -1237,8 +1215,8 @@
 <!-- BARRA DE CAMBIOS SIN GUARDAR (modo validación) -->
 <div class="lote-bar" id="lote-bar">
   <div class="lote-contador" id="lote-contador"></div>
-  <button class="lote-btn descartar" id="lote-btn-descartar" onclick="descartarCambiosLote()">Descartar</button>
-  <button class="lote-btn guardar" id="lote-btn-guardar" onclick="guardarCambiosLote()">Guardar cambios</button>
+  <button class="lote-btn descartar" onclick="quitarSeleccion()">Quitar selección</button>
+  <button class="lote-btn guardar" id="lote-btn-guardar" onclick="validarFilas(marcadasVisibles())">✓ Validar seleccionadas</button>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
@@ -1264,7 +1242,7 @@ let filtradas    = []; // intervenciones después de filtros
 // Modos de la aplicación (mutuamente excluyentes):
 //   'general'     → solo lectura
 //   'edicion'     → la unidad registra y solicita cambios
-//   'validacion'  → el órgano valida (nivel 1) · 'ogame' → visto bueno OGAME (nivel 2)
+//   'validacion'  → el órgano valida (nivel 1) · 'ogame' → OGAME valida (nivel 2)
 let modoApp = 'general';
 let oficinaEdicion = '', usuarioActivo = '';
 let periodicidadActiva = ''; // ciclo de la edición: 'Quincenal' (Cartera Priorizada) | 'Mensual' | ''
@@ -1412,15 +1390,6 @@ function aplicarDatos(d) {
   });
   filasDe(d.reportesHitos).forEach(h => { prevHitos[h['CODHITOS']] = hitoReportado(h, ''); });
 
-  // Validaciones marcadas y aún sin guardar: se conservan sobre los datos nuevos
-  Object.keys(cambiosPendientes).forEach(cod => {
-    const est = prevInterv[cod], p = cambiosPendientes[cod];
-    if (!est || !est.delCorte || est.validadoOgame) { delete cambiosPendientes[cod]; return; }
-    p.original = { estadoVal: est.estadoVal, observacion: est.observacion };
-    if (p.estadoVal === est.estadoVal && p.observacion === est.observacion) { delete cambiosPendientes[cod]; return; }
-    est.estadoVal = p.estadoVal; est.observacion = p.observacion;
-  });
-  actualizarBarraLote();
   activarVistaSegunModo();
   marcarBotonesEdicion();
 }
@@ -1565,7 +1534,7 @@ function abrirAsignacion() {
   ov.innerHTML = `
     <div class="corte-dialogo asig-dialogo" role="dialog" aria-modal="true" aria-labelledby="as-titulo">
       <h3 id="as-titulo">Asignar responsables · ${ciclo === 'Quincenal' ? 'Cartera Priorizada' : 'Hoja de Ruta (mensual)'}</h3>
-      <div class="corte-nota" style="margin-top:0">Quién da el visto bueno OGAME de cada intervención. Solo aparecen los usuarios con «Validar N2» y alcance «Asignadas». Cada cambio se guarda al momento y queda en el historial.</div>
+      <div class="corte-nota" style="margin-top:0">Quién valida por OGAME cada intervención. Solo aparecen los usuarios con «Validar N2» y alcance «Asignadas». Cada cambio se guarda al momento y queda en el historial.</div>
       <div class="asig-barra">
         <input type="search" id="as-busca" placeholder="Buscar intervención o código…" aria-label="Buscar intervención o código" oninput="asigBusca=this.value;renderAsignacion()">
         <button class="btn-corte" id="as-sin" onclick="asigFiltroSin=!asigFiltroSin;renderAsignacion()"></button>
@@ -1645,9 +1614,7 @@ function cerrarAsignacion() {
 }
 
 function salirModo() {
-  const n = Object.keys(cambiosPendientes).length;
-  if (n && !confirm(`Tienes ${n} ${n === 1 ? 'cambio' : 'cambios'} sin guardar. ¿Salir y descartarlos?`)) return;
-  cambiosPendientes = {};
+  marcadas.clear();
   actualizarBarraLote();
   modoApp = 'general';
   oficinaEdicion = usuarioActivo = periodicidadActiva = '';
@@ -1655,7 +1622,6 @@ function salirModo() {
   filtroRevision = '';
   organoSeleccion.clear();
   estadoCumplSeleccion.clear();
-  if (n) aplicarDatos(base);
   aplicarModo();
   aplicarFiltros();
 }
@@ -1706,7 +1672,7 @@ function ajustarFiltroValidacion() {
   if (sel.dataset.modo === 'flujo') return;
   sel.dataset.modo = 'flujo';
   sel.innerHTML = `<option value="">Todos</option>` +
-    ESTADOS_REGISTRO.map(e => `<option value="${e.k}">${e.filtro}</option>`).join('');
+    ESTADOS_REGISTRO.map(e => `<option value="${e.k}">${e.icono} ${e.texto}</option>`).join('');
 }
 
 function activarVistaSegunModo() {
@@ -2224,7 +2190,7 @@ function aplicarFiltros() {
   renderAvisoCortePublico();
   renderIndicadorRevision(filtradas);
   if (filtroRevision && (esEdicion() || esValidacion() || esOgame())) {
-    filtradas = filtradas.filter(i => estadoRevision(i) === filtroRevision);
+    filtradas = filtradas.filter(i => estadoRegistro(i) === filtroRevision);
   }
 
   // Alertas de hitos: las tarjetas cuentan sobre la lista filtrada y, si hay una elegida, filtran por ella
@@ -2473,25 +2439,20 @@ function descargarAlertas() {
 }
 
 // ── INDICADOR DE REVISIÓN ──────────────────────────────────────────────────────
-let filtroRevision = '';   // '' | 'unidad' | 'organo' | 'ogame' | 'validada'
-const TRAMOS_REVISION = [
-  { k: 'unidad',   label: 'Pendiente unidad', color: '#B4B2A9', ayuda: 'Sin registro del corte u observadas por el órgano: la unidad debe registrar o corregir' },
-  { k: 'organo',   label: 'Pendiente órgano', color: '#EF9F27', ayuda: 'Registradas; el órgano aún no las revisa' },
-  { k: 'ogame',    label: 'Pendiente OGAME',  color: '#378ADD', ayuda: 'Validadas por el órgano o sin órgano; falta el visto bueno OGAME' },
-  { k: 'validada', label: 'Validadas',        color: '#639922', ayuda: 'Con visto bueno OGAME (publicadas)' }
-];
+let filtroRevision = '';   // '' o un estado de ESTADOS_REGISTRO
 function fechaRegADate(s) {
   const m = String(s || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
 }
 // Estado del registro en el flujo, con el mismo nombre en todas las vistas (orden del flujo):
+// Es la única lista: la usan el filtro, el indicador, los títulos de la tabla y la celda de cada registro.
 const ESTADOS_REGISTRO = [
-  { k: 'unidad',    texto: 'Pendiente de la unidad',             filtro: '🕓 Pendiente de la unidad' },
-  { k: 'observado', texto: 'Observado: pendiente de corrección', filtro: '🔴 Observado: pendiente de corrección' },
-  { k: 'organo',    texto: 'Pendiente del órgano',               filtro: '🟡 Pendiente del órgano' },
-  { k: 'ogame',     texto: 'Pendiente OGAME',                    filtro: '🟡 Pendiente OGAME' },
-  { k: 'validado',  texto: 'Validado por OGAME',                 filtro: '🟢 Validado por OGAME' },
-  { k: 'concluida', texto: 'Hitos concluidos',                   filtro: '✅ Hitos concluidos' }
+  { k: 'unidad',    texto: 'Pendiente de la unidad', icono: '🕓', color: '#B4B2A9', ayuda: 'La unidad aún no registra en este corte' },
+  { k: 'observado', texto: 'Devuelto a la unidad',   icono: '🔴', color: '#D64545', ayuda: 'Con una observación que la unidad debe corregir' },
+  { k: 'organo',    texto: 'Pendiente del órgano',   icono: '🟡', color: '#EF9F27', ayuda: 'Registrado; falta la validación del órgano' },
+  { k: 'ogame',     texto: 'Pendiente de OGAME',     icono: '🔵', color: '#378ADD', ayuda: 'Validado por el órgano o sin órgano; falta la validación de OGAME' },
+  { k: 'validado',  texto: 'Validado por OGAME',     icono: '🟢', color: '#639922', ayuda: 'Listo para publicarse con el corte' },
+  { k: 'concluida', texto: 'Hitos concluidos',       icono: '✅', color: '#9DB8A0', ayuda: 'Todos sus hitos están cumplidos: no se reportan y quedan con lo publicado' }
 ];
 function textoEstadoRegistro(k) { return (ESTADOS_REGISTRO.find(e => e.k === k) || {}).texto || ''; }
 // Todos los hitos vigentes de la intervención figuran «Cumplido» en lo publicado
@@ -2509,17 +2470,12 @@ function estadoRegistro(i) {
   if (est.validadoOgame) return 'validado';
   return est.estadoVal === 'Validado' ? 'ogame' : 'organo';
 }
-// Tramo del indicador (observadas y pendientes de la unidad van juntas)
-function estadoRevision(i) {
-  const e = estadoRegistro(i);
-  return e === 'observado' ? 'unidad' : e === 'validado' ? 'validada' : e;   // 'concluida' fuera de los tramos
-}
 function renderIndicadorRevision(lista) {
   const box = document.getElementById('indicador-revision');
   if (!box) return;
   if (!(esEdicion() || esValidacion() || esOgame())) { box.classList.remove('visible'); box.innerHTML = ''; return; }
-  const n = { unidad: 0, organo: 0, ogame: 0, validada: 0, concluida: 0 };
-  lista.forEach(i => { n[estadoRevision(i)]++; });
+  const n = {}; ESTADOS_REGISTRO.forEach(e => { n[e.k] = 0; });
+  lista.forEach(i => { n[estadoRegistro(i)]++; });
   const total = lista.length;
   const c = corteActual(periodicidadActiva);
   const per = `${periodicidadActiva}${c ? ' · periodo desde ' + c.apertura : ''}`;
@@ -2527,17 +2483,17 @@ function renderIndicadorRevision(lista) {
   box.classList.toggle('filtrando', !!filtroRevision);
   box.innerHTML = barraCorteHTML() + `
     <div class="irev-cab">
-      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · ${total - n.concluida} ${total - n.concluida === 1 ? 'registro' : 'registros'}${n.concluida ? ` <span title="Todos sus hitos de seguimiento están cumplidos: no se reportan y quedan con lo publicado">· ✅ ${n.concluida} con hitos concluidos (no se reportan)</span>` : ''}</span>
-      <span>${filtroRevision ? `<button class="irev-item" style="display:inline;padding:0 4px;color:var(--azul)" onclick="setFiltroRevision('')">Quitar filtro ✕</button>` : 'Clic en un tramo para filtrar'}</span>
+      <span><strong style="color:var(--texto)">Avance de la revisión</strong> · ${esc(per)} · ${total - n.concluida} ${total - n.concluida === 1 ? 'registro' : 'registros'} por reportar en el corte</span>
+      <span>${filtroRevision ? `<button class="irev-item" style="display:inline;padding:0 4px;color:var(--azul)" onclick="setFiltroRevision('')">Quitar filtro ✕</button>` : 'Clic en un estado para filtrar'}</span>
     </div>
     <div class="irev-barra">
-      ${TRAMOS_REVISION.filter(t => n[t.k]).map(t =>
-        `<span class="${filtroRevision === t.k ? 'on' : ''}" style="flex:${n[t.k]};background:${t.color}" title="${t.label}: ${n[t.k]}" onclick="setFiltroRevision('${t.k}')"></span>`).join('')}
+      ${ESTADOS_REGISTRO.filter(t => t.k !== 'concluida' && n[t.k]).map(t =>
+        `<span class="${filtroRevision === t.k ? 'on' : ''}" style="flex:${n[t.k]};background:${t.color}" title="${t.texto}: ${n[t.k]}" onclick="setFiltroRevision('${t.k}')"></span>`).join('')}
     </div>
     <div class="irev-leyenda">
-      ${TRAMOS_REVISION.map(t =>
+      ${ESTADOS_REGISTRO.map(t =>
         `<button class="irev-item${filtroRevision === t.k ? ' on' : ''}" title="${t.ayuda}" onclick="setFiltroRevision('${t.k}')">
-           <span class="irev-dot" style="background:${t.color}"></span>${t.label} <b>${n[t.k]}</b></button>`).join('')}
+           <span class="irev-dot" style="background:${t.color}"></span>${t.texto} <b>${n[t.k]}</b></button>`).join('')}
     </div>`;
 }
 // Barra del corte del ciclo activo: apertura, plazo, estado y (OGAME) abrir / publicar
@@ -2619,7 +2575,24 @@ function limpiarFiltros() {
 }
 
 // ── RENDER TABLA ───────────────────────────────────────────────────────────────
+// Orden en la edición: primero lo que le toca a quien ingresa; al final, lo que ya no necesita atención.
+// Dentro de cada estado se mantiene el orden de siempre.
+const ORDEN_LISTA = {
+  edicion:    ['observado', 'unidad', 'organo', 'ogame', 'validado', 'concluida'],
+  validacion: ['organo', 'observado', 'unidad', 'ogame', 'validado', 'concluida'],
+  ogame:      ['ogame', 'organo', 'observado', 'unidad', 'validado', 'concluida']
+};
+function ordenarLista(lista) {
+  const o = ORDEN_LISTA[modoApp];
+  return o ? o.flatMap(e => lista.filter(i => estadoRegistro(i) === e)) : lista;
+}
+function tituloEstado(e, lista) {
+  const x = ESTADOS_REGISTRO.find(s => s.k === e), pueden = e === nivelVista() ? lista.filter(sePuedeMarcar) : [];
+  return `<tr class="fila-grupo"><td colspan="10"><div><span class="irev-dot" style="background:${x.color}"></span>${x.texto} <b>${lista.filter(i => estadoRegistro(i) === e).length}</b>
+    ${pueden.length ? `<label><input type="checkbox" ${pueden.every(i => marcadas.has(i.codigo)) ? 'checked' : ''} onchange="marcarTodas(this.checked)"> Seleccionar todas</label>` : ''}</div></td></tr>`;
+}
 function renderTabla() {
+  actualizarBarraLote();
   // Contadores dinámicos por tipo (agrupa todos los valores de i.tipo)
   const nTipo = {};
   filtradas.forEach(i => { const k = esTipoIntervencion(i.tipo) ? 'Intervenciones' : i.tipo; nTipo[k] = (nTipo[k] || 0) + 1; });
@@ -2632,7 +2605,7 @@ function renderTabla() {
     `<strong>${filtradas.length}</strong> registros &mdash; <strong>${totalHitos}</strong> hitos`;
 
   // Sin paginación: se muestran todas las intervenciones filtradas
-  const pagina = filtradas;
+  const pagina = ordenarLista(filtradas); let estadoAnt = '';
 
   const tbody = document.getElementById('tabla-body');
 
@@ -2643,6 +2616,7 @@ function renderTabla() {
 
   let html = '';
   pagina.forEach(interv => {
+    if (modoApp !== 'general' && estadoRegistro(interv) !== estadoAnt) { estadoAnt = estadoRegistro(interv); html += tituloEstado(estadoAnt, pagina); }
     const est = vistaInterv[interv.codigo] || {};
     const tieneRegistro = !!est.fechaReg;
 
@@ -2660,7 +2634,6 @@ function renderTabla() {
     const solicita = modoApp !== 'general' && puedeSolicitar(interv);
     const mostrarLapiz = !!accLapiz || solicita;
     const motivoLapiz = accLapiz ? bloqueoLapiz(interv, est, accLapiz) : '';
-    const accFila = accionesFila(interv);
 
     const hitosMostrar = hitosVisibles(interv);
     const nHitos = hitosMostrar.length;
@@ -2697,83 +2670,10 @@ function renderTabla() {
         ${pieFecha}
       </div>`;
 
-    // celda independiente de validación (solo en modo validación)
-    const estadoValActual = est.estadoVal || 'Pendiente';
-    const obsActual       = est.observacion || '';
-    const validadoOgame   = est.validadoOgame || false;
-
-    // Hitos con fecha incoherente: bloquean la validación del órgano y el visto bueno OGAME
-    // Registro de un corte anterior: no se valida; la unidad debe registrarlo para el corte actual
-    const anterior = tieneRegistro && registroAnteriorAlCorte(interv.codigo, est);
-    const regCorte = tieneRegistro && !anterior;
-    const htmlAnterior = `<span style="font-size:11px;color:var(--gris-texto)">🕓 Pendiente de la unidad<br><span style="font-size:10.5px">Sin registro del corte · último: ${esc(est.fechaReg || '')} (${est.validadoOgame ? 'validado' : 'no validado'})</span></span>`;
-    const nIncoh = (regCorte && (esValidacion() || esOgame())) ? hitosIncoherentes(interv).length : 0;
-    const eReg = (esEdicion() || esValidacion() || esOgame()) ? estadoRegistro(interv) : '';
-    const htmlConcluida = `<span style="font-size:11px;color:var(--gris-texto)">✅ Hitos concluidos<br><span style="font-size:10.5px;font-style:italic">Todos sus hitos de seguimiento están cumplidos: no se reporta</span></span>`;
-    const colValidacion = esValidacion()
-      ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
-          ${concl ? htmlConcluida
-            : regCorte && est.validadoOgame
-            ? `<span style="font-size:11.5px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
-            : regCorte && !corteCerrado(cicloDe(interv)) && accFila.n1
-            ? `<div class="val-selector">
-                 <select class="val-select ${estadoValActual.toLowerCase()}${cambiosPendientes[interv.codigo] ? ' sin-guardar' : ''}"
-                         onchange="cambiarEstadoVal('${esc(interv.codigo)}', this)">
-                   <option value="Pendiente"  ${estadoValActual==='Pendiente'  ? 'selected':''}>🟡 Pendiente</option>
-                   <option value="Observado"  ${estadoValActual==='Observado'  ? 'selected':''}>🔴 Observado</option>
-                   <option value="Validado"   ${estadoValActual==='Validado'   ? 'selected':''}>🟢 Validado</option>
-                 </select>
-                 ${nIncoh ? `<div class="val-bloqueo">⚠ Corrige ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'} para validar</div>` : ''}
-                 <button class="val-obs-btn" onclick="abrirObsModal('${esc(interv.codigo)}')">
-                   ✎ Registrar observación
-                 </button>
-                 ${obsActual ? `<div class="val-obs-texto">${esc(obsActual)}</div>` : ''}
-                 ${!cambiosPendientes[interv.codigo] && (eReg === 'observado' || eReg === 'ogame') ? `<div style="font-size:11px;color:var(--gris-texto);font-style:italic;margin-top:4px">${eReg === 'observado' ? 'Devuelto a la unidad: pendiente de corrección' : 'Pendiente OGAME'}</div>` : ''}
-                 ${cambiosPendientes[interv.codigo] ? `<div class="val-sin-guardar">● Sin guardar</div>` : ''}
-               </div>`
-            : anterior ? htmlAnterior
-            : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
-        </td>`
-      : '';
-
-    // celda OGAME: checkbox de validación OGAME (solo en modo ogame)
-    const estOgame = esOgame() ? estadoOgame(interv.codigo, est) : '';
-    const colOgame = esOgame()
-      ? `<td class="col-val-filtro" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">
-          ${concl ? htmlConcluida
-            : regCorte
-            ? `<div class="val-selector">
-                 <div style="margin-bottom:6px;font-size:11px;color:var(--gris-texto)">Órgano: ${interv.sinOrgano
-                   ? `<strong style="color:var(--gris-texto);font-weight:600">no aplica</strong>`
-                   : `<strong style="color:${estadoValActual==='Validado'?'var(--verde)':estadoValActual==='Observado'?'var(--rojo)':'#8a6200'}">${estadoValActual==='Validado'?'🟢':estadoValActual==='Observado'?'🔴':'🟡'} ${estadoValActual}</strong>`}</div>
-                 ${obsActual ? `<div class="val-obs-texto" style="margin-bottom:8px">${esc(obsActual)}</div>` : ''}
-                 ${((estOgame === 'validado' || estOgame === 'pendiente') && !corteCerrado(cicloDe(interv)) && accFila.n2)
-                   ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:700;color:${validadoOgame?'var(--verde)':'#8a6200'}">
-                   <input type="checkbox" ${validadoOgame?'checked':''}
-                          onchange="toggleValidacionOgame('${esc(interv.codigo)}', this)"
-                          style="width:15px;height:15px;accent-color:var(--verde);cursor:pointer">
-                   ${validadoOgame ? '✓ Validado por OGAME' : 'Pendiente OGAME'}
-                 </label>
-                 ${(nIncoh && !validadoOgame) ? `<div class="val-bloqueo">⚠ Corrige ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'} para validar</div>` : ''}`
-                   : estOgame === 'publicado'
-                     ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
-                     : estOgame === 'validado'
-                       ? `<span style="font-size:12px;font-weight:700;color:var(--verde)">🟢 Validado por OGAME</span>`
-                       : estOgame === 'corregir'
-                         ? `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Devuelto a la unidad: pendiente de corrección</span>`
-                         : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente del órgano</span>`}
-               </div>`
-            : anterior ? htmlAnterior
-            : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
-        </td>`
-      : '';
-
-    const esPendienteVal  = regCorte && estadoValActual !== 'Validado';
-    const esPendienteOgame= estOgame === 'pendiente';
-    const esPendiente     = (esValidacion() && esPendienteVal) || (esOgame() && esPendienteOgame);
-
+    const colEstado = editando
+      ? `<td class="${esEdicion() ? 'col-val-edicion' : 'col-val-filtro'}" rowspan="${Math.max(nHitos, 1)}" style="display:none;text-align:center;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1">${celdaValidacion(interv, est)}</td>` : '';
     html += `
-    <tr class="fila-intervencion${esPendiente ? ' fila-pendiente-val' : ''}">
+    <tr class="fila-intervencion${tocaValidar(interv) ? ' fila-pendiente-val' : ''}">
       <td class="col-resalte" rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;text-align:center;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding-top:12px">
         ${colActualizado}
       </td>
@@ -2789,15 +2689,7 @@ function renderTabla() {
         ${interv.relevancia ? `<div style="margin-top:7px;font-size:11px;color:var(--texto-2);display:flex;align-items:flex-start;gap:5px;line-height:1.35">🎯 <span>${esc(interv.relevancia)}</span></div>` : ''}
         ${(interv.priorizadas || []).length ? `<div class="incluida-en"><span class="incluida-en-label">Incluida en:</span>${interv.priorizadas.map(p => `<div class="incluida-en-item">• ${esc(p)}</div>`).join('')}</div>` : ''}
       </td>
-      ${colValidacion}
-      ${colOgame}
-      ${esEdicion() ? `<td class="col-val-edicion" rowspan="${Math.max(nHitos, 1)}" style="display:none;vertical-align:top;padding:10px 8px;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;text-align:center">
-        ${concl ? htmlConcluida
-          : eReg !== 'unidad'
-          ? `<div style="font-size:13px;margin-bottom:6px">${eReg === 'validado' ? '🟢' : eReg === 'observado' ? '🔴' : '🟡'} <strong>${esc(textoEstadoRegistro(eReg))}</strong></div>
-             ${(eReg === 'observado' && est.observacion) ? `<div style="font-size:11px;color:#6B7280;font-style:italic;text-align:left;border-left:2px solid #D97706;padding-left:6px;line-height:1.4">${esc(est.observacion)}</div>` : ''}`
-          : `<span style="font-size:11px;color:var(--gris-texto);font-style:italic">Pendiente de la unidad</span>`}
-      </td>` : ''}
+      ${colEstado}
       ${(esValidacion() || esEdicion() || esOgame()) ? '' : `<td class="col-responsable" rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.organo)}</td>`}
       <td rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px;font-size:12px;color:var(--texto-2)">${esc(interv.area) || "—"}</td>
       <td rowspan="${Math.max(nHitos, 1)}" style="vertical-align:top;border-right:1px solid #E5E7EB;border-bottom:2px solid #CBD5E1;padding:10px 12px">
@@ -3106,32 +2998,6 @@ function abrirModal(codigo) {
   if (solicita) prepararSolicitud(intervModal);
   pestanaEdicion(reporta ? 'reporte' : 'solicitud');
 
-  // Sección de validación: visible solo en modo validación
-  const secVal = document.getElementById('seccion-validacion');
-  const chkVal = document.getElementById('m-validado');
-  const lblVal = document.getElementById('m-validado-label');
-  chkVal.disabled = false;
-  if (accionModal === 'n1') {
-    secVal.style.display = 'block';
-    const est0 = vistaInterv[codigo] || {};
-    chkVal.checked = est0.estadoVal === 'Validado';
-    lblVal.textContent = 'Validar este registro (pasa a revisión de OGAME para su publicación)';
-  } else if (accionModal === 'n2') {
-    // OGAME: visto bueno final. Solo habilitado si el órgano ya validó.
-    secVal.style.display = 'block';
-    const est0 = vistaInterv[codigo] || {};
-    const st = estadoOgame(codigo, est0);
-    chkVal.checked = est0.validadoOgame === true;
-    chkVal.disabled = (st === 'sin' || st === 'espera' || st === 'corregir');
-    lblVal.textContent = chkVal.disabled
-      ? 'Visto bueno OGAME (disponible cuando el órgano valide este registro)'
-      : 'Visto bueno OGAME (se publica al publicar el corte)';
-  } else {
-    secVal.style.display = 'none';
-    chkVal.checked = false;
-    lblVal.textContent = 'Validar este registro (pasa a revisión de OGAME para su publicación)';
-  }
-
   const est = vistaInterv[codigo] || {};
 
   document.getElementById('modal-titulo').textContent = intervModal.nombre;
@@ -3200,6 +3066,7 @@ function abrirModal(codigo) {
     </tr>`;
   }).join('');
 
+  prepararBotonesEdicion();
   document.getElementById('modal-overlay').classList.add('activo');
   if (reporta) document.getElementById('m-estado').focus();
 }
@@ -3692,145 +3559,88 @@ async function enviarAlta(btn) {
 
 // ── VALIDACIÓN DE TRES ESTADOS ──────────────────────────────────────────────
 
-function actualizarClaseSelect(sel) {
-  sel.className = 'val-select ' + sel.value.toLowerCase();
+// ── VALIDAR Y DEVOLVER (igual para el órgano y para OGAME) ─────────────────────
+// Lo que le toca al nivel de quien ingresa se valida de una en una o marcando varias; se devuelve de una en una,
+// porque cada devolución lleva su observación. Todo se guarda al momento, en segundo plano.
+const marcadas = new Set(), enviando = new Set();
+const nivelVista = () => esValidacion() ? 'organo' : esOgame() ? 'ogame' : '';
+const accionNivel = () => esOgame() ? 'validarOgame' : 'validarOrgano';
+function puedeNivel(i) { const a = accionesFila(i); return !corteCerrado(cicloDe(i)) && (esValidacion() ? a.n1 : esOgame() ? a.n2 : false); }
+// Espera la validación de quien ingresa
+function tocaValidar(i) { return !!nivelVista() && estadoRegistro(i) === nivelVista() && puedeNivel(i) && !enviando.has(i.codigo); }
+function sePuedeMarcar(i) { return tocaValidar(i) && !hitosIncoherentes(i).length; }
+// Ya la validó este nivel y el siguiente todavía no la toma
+function sePuedeRetirar(i) {
+  return puedeNivel(i) && !enviando.has(i.codigo) && !!(prevInterv[i.codigo] || {}).delCorte && estadoRegistro(i) === (esOgame() ? 'validado' : 'ogame');
 }
 
-// ── GUARDADO POR LOTES ─────────────────────────────────────────────────────
-// Los cambios de estado de validación y de observación NO se envían al
-// momento: se acumulan aquí y se envían todos juntos con "Guardar cambios".
-// { codigo → { estadoVal, observacion, original: { estadoVal, observacion } } }
-let cambiosPendientes = {};
-
-function registrarPendiente(codigo, campos) {
-  prevInterv[codigo] = prevInterv[codigo] || {};
-  const actual = prevInterv[codigo];
-  if (!cambiosPendientes[codigo]) {
-    cambiosPendientes[codigo] = {
-      original: {
-        estadoVal:   actual.estadoVal || 'Pendiente',
-        observacion: actual.observacion || ''
-      }
-    };
-  }
-  Object.assign(actual, campos);
-  vistaInterv[codigo] = actual;
-
-  const p = cambiosPendientes[codigo];
-  p.estadoVal   = actual.estadoVal || 'Pendiente';
-  p.observacion = actual.observacion || '';
-  // Si volvió a como estaba, deja de contar como cambio
-  if (p.estadoVal === p.original.estadoVal && p.observacion === p.original.observacion) {
-    delete cambiosPendientes[codigo];
-  }
-  actualizarBarraLote();
+function celdaValidacion(i, est) {
+  const e = estadoRegistro(i), cod = esc(i.codigo), x = ESTADOS_REGISTRO.find(s => s.k === e), n = tocaValidar(i) ? hitosIncoherentes(i).length : 0;
+  const nota = e === 'concluida' ? 'Todos sus hitos están cumplidos: no se reporta'
+    : e === 'unidad' && !esEdicion() && est.fechaReg ? `Último registro: ${esc(est.fechaReg)}`
+    : e === 'ogame' && i.sinOrgano && !esEdicion() ? 'Sin órgano validador: pasa directo a OGAME' : '';
+  return `<div class="val-celda">
+    <div class="val-estado"><span class="irev-dot" style="background:${x.color}"></span>${esc(x.texto)}</div>
+    ${nota ? `<div class="val-nota">${nota}</div>` : ''}
+    ${e === 'observado' && est.observacion ? `<div class="val-obs-texto">${esc(est.observacion)}</div>` : ''}
+    ${enviando.has(i.codigo) ? '<div class="val-nota">Enviando…</div>' : ''}
+    ${tocaValidar(i) ? `<label class="val-marca${n ? ' no' : ''}"><input type="checkbox" ${marcadas.has(i.codigo) ? 'checked' : ''} ${n ? 'disabled' : ''} onchange="marcarFila('${cod}', this.checked)"> Seleccionar</label>
+      <button class="val-btn si" ${n ? 'disabled' : ''} onclick="validarFilas(['${cod}'])">✓ Validar</button>
+      <button class="val-btn" onclick="abrirDevolver('${cod}')" title="Devolver a la unidad con una observación">↩ Devolver</button>
+      ${n ? `<div class="val-bloqueo">⚠ Corrige ${n === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + n + ' hitos'} para validar</div>` : ''}` : ''}
+    ${sePuedeRetirar(i) ? `<button class="val-retirar" onclick="retirarValidacion('${cod}')">Retirar validación</button>` : ''}
+  </div>`;
 }
 
+function marcarFila(cod, si) { if (si) marcadas.add(cod); else marcadas.delete(cod); renderTabla(); }
+function marcarTodas(si) { filtradas.filter(sePuedeMarcar).forEach(i => si ? marcadas.add(i.codigo) : marcadas.delete(i.codigo)); renderTabla(); }
+function quitarSeleccion() { marcadas.clear(); renderTabla(); }
+// Solo cuenta lo marcado que está a la vista: nada se valida sin verse
+function marcadasVisibles() { return filtradas.filter(i => marcadas.has(i.codigo) && sePuedeMarcar(i)).map(i => i.codigo); }
 function actualizarBarraLote() {
-  const n   = Object.keys(cambiosPendientes).length;
-  const bar = document.getElementById('lote-bar');
-  document.getElementById('lote-contador').innerHTML =
-    `<strong>${n}</strong> ${n === 1 ? 'cambio sin guardar' : 'cambios sin guardar'}`;
-  bar.classList.toggle('visible', n > 0);
+  const n = marcadasVisibles().length;
+  document.getElementById('lote-contador').innerHTML = `<strong>${n}</strong> ${n === 1 ? 'seleccionada' : 'seleccionadas'}`;
+  document.getElementById('lote-bar').classList.toggle('visible', n > 0);
 }
 
-function descartarCambiosLote() {
-  const n = Object.keys(cambiosPendientes).length;
-  if (!n) return;
-  if (!confirm(`¿Descartar ${n} ${n === 1 ? 'cambio' : 'cambios'} sin guardar?`)) return;
-  Object.keys(cambiosPendientes).forEach(codigo => {
-    Object.assign(prevInterv[codigo], cambiosPendientes[codigo].original);
-    vistaInterv[codigo] = prevInterv[codigo];
-  });
-  cambiosPendientes = {};
-  actualizarBarraLote();
+function enviarValidacion(items, rotulo, exito, corregir) {
+  items.forEach(x => { enviando.add(x.cod); marcadas.delete(x.cod); });
   renderTabla();
+  enviarEnSegundoPlano(rotulo, { accion: accionNivel(), items }, () => exito,
+    { corregir, alCambiar: () => { items.forEach(x => enviando.delete(x.cod)); renderTabla(); } });
+}
+const nombreDe = cod => intervenciones.find(i => i.codigo === cod)?.nombre || cod;
+function validarFilas(cods) {
+  if (!cods.length) return;
+  if (cods.length > 1 && !confirm(`Se validarán ${cods.length} registros tal como están. ¿Continuar?`)) return;
+  enviarValidacion(cods.map(cod => ({ cod, decision: 'Validado', validar: true })), 'Validar · ' + (cods.length > 1 ? cods.length + ' registros' : nombreDe(cods[0])),
+    cods.length > 1 ? `Validados: ${cods.length}` : 'Validado');
+}
+function retirarValidacion(cod) {
+  if (!confirm('El registro vuelve a quedar pendiente de tu validación. ¿Continuar?')) return;
+  enviarValidacion([{ cod, decision: 'Pendiente', validar: false }], 'Retirar validación · ' + nombreDe(cod), 'Validación retirada');
 }
 
-async function guardarCambiosLote() {
-  const codigos = Object.keys(cambiosPendientes);
-  if (!codigos.length) return;
-  const falta = codigos.find(c => cambiosPendientes[c].estadoVal === 'Observado' && !cambiosPendientes[c].observacion);
-  if (falta) { mostrarToast(`Escribe la observación de ${falta}.`, 'error'); abrirObsModal(falta); return; }
-  const btnG = document.getElementById('lote-btn-guardar');
-  const btnD = document.getElementById('lote-btn-descartar');
-  btnG.disabled = true; btnD.disabled = true;
-  btnG.textContent = 'Guardando…';
-
-  const items = codigos.map(cod => ({ cod, decision: cambiosPendientes[cod].estadoVal, observacion: cambiosPendientes[cod].observacion }));
-  try {
-    const data = await guardar({ accion: 'validarOrgano', items });
-    if (!data.resultados) throw new Error(data.mensaje || 'No se pudo guardar');
-    const malos = data.resultados.filter(x => !x.ok), n = data.resultados.length - malos.length;
-    if (malos.length) mostrarToast(`${n} guardados. No se guardaron ${malos.length}: ${malos.map(x => x.cod + ' (' + x.mensaje + ')').join(' · ')}`, 'error');
-    else mostrarToast(`${n} ${n === 1 ? 'cambio guardado' : 'cambios guardados'}`, 'exito');
-  } catch (e) {
-    mostrarToast('No se guardó nada: ' + e.message, 'error');
-  } finally {
-    btnG.disabled = false; btnD.disabled = false;
-    btnG.textContent = 'Guardar cambios';
-    actualizarBarraLote();
-  }
-}
-
-// Aviso del navegador si se intenta salir con cambios sin guardar
-window.addEventListener('beforeunload', e => {
-  if (Object.keys(cambiosPendientes).length) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-});
-
-// Acceso rápido: solo marca el cambio (se guarda con "Guardar cambios")
-function cambiarEstadoVal(codigo, sel) {
-  if ((vistaInterv[codigo] || {}).validadoOgame) {
-    sel.value = (vistaInterv[codigo] || {}).estadoVal || 'Validado';
-    mostrarToast('Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.', 'error');
-    return;
-  }
-  if (sel.value === 'Validado') {
-    const aviso = avisoIncoherentes(intervenciones.find(i => i.codigo === codigo));
-    if (aviso) {
-      sel.value = (vistaInterv[codigo] || {}).estadoVal || 'Pendiente';
-      mostrarToast(aviso + ' Usa el lápiz para corregirlas o márcalo «Observado».', 'error');
-      return;
-    }
-  }
-  actualizarClaseSelect(sel);
-  registrarPendiente(codigo, sel.value === 'Observado' ? { estadoVal: 'Observado' } : { estadoVal: sel.value, observacion: '' });
-  renderTabla();
-  if (sel.value === 'Observado' && !(prevInterv[codigo] || {}).observacion) abrirObsModal(codigo);   // observar exige decir qué corregir
-}
-
-let _obsCodigoActual = '';
-
-function abrirObsModal(codigo) {
-  _obsCodigoActual = codigo;
-  const obs    = (prevInterv[codigo] || {}).observacion || '';
-  const nombre = intervenciones.find(i => i.codigo === codigo)?.nombre || codigo;
-  document.getElementById('obs-modal-titulo').textContent =
-    'Observación — ' + nombre.slice(0, 55) + (nombre.length > 55 ? '…' : '');
-  document.getElementById('obs-textarea').value = obs;
+let devolverCod = '';
+function abrirDevolver(cod, texto, error) {
+  devolverCod = cod;
+  document.getElementById('obs-modal-titulo').textContent = 'Devolver a la unidad · ' + (nombreDe(cod).length > 80 ? nombreDe(cod).slice(0, 78) + '…' : nombreDe(cod));
+  document.getElementById('obs-textarea').value = texto || '';
+  document.getElementById('obs-error').textContent = error || '';
   document.getElementById('obs-overlay').classList.add('activo');
   setTimeout(() => document.getElementById('obs-textarea').focus(), 100);
 }
-
-function cerrarObsModal() {
-  document.getElementById('obs-overlay').classList.remove('activo');
-  _obsCodigoActual = '';
-}
-
-// Observación: solo marca el cambio (se guarda con "Guardar cambios")
-function guardarObservacion() {
-  const codigo = _obsCodigoActual;
-  const texto  = document.getElementById('obs-textarea').value.trim();
-  registrarPendiente(codigo, texto ? { estadoVal: 'Observado', observacion: texto } : { observacion: '' });
+function cerrarObsModal() { document.getElementById('obs-overlay').classList.remove('activo'); devolverCod = ''; }
+function confirmarDevolver() {
+  const cod = devolverCod, observacion = document.getElementById('obs-textarea').value.trim();
+  if (observacion.length < 5) { document.getElementById('obs-error').textContent = 'Escribe la observación para la unidad.'; return; }
   cerrarObsModal();
-  renderTabla();
+  if (document.getElementById('modal-overlay').classList.contains('activo')) cerrarModal();
+  enviarValidacion([{ cod, decision: 'Observado', observacion }], 'Devolver a la unidad · ' + nombreDe(cod), 'Devuelto a la unidad', err => abrirDevolver(cod, observacion, err));
 }
 
 // ── CORTES ──────────────────────────────────────────────────────────────────────
-// Un corte por ciclo. El visto bueno OGAME no publica: se publica todo junto con «Publicar corte».
+// Un corte por ciclo. La validación de OGAME no publica: se publica todo junto con «Publicar corte».
 let cortes = null;   // { Mensual: { actual, ultimoPublicado }, Quincenal: {...} }
 function cicloDe(i) { return i.ciclo; }
 function cicloActivo() { return periodicidadActiva; }
@@ -3852,14 +3662,14 @@ function bloqueoLapiz(interv, est, acc) {
   // Edición por etapa (con corte abierto): cada nivel edita mientras el siguiente no haya validado
   const delCorte = tiene && !!corteAbierto(ciclo) && !registroAnteriorAlCorte(interv.codigo, est);
   if (acc === 'registrar') {
-    if (delCorte && !interv.sinOrgano && est.estadoVal === 'Validado') return 'Validado por el órgano: para corregirlo, el órgano debe observarlo.';
-    if (delCorte && interv.sinOrgano && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
+    if (delCorte && !interv.sinOrgano && est.estadoVal === 'Validado') return 'Validado por el órgano: para corregirlo, el órgano debe devolverlo o retirar su validación.';
+    if (delCorte && interv.sinOrgano && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su validación.';
     return '';
   }
   if (!tiene || registroAnteriorAlCorte(interv.codigo, est)) return 'Pendiente de la unidad: no tiene registro del corte; la unidad debe registrarlo primero.';
-  if (acc === 'n2' && !interv.sinOrgano && est.estadoVal === 'Observado') return 'Observado por el órgano: devuelto a la unidad, pendiente de corrección.';
+  if (est.estadoVal === 'Observado') return 'Devuelto a la unidad: pendiente de su corrección.';
   if (acc === 'n2' && !interv.sinOrgano && (est.estadoVal || '') !== 'Validado') return 'Pendiente del órgano: OGAME podrá editar y validar cuando el órgano lo valide.';
-  if (acc === 'n1' && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
+  if (acc === 'n1' && est.validadoOgame) return 'Validado por OGAME: para corregirlo, OGAME debe retirar su validación.';
   return '';
 }
 function fechaISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -3869,7 +3679,7 @@ function diasHasta(d) { const h = new Date(); h.setHours(0, 0, 0, 0); return Mat
 // Intervenciones vigentes del ciclo (todas, sin filtros del usuario) por estado de revisión
 function resumenCiclo(ciclo) {
   const n = { unidad: 0, organo: 0, ogame: 0, validada: 0, concluida: 0, total: 0 };
-  intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => { n[estadoRevision(i)]++; n.total++; });
+  intervenciones.filter(i => cicloDe(i) === ciclo).forEach(i => { const e = estadoRegistro(i); n[e === 'observado' ? 'unidad' : e === 'validado' ? 'validada' : e]++; n.total++; });
   return n;
 }
 
@@ -3968,43 +3778,6 @@ function renderAvisoCortePublico() {
   box.innerHTML = ver ? '✓ Información publicada · ' + partes.join(' · ') : '';
 }
 
-// Estado de una intervención para la vista OGAME:
-//   'sin' → nunca reportada · 'anterior' → sin registro del corte abierto · 'publicado' → sin corte abierto
-//   'espera' → falta el órgano · 'corregir' → observada, vuelve a la unidad · 'pendiente' → le toca a OGAME · 'validado'
-function estadoOgame(codigo, est) {
-  if (!est || !est.fechaReg) return 'sin';
-  if (!est.delCorte) return registroAnteriorAlCorte(codigo, est) ? 'anterior' : 'publicado';
-  return est.validadoOgame ? 'validado' : est.estadoVal === 'Observado' ? 'corregir' : est.estadoVal === 'Validado' ? 'pendiente' : 'espera';
-}
-
-async function toggleValidacionOgame(codigo, chk) {
-  const nuevoValor = chk.checked;
-  if (nuevoValor) {
-    const aviso = avisoIncoherentes(intervenciones.find(i => i.codigo === codigo));
-    if (aviso) {
-      chk.checked = false;
-      mostrarToast(aviso + ' Usa el lápiz para corregirlas.', 'error');
-      return;
-    }
-  }
-  chk.disabled = true;
-
-  try {
-    const data = await guardar({ accion: 'validarOgame', items: [{ cod: codigo, validar: nuevoValor }] });
-    if (data.ok) {
-      mostrarToast(nuevoValor ? 'Validado por OGAME ✓' : 'Visto bueno OGAME retirado', 'exito');
-    } else {
-      chk.checked = !nuevoValor;
-      mostrarToast(data.mensaje || 'No se pudo guardar. Intenta de nuevo.', 'error');
-    }
-  } catch (e) {
-    chk.checked = !nuevoValor;
-    mostrarToast(e.message, 'error');
-  } finally {
-    chk.disabled = false;
-  }
-}
-
 document.addEventListener('DOMContentLoaded', () => {
   const obsOverlay = document.getElementById('obs-overlay');
   if (obsOverlay) obsOverlay.addEventListener('click', e => {
@@ -4013,13 +3786,29 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ── GUARDAR ────────────────────────────────────────────────────────────────────
+// Quien registra guarda; quien valida, valida (con corrección si cambió algo) o devuelve
+const yaValidado = () => accionModal !== 'registrar' && estadoRegistro(intervModal) === (accionModal === 'n2' ? 'validado' : 'ogame');
+function contenidoEdicion() { return [...document.querySelectorAll('[data-vista="reporte"] textarea, [data-vista="reporte"] select')].map(x => x.value).join('|'); }
+let contenidoInicial = '';
+function rotularGuardar() {
+  const b = document.getElementById('btn-guardar'), cambio = contenidoEdicion() !== contenidoInicial, reg = accionModal === 'registrar';
+  b.textContent = reg ? 'Guardar registro' : yaValidado() ? 'Guardar corrección' : cambio ? '✓ Validar con corrección' : '✓ Validar';
+  b.classList.toggle('valida', !reg);
+  b.disabled = yaValidado() && !cambio;
+}
+function prepararBotonesEdicion() {
+  contenidoInicial = contenidoEdicion();
+  document.getElementById('btn-devolver').style.display = accionModal && accionModal !== 'registrar' && !yaValidado() ? '' : 'none';
+  rotularGuardar();
+}
+['input', 'change'].forEach(ev => document.getElementById('modal-overlay').addEventListener(ev, () => { if (intervModal && accionModal) rotularGuardar(); }));
 async function guardarRegistro() {
   if (!intervModal) return;
 
   const btn = document.getElementById('btn-guardar');
   btn.disabled = true;
-  btn.innerHTML = 'Guardando…';
-  const restaurar = () => { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Guardar registro'; };
+  btn.textContent = 'Guardando…';
+  const restaurar = () => { if (intervModal) rotularGuardar(); };
 
   // recoger datos del modal
   const hitos = [];
@@ -4083,23 +3872,21 @@ async function guardarRegistro() {
   }
 
   const cod = intervModal.codigo, estado = document.getElementById('m-estado').value.trim();
-  const marcado = document.getElementById('m-validado').checked, est = prevInterv[cod] || {};
   if (!estado) {
     mostrarToast('Escribe el estado situacional.', 'error');
     document.getElementById('m-estado').focus();
     restaurar();
     return;
   }
-  const payload = accionModal === 'n2' ? { accion: 'validarOgame', items: [{ cod, validar: marcado, estado, hitos }] }
-    : accionModal === 'n1' ? { accion: 'validarOrgano', items: [{ cod, decision: marcado ? 'Validado' : est.estadoVal === 'Observado' ? 'Observado' : 'Pendiente', observacion: marcado ? '' : est.observacion, estado, hitos }] }
+  const payload = accionModal !== 'registrar'
+    ? { accion: accionModal === 'n2' ? 'validarOgame' : 'validarOrgano', items: [{ cod, decision: 'Validado', validar: true, estado, hitos }] }
     : { accion: 'registrar', cod, estado, hitos };
 
   try {
     const data = await guardar(payload);
     if (data.ok) {
-      if (cambiosPendientes[cod]) { delete cambiosPendientes[cod]; aplicarDatos(base); aplicarFiltros(); }   // el lápiz ya guardó esta validación
       cerrarModal();
-      mostrarToast('Registro guardado correctamente', 'exito');
+      mostrarToast(payload.accion === 'registrar' ? 'Registro guardado correctamente' : 'Validado', 'exito');
     } else {
       mostrarToast(data.mensaje || 'No se pudo guardar. Intenta de nuevo.', 'error');
     }
@@ -4684,23 +4471,24 @@ document.addEventListener('click', e => {
 aplicarModo();
 cargarDatos();
 </script>
-<!-- MODAL OBSERVACIÓN (modo validación) -->
+<!-- DEVOLVER A LA UNIDAD (órgano y OGAME) -->
 <div class="obs-overlay" id="obs-overlay">
   <div class="obs-modal">
     <div class="obs-header">
-      <h3 id="obs-modal-titulo">Registrar observación</h3>
+      <h3 id="obs-modal-titulo">Devolver a la unidad</h3>
       <button onclick="cerrarObsModal()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:18px;line-height:1">✕</button>
     </div>
     <div class="obs-body">
-      <label style="font-size:12px;font-weight:700;color:var(--texto);display:block;margin-bottom:6px">Observación para el órgano responsable</label>
-      <textarea id="obs-textarea" rows="5"
+      <label style="font-size:12px;font-weight:700;color:var(--texto);display:block;margin-bottom:6px">Observación para la unidad *</label>
+      <textarea id="obs-textarea" rows="5" oninput="document.getElementById('obs-error').textContent=''"
                 style="width:100%;padding:10px;border:1.5px solid var(--gris-borde);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;box-sizing:border-box"
-                placeholder="Describe qué debe corregir o complementar el órgano…"></textarea>
+                placeholder="Qué debe corregir o completar. La unidad corrige y vuelve a enviar."></textarea>
+      <div class="corte-error" id="obs-error"></div>
     </div>
     <div class="obs-footer">
       <button class="btn-cancelar" onclick="cerrarObsModal()">Cancelar</button>
-      <button class="btn-guardar" onclick="guardarObservacion()">
-        Aceptar
+      <button class="btn-guardar" onclick="confirmarDevolver()">
+        Devolver
       </button>
     </div>
   </div>

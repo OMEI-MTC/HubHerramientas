@@ -22,7 +22,7 @@
  *   Bitácora · KPIs · Correos de alertas · Cat_Unidades · Cat_Tipos · Cat_Listas
  *
  * FLUJO DEL CORTE (igual en los dos ciclos)
- *   OGAME abre el corte → la unidad registra → el órgano valida u observa → OGAME da el visto bueno →
+ *   OGAME abre el corte → la unidad registra → el órgano valida o devuelve → OGAME valida o devuelve →
  *   OGAME publica el corte (todo validado).
  *   · Sin órgano (Cat_Unidades › Órgano = «-»): el registro pasa directo a OGAME.
  *   · Edición por etapa: la unidad edita hasta que valide el siguiente nivel; el órgano, hasta el visto
@@ -454,8 +454,8 @@ function accRegistrar_(u, d) {
   var corte = m.cortes[i.ciclo].abierto; if (!corte) return no_(sinCorte_(i.ciclo));
   var vig = m.vig[cod] || [], rep = m.rep[cod];
   if (!rep && concluida_(vig, m.pub)) return no_('Hitos concluidos: todos los hitos de esta intervención están cumplidos, no se reporta en este corte.');
-  if (rep && rep['Estado'] === E_VAL) return no_('Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.');
-  if (rep && rep['Estado'] === E_OG && !sinOrgano_(i.organo)) return no_('Este registro ya fue validado por el órgano: para corregirlo, el órgano debe observarlo.');
+  if (rep && rep['Estado'] === E_VAL) return no_('Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su validación.');
+  if (rep && rep['Estado'] === E_OG && !sinOrgano_(i.organo)) return no_('Este registro ya fue validado por el órgano: para corregirlo, el órgano debe devolverlo o retirar su validación.');
   if (!txt_(d.estado)) return no_('Escribe el estado situacional.');
   if ((err = hitosAjenos_(d.hitos, vig))) return no_(err);
   var hitos = hitosEfectivos_(vig, d.hitos, m.hrep[cod] || {}, m.pub);
@@ -501,10 +501,8 @@ function json_(s, def) { try { return s ? JSON.parse(s) : def; } catch (e) { ret
 function accValidarOrgano_(u, d) {
   return validar_(u, d, 'VALIDAR N1', function (m, i, rep, it) {
     if (sinOrgano_(i.organo)) return 'Esta intervención no tiene órgano validador: pasa directo a OGAME.';
-    if (rep['Estado'] === E_VAL) return 'Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su visto bueno.';
-    if (['Validado', 'Observado', 'Pendiente'].indexOf(it.decision) < 0) return 'Decisión no válida.';
-    if (it.decision === 'Observado' && !txt_(it.observacion)) return 'Escribe la observación.';
-    return '';
+    if (rep['Estado'] === E_VAL) return 'Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su validación.';
+    return errorDecision_(it);
   }, function (rep, it) {
     var ok = it.decision === 'Validado';
     rep['Estado'] = ok ? E_OG : it.decision === 'Observado' ? E_OBS : E_ORG;
@@ -513,16 +511,26 @@ function accValidarOrgano_(u, d) {
   }, 'Órgano');
 }
 
-// ── ACCIÓN: VISTO BUENO (OGAME) ────────────────────────────────────────────
-// d.items = [{ cod, validar: true | false, estado?, hitos? }]
+// ── ACCIÓN: VALIDAR (OGAME) ───────────────────────────────────────────────
+// Igual que el órgano: valida, devuelve a la unidad con una observación o retira su validación.
+// d.items = [{ cod, decision: 'Validado' | 'Observado' | 'Pendiente', observacion, estado?, hitos? }] · también acepta { cod, validar: true | false }
 function accValidarOgame_(u, d) {
-  return validar_(u, d, 'VALIDAR N2', function (m, i, rep) {
-    return rep['Estado'] === E_OG || rep['Estado'] === E_VAL ? ''
-      : rep['Estado'] === E_OBS ? 'El registro está observado: la unidad debe corregirlo.' : 'El órgano aún no valida este registro.';
+  (d.items || []).forEach(function (it) { if (it.decision === undefined) it.decision = it.validar ? 'Validado' : 'Pendiente'; });
+  return validar_(u, d, 'VALIDAR N2', function (m, i, rep, it) {
+    if (rep['Estado'] === E_OBS) return 'El registro está devuelto a la unidad: debe corregirlo.';
+    if (rep['Estado'] !== E_OG && rep['Estado'] !== E_VAL) return 'El órgano aún no valida este registro.';
+    return errorDecision_(it);
   }, function (rep, it) {
-    rep['Estado'] = it.validar ? E_VAL : E_OG;
-    rep['Validado por OGAME'] = it.validar ? u.usuario : ''; rep['Fecha de validación OGAME'] = it.validar ? ahora_() : '';
+    var ok = it.decision === 'Validado', dev = it.decision === 'Observado';
+    rep['Estado'] = ok ? E_VAL : dev ? E_OBS : E_OG;
+    rep['Observación'] = dev ? txt_(it.observacion) : '';
+    rep['Validado por OGAME'] = ok ? u.usuario : ''; rep['Fecha de validación OGAME'] = ok ? ahora_() : '';
+    if (dev) { rep['Validado por el órgano'] = ''; rep['Fecha de validación del órgano'] = ''; }   // corregido, vuelve a pasar por el órgano
   }, 'OGAME');
+}
+function errorDecision_(it) {
+  if (['Validado', 'Observado', 'Pendiente'].indexOf(it.decision) < 0) return 'Decisión no válida.';
+  return it.decision === 'Observado' && txt_(it.observacion).length < 5 ? 'Escribe la observación para la unidad.' : '';
 }
 function validar_(u, d, funcion, revisar, aplicar, nivel) {
   var items = d.items || []; if (!items.length) return no_('No hay registros por validar.');
@@ -532,7 +540,7 @@ function validar_(u, d, funcion, revisar, aplicar, nivel) {
     var err = permiso_(u, funcion, i, cod) || (!m.cortes[i.ciclo].abierto ? sinCorte_(i.ciclo) : '') ||
               (!rep ? 'La unidad aún no registra esta intervención en el corte.' : '') || revisar(m, i, rep, it);
     // Observar o retirar la validación no exige hitos coherentes; validar o cambiar contenido, sí
-    var valida = it.validar === true || it.decision === 'Validado', edita = it.estado !== undefined || (it.hitos && it.hitos.length);
+    var valida = it.decision === 'Validado', edita = it.estado !== undefined || (it.hitos && it.hitos.length);
     var c = null;
     if (!err && (valida || edita)) { c = corregir_(m, rep, it, nivel, u); err = c.error || ''; }
     if (err) { res.push({ cod: cod, ok: false, mensaje: err }); return; }
