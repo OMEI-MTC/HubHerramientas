@@ -275,6 +275,10 @@
   .btn-corte.primario { background:var(--azul); border-color:var(--azul); color:#fff; }
   .btn-corte[disabled] { opacity:.45; cursor:not-allowed; background:#fff; color:var(--gris-texto); border-color:#E5E7EB; }
   .irev-falta { font-size:11.5px; color:var(--gris-texto); }
+  .irev-falta.enlace { background:none; border:0; padding:4px; font-family:inherit; color:var(--azul); text-decoration:underline; cursor:pointer; }
+  .vista-corte { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 0 10px; font-size:12px; color:var(--gris-texto); }
+  .vista-corte label { display:flex; align-items:center; gap:8px; font-weight:700; color:var(--texto); }
+  .vista-corte select { width:auto; min-width:300px; max-width:100%; padding:6px 10px; border:1px solid #B9C6D8; border-radius:7px; background:#fff; color:var(--texto); font:inherit; font-weight:600; }
   .btn-lapiz.bloqueado { opacity:.3; cursor:not-allowed; }
   .btn-lapiz.bloqueado:hover { background:transparent; }
   #aviso-corte-publico { display:none; margin:0 0 14px; padding:9px 14px; border-radius:10px; background:#EEF7F1;
@@ -1506,6 +1510,7 @@ function entrarConHub(ciclo, silencioso) {
   modoApp = modo; periodicidadActiva = ciclo; usuarioActivo = hub.sesion.usuario;
   oficinaEdicion = (enRevision.find(i => normH(modo === 'validacion' ? i.vice : i.organo) === mia) || {})[modo === 'validacion' ? 'vice' : 'organo'] || hub.sesion.unidad;
   sessionStorage.setItem('hdrb_ciclo', ciclo);
+  iniciarVistaCorte();
   aplicarModo();
   aplicarFiltros();
   if (!silencioso) mostrarToast(`${modo === 'edicion' ? 'Edición' : modo === 'validacion' ? 'Validación' : 'Modo OGAME'} · ${rotuloCiclo(ciclo)}: ${modo === 'validacion' ? oficinaEdicion : usuarioActivo}`, 'exito');
@@ -1649,7 +1654,7 @@ function aplicarModo() {
       ? `<strong>Edición${per} — ${esc(usuarioActivo)}</strong> · editando solo las intervenciones de tu oficina`
       : modoApp === 'validacion'
       ? `<strong>Validación${per} — ${esc(oficinaEdicion)}</strong> · revisando y validando registros de tus órganos subordinados`
-      : `<strong>Modo OGAME${per} — ${esc(usuarioActivo)}</strong> · revisando y validando ${hubVeTodas() ? 'todas las intervenciones' : 'las intervenciones asignadas a ti y las sin asignar'}`;
+      : `<strong>Modo OGAME${per} — ${esc(usuarioActivo)}</strong> · revisando y validando ${hubVeTodas() ? 'todas las intervenciones' : `las intervenciones asignadas a ti${hub.sesion.sinAsig ? ' y las sin asignar' : ''}`}`;
     // En modo edición: fijar organoSeleccion a la oficina del usuario
     if (modoApp === 'edicion') {
       organoSeleccion.clear();
@@ -2150,8 +2155,8 @@ function aplicarFiltros() {
   const vHito       = document.getElementById('f-hito') ? document.getElementById('f-hito').value.trim().toLowerCase() : '';
 
   filtradas = intervenciones.filter(i => {
-    // En la edición: lo que está en el alcance del usuario, del ciclo elegido
-    if (modoApp !== 'general' && (!hubEnAlcance(i) || i.ciclo !== periodicidadActiva)) return false;
+    // En la edición: lo que está en el alcance del usuario, del ciclo elegido (quien gestiona el corte elige qué mirar)
+    if (modoApp !== 'general' && ((puedeVerCorte() ? !enVistaCorte(i, vistaCorte) : !hubEnAlcance(i)) || i.ciclo !== periodicidadActiva)) return false;
     if (vGrupo  && i.grupo !== vGrupo)  return false;
     if (vVice   && i.vice  !== vVice)   return false;
     if (organoSeleccion.size > 0 && !organoSeleccion.has(i.organo)) return false;
@@ -2190,7 +2195,7 @@ function aplicarFiltros() {
   renderAvisoCortePublico();
   renderIndicadorRevision(filtradas);
   if (filtroRevision && (esEdicion() || esValidacion() || esOgame())) {
-    filtradas = filtradas.filter(i => estadoRegistro(i) === filtroRevision);
+    filtradas = filtradas.filter(i => filtroRevision === 'faltan' ? falta(i) : estadoRegistro(i) === filtroRevision);
   }
 
   // Alertas de hitos: las tarjetas cuentan sobre la lista filtrada y, si hay una elegida, filtran por ella
@@ -2488,13 +2493,44 @@ function renderIndicadorRevision(lista) {
     </div>
     <div class="irev-barra">
       ${ESTADOS_REGISTRO.filter(t => t.k !== 'concluida' && n[t.k]).map(t =>
-        `<span class="${filtroRevision === t.k ? 'on' : ''}" style="flex:${n[t.k]};background:${t.color}" title="${t.texto}: ${n[t.k]}" onclick="setFiltroRevision('${t.k}')"></span>`).join('')}
+        `<span class="${filtroRevision === t.k || (filtroRevision === 'faltan' && t.k !== 'validado') ? 'on' : ''}" style="flex:${n[t.k]};background:${t.color}" title="${t.texto}: ${n[t.k]}" onclick="setFiltroRevision('${t.k}')"></span>`).join('')}
     </div>
     <div class="irev-leyenda">
       ${ESTADOS_REGISTRO.map(t =>
         `<button class="irev-item${filtroRevision === t.k ? ' on' : ''}" title="${t.ayuda}" onclick="setFiltroRevision('${t.k}')">
            <span class="irev-dot" style="background:${t.color}"></span>${t.texto} <b>${n[t.k]}</b></button>`).join('')}
     </div>`;
+}
+// ── QUÉ PARTE DEL CORTE SE MIRA («Gestionar corte») ───────────────────────────────
+// El corte es de todo el ciclo: quien lo gestiona puede mirar lo suyo, todo el corte o lo de cada responsable.
+// Solo cambia lo que se ve: registrar, validar y devolver siguen dentro del alcance de edición.
+let vistaCorte = '';   // 'mias' | 'todo' | 'sin' | usuario responsable (normalizado)
+const puedeVerCorte = () => esOgame() && hubTiene(cicloActivo(), 'GESTIONAR CORTE');
+const delCiclo = () => intervenciones.filter(i => cicloDe(i) === cicloActivo());
+function enVistaCorte(i, v) { return v === 'todo' || (v === 'mias' ? hubEnAlcance(i) : v === 'sin' ? !hubAsignado(i) : hubAsignado(i) === v); }
+// Al entrar: lo suyo, como siempre; todo el corte si su alcance ya lo cubre o si no tiene nada a su cargo
+function iniciarVistaCorte() {
+  const l = delCiclo(), n = l.filter(hubEnAlcance).length;
+  vistaCorte = puedeVerCorte() && (n === 0 || n === l.length) ? 'todo' : 'mias';
+}
+function cambiarVistaCorte(v) { vistaCorte = v; marcadas.clear(); aplicarFiltros(); }
+// «Faltan N» lleva a esas intervenciones, sean de quien sean
+function verFaltantes() { limpiarFiltros(); vistaCorte = 'todo'; filtroRevision = 'faltan'; aplicarFiltros(); }
+const falta = i => !['validado', 'concluida'].includes(estadoRegistro(i));
+function selectorVistaCorte() {
+  if (!puedeVerCorte()) return '';
+  const l = delCiclo(), abierto = corteAbierto(cicloActivo()), n = l.filter(hubEnAlcance).length;
+  const texto = (rotulo, v) => {
+    const x = l.filter(i => enVistaCorte(i, v)), p = x.filter(i => estadoRegistro(i) === 'ogame').length, f = x.filter(falta).length;
+    return `<option value="${esc(v)}" ${v === vistaCorte ? 'selected' : ''}>${esc(rotulo)} · ${x.length}${!abierto ? '' : f ? ` (faltan ${f}${p ? `, ${p} por validar` : ''})` : ' (completo)'}</option>`;
+  };
+  const resp = [...hub.valSet[cicloActivo()]].filter(k => k === vistaCorte || l.some(i => hubAsignado(i) === k)).sort();
+  const nombre = k => (l.find(i => hubAsignado(i) === k) || {}).respOgame || k;
+  const ajenas = l.some(i => enVistaCorte(i, vistaCorte) && !hubEnAlcance(i));
+  return `<div class="vista-corte"><label>Ver <select onchange="cambiarVistaCorte(this.value)">
+      ${n && n < l.length ? texto('A mi cargo', 'mias') : ''}${texto('Todo el corte', 'todo')}
+      <optgroup label="Por responsable">${resp.map(k => texto(nombre(k), k)).join('')}${l.some(i => !hubAsignado(i)) ? texto('Sin asignar', 'sin') : ''}</optgroup>
+    </select></label>${ajenas ? '<span>Las que no están a tu cargo se muestran solo para consulta</span>' : ''}</div>`;
 }
 // Barra del corte del ciclo activo: apertura, plazo, estado y (OGAME) abrir / publicar
 function barraCorteHTML() {
@@ -2524,14 +2560,15 @@ function barraCorteHTML() {
     if (abierto) {
       const n = resumenCiclo(ciclo);
       const faltan = n.unidad + n.organo + n.ogame;
-      pubBtn = `<span class="irev-falta">${faltan ? `Faltan ${faltan}: unidad ${n.unidad} · órgano ${n.organo} · OGAME ${n.ogame}` : 'Todo validado: listo para publicar'}</span>
-        <button class="btn-corte primario" id="btn-publicar-corte" ${faltan ? 'disabled title="Se habilita cuando todos los registros del ciclo estén reportados y validadas"' : ''} onclick="publicarCorte()">${faltan ? '🔒 ' : ''}Publicar corte</button>`;
+      const txtFaltan = `Faltan ${faltan}: unidad ${n.unidad} · órgano ${n.organo} · OGAME ${n.ogame}`;
+      pubBtn = `${!faltan ? '<span class="irev-falta">Todo validado: listo para publicar</span>' : puedeVerCorte() ? `<button class="irev-falta enlace" onclick="verFaltantes()" title="Ver las que faltan en todo el corte">${txtFaltan}</button>` : `<span class="irev-falta">${txtFaltan}</span>`}
+        <button class="btn-corte primario" id="btn-publicar-corte" ${faltan ? 'disabled title="Se habilita cuando todos los registros del ciclo estén reportados y validados"' : ''} onclick="publicarCorte()">${faltan ? '🔒 ' : ''}Publicar corte</button>`;
     }
     acciones = `${pubBtn}<button class="btn-corte" onclick="abrirDialogoCorte()">${abierto ? 'Corregir corte' : 'Abrir corte'}</button>`;
   }
   acciones = botonSolicitudes() + asignarBtn + acciones;
   if (acciones) acciones = `<span class="irev-acciones">${acciones}</span>`;
-  return `<div class="irev-corte">${txt}${acciones}</div>`;
+  return `<div class="irev-corte">${txt}${acciones}</div>${selectorVistaCorte()}`;
 }
 
 function setFiltroRevision(k) {
@@ -2584,12 +2621,14 @@ const ORDEN_LISTA = {
 };
 function ordenarLista(lista) {
   const o = ORDEN_LISTA[modoApp];
-  return o ? o.flatMap(e => lista.filter(i => estadoRegistro(i) === e)) : lista;
+  if (!o) return lista;
+  const toca = i => tocaValidar(i) || enviando.has(i.codigo) ? 0 : 1;   // en «Todo el corte», lo propio antes que lo ajeno
+  return o.flatMap(e => { const l = lista.filter(i => estadoRegistro(i) === e); return e === nivelVista() ? l.sort((a, b) => toca(a) - toca(b)) : l; });
 }
 function tituloEstado(e, lista) {
-  const x = ESTADOS_REGISTRO.find(s => s.k === e), pueden = e === nivelVista() ? lista.filter(sePuedeMarcar) : [];
-  return `<tr class="fila-grupo"><td colspan="10"><div><span class="irev-dot" style="background:${x.color}"></span>${x.texto} <b>${lista.filter(i => estadoRegistro(i) === e).length}</b>
-    ${pueden.length ? `<label><input type="checkbox" ${pueden.every(i => marcadas.has(i.codigo)) ? 'checked' : ''} onchange="marcarTodas(this.checked)"> Seleccionar todas</label>` : ''}</div></td></tr>`;
+  const x = ESTADOS_REGISTRO.find(s => s.k === e), pueden = e === nivelVista() ? lista.filter(sePuedeMarcar) : [], n = lista.filter(i => estadoRegistro(i) === e).length;
+  return `<tr class="fila-grupo"><td colspan="10"><div><span class="irev-dot" style="background:${x.color}"></span>${x.texto} <b>${n}</b>
+    ${pueden.length ? `<label><input type="checkbox" ${pueden.every(i => marcadas.has(i.codigo)) ? 'checked' : ''} onchange="marcarTodas(this.checked)"> ${pueden.length < n ? `Seleccionar ${pueden.length === 1 ? 'la que puedes' : 'las ' + pueden.length + ' que puedes'} validar` : 'Seleccionar todas'}</label>` : ''}</div></td></tr>`;
 }
 function renderTabla() {
   actualizarBarraLote();
@@ -3583,6 +3622,7 @@ function celdaValidacion(i, est) {
     <div class="val-estado"><span class="irev-dot" style="background:${x.color}"></span>${esc(x.texto)}</div>
     ${nota ? `<div class="val-nota">${nota}</div>` : ''}
     ${e === 'observado' && est.observacion ? `<div class="val-obs-texto">${esc(est.observacion)}</div>` : ''}
+    ${puedeVerCorte() ? `<div class="val-nota">${hubAsignado(i) ? 'Responsable: <b>' + esc(i.respOgame) + '</b>' : 'Sin responsable asignado'}</div>` : ''}
     ${enviando.has(i.codigo) ? '<div class="val-nota">Enviando…</div>' : ''}
     ${tocaValidar(i) ? `<label class="val-marca${n ? ' no' : ''}"><input type="checkbox" ${marcadas.has(i.codigo) ? 'checked' : ''} ${n ? 'disabled' : ''} onchange="marcarFila('${cod}', this.checked)"> Seleccionar</label>
       <button class="val-btn si" ${n ? 'disabled' : ''} onclick="validarFilas(['${cod}'])">✓ Validar</button>
