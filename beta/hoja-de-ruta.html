@@ -786,6 +786,9 @@
   .val-celda { display:flex; flex-direction:column; align-items:stretch; gap:6px; }
   .val-estado { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:700; color:var(--texto); line-height:1.3; }
   .val-nota { font-size:10.5px; color:var(--gris-texto); line-height:1.35; }
+  .corte-dialogo.guia-dialogo { width:min(1100px, 94vw); max-width:none; }
+  .guia-dialogo iframe { display:block; width:100%; aspect-ratio:16/9; max-height:74vh; border:0; border-radius:8px; background:#0A2540; }
+  .guia-dialogo a.btn-corte { text-decoration:none; }
   .val-nota.enviando { color:var(--azul); font-weight:700; }
   .val-marca { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; color:var(--texto); cursor:pointer; padding:3px 0; }
   .val-marca input, .fila-grupo input { width:15px; height:15px; accent-color:var(--azul); cursor:pointer; }
@@ -941,7 +944,8 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
         <span id="banner-modo-texto"></span>
       </div>
-      <button class="btn-salir-ogame" onclick="salirModo()">Salir de la edición</button>
+      <div style="display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end"><span id="banner-guias" style="display:contents"></span>
+        <button class="btn-salir-ogame" onclick="salirModo()">Salir de la edición</button></div>
     </div>
 
     <div class="page-header">
@@ -1637,6 +1641,29 @@ function cerrarAsignacion() {
   aplicarFiltros();   // lo que ve cada uno puede haber cambiado
 }
 
+// ── VIDEOS GUÍA ─────────────────────────────────────────────────────────────────
+// En la edición, según las funciones del usuario en el ciclo. Están en Drive (carpeta «Modulo Hoja de Ruta»), compartidos
+// con «Cualquier persona con el enlace». Para cambiar uno: Drive › Administrar versiones › Subir nueva versión (conserva el id).
+const GUIAS = [
+  { id: '1tfZ2vwF6SZluCET-7arBDrvEWcPmhbTp', para: 'unidades', titulo: 'Guía para las unidades: reportar y solicitar cambios', funciones: ['REGISTRAR', 'SOLICITAR'] },
+  { id: '1gS9gCEVZ39-ghljmsz7_XrPYwEMKd2k6', para: 'órganos', titulo: 'Guía para los órganos: validar o devolver', funciones: ['VALIDAR N1'] }
+];
+function dibujarGuias() {
+  const l = GUIAS.filter(g => g.funciones.some(f => hubTiene(cicloActivo(), f)));
+  document.getElementById('banner-guias').innerHTML = l.map(g =>
+    `<button class="btn-salir-ogame" onclick="verGuia('${g.para}')" title="${g.titulo}">▶ ${l.length > 1 ? 'Guía ' + g.para : 'Video guía'}</button>`).join('');
+}
+function verGuia(para) {
+  const g = GUIAS.find(x => x.para === para), url = 'https://drive.google.com/file/d/' + g.id;
+  const ov = dialogo('dialogo-guia', 'guia-dialogo', `<h3>${g.titulo}</h3>
+    <iframe src="${url}/preview" title="${g.titulo}" allow="autoplay; fullscreen" allowfullscreen></iframe>
+    <div class="corte-botones"><a class="btn-corte" href="${url}/view" target="_blank" rel="noopener">Abrir en otra pestaña</a>
+    <button class="btn-corte primario" onclick="cerrarGuia()">Cerrar</button></div>`);
+  ov.addEventListener('click', e => { if (e.target === ov) cerrarGuia(); });
+  ov.querySelector('button').focus();
+}
+function cerrarGuia() { document.getElementById('dialogo-guia')?.remove(); }
+
 function salirModo() {
   marcadas.clear();
   actualizarBarraLote();
@@ -1663,6 +1690,7 @@ function aplicarModo() {
     card.classList.remove('ogame-activa', 'modo-validacion', 'modo-edicion', 'modo-ogame');
   } else {
     banner.style.display = 'flex';
+    dibujarGuias();
     botones.style.display = 'none';
     card.classList.add('ogame-activa');
     card.classList.toggle('modo-validacion',   modoApp === 'validacion');
@@ -4482,7 +4510,7 @@ function exportarExcel() {
 }
 
 // ── CERRAR MODAL CON ESC ───────────────────────────────────────────────────────
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { cerrarModal(); cerrarLogin(); cerrarResumen(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { cerrarModal(); cerrarResumen(); cerrarGuia(); } });
 
 let clicIniciadoEnResumen = false;
 document.getElementById('resumen-overlay').addEventListener('mousedown', e => {
