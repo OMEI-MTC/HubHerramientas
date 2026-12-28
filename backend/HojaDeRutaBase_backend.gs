@@ -153,10 +153,11 @@ function procesarAccion_(d) {
       var parcial = !!(d.parcial && SIN_PUBLICAR[acc]);
       precargar_(HOJAS_DATOS_().filter(function (n) { return !(parcial && n === H.ACTUAL); }));
       var r = fn(u, d);
+      SpreadsheetApp.flush(); lock.releaseLock();   // ya está grabado: el siguiente no espera a que se arme esta respuesta
       // También si solo una parte del bloque se grabó: la página debe mostrar cómo quedó
       if (d.conDatos && (r.ok || (r.resultados || []).some(function (x) { return x.ok; }))) r.datos = accDatos_(u, { parcial: parcial });
       return r;
-    } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
+    } finally { if (lock.hasLock()) { SpreadsheetApp.flush(); lock.releaseLock(); } }
   } catch (err) {
     console.error(err && err.stack || err);
     return no_('Error: ' + (err && err.message || err));
@@ -447,28 +448,39 @@ function hitosAjenos_(enviados, vigentes) {
 
 
 // ── ACCIÓN: REGISTRAR (unidad) ─────────────────────────────────────────────
-// d = { cod, estado, hitos: [{ codhito, fecha, estado, motivo }] }
+// d = { cod, estado, hitos: [{ codhito, fecha, estado, motivo }] } · o varios a la vez: { items: [{ cod, estado, hitos }] }
 function accRegistrar_(u, d) {
-  var m = mesa_(), cod = txt_(d.cod), i = m.info[cod];
-  var err = permiso_(u, 'REGISTRAR', i, cod); if (err) return no_(err, { sinPermiso: true });
-  var corte = m.cortes[i.ciclo].abierto; if (!corte) return no_(sinCorte_(i.ciclo));
+  var items = d.items || [d]; if (!items.length) return no_('No hay registros por guardar.');
+  var m = mesa_(), res = [], hechos = [];
+  items.forEach(function (it) {
+    var cod = txt_(it.cod), err = registrarUno_(u, m, cod, it), rep = m.rep[cod];
+    if (err) { res.push({ cod: cod, ok: false, mensaje: err }); return; }
+    res.push({ cod: cod, ok: true, estado: rep['Estado'] }); hechos.push(rep['ID reporte']);
+  });
+  if (hechos.length) { guardarMesa_(m); anotar_(u, 'Registro', hechos.join(', ').slice(0, 5000)); }
+  if (!d.items) return res[0].ok ? { ok: true, estado: res[0].estado, mensaje: 'Registro guardado.' } : no_(res[0].mensaje);
+  var mal = res.filter(function (r) { return !r.ok; });
+  return { ok: !mal.length, resultados: res, mensaje: mal.length ? mal.map(function (r) { return r.cod + ': ' + r.mensaje; }).join(' | ') : 'Listo.' };
+}
+// Aplica un registro en memoria. Devuelve el error, sin haber cambiado nada, o ''.
+function registrarUno_(u, m, cod, d) {
+  var i = m.info[cod], err = permiso_(u, 'REGISTRAR', i, cod); if (err) return err;
+  var corte = m.cortes[i.ciclo].abierto; if (!corte) return sinCorte_(i.ciclo);
   var vig = m.vig[cod] || [], rep = m.rep[cod];
-  if (!rep && concluida_(vig, m.pub)) return no_('Hitos concluidos: todos los hitos de esta intervención están cumplidos, no se reporta en este corte.');
-  if (rep && rep['Estado'] === E_VAL) return no_('Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su validación.');
-  if (rep && rep['Estado'] === E_OG && !sinOrgano_(i.organo)) return no_('Este registro ya fue validado por el órgano: para corregirlo, el órgano debe devolverlo o retirar su validación.');
-  if (!txt_(d.estado)) return no_('Escribe el estado situacional.');
-  if ((err = hitosAjenos_(d.hitos, vig))) return no_(err);
+  if (!rep && concluida_(vig, m.pub)) return 'Hitos concluidos: todos los hitos de esta intervención están cumplidos, no se reporta en este corte.';
+  if (rep && rep['Estado'] === E_VAL) return 'Este registro ya fue validado por OGAME: para corregirlo, OGAME debe retirar su validación.';
+  if (rep && rep['Estado'] === E_OG && !sinOrgano_(i.organo)) return 'Este registro ya fue validado por el órgano: para corregirlo, el órgano debe devolverlo o retirar su validación.';
+  if (!txt_(d.estado)) return 'Escribe el estado situacional.';
+  if ((err = hitosAjenos_(d.hitos, vig))) return err;
   var hitos = hitosEfectivos_(vig, d.hitos, m.hrep[cod] || {}, m.pub);
-  if ((err = errorHitos_(hitos, nombresHitos_(vig), corte['Corte']))) return no_(err);
-  if (!rep) { rep = {}; m.reps.push(rep); }
+  if ((err = errorHitos_(hitos, nombresHitos_(vig), corte['Corte']))) return err;
+  if (!rep) { rep = m.rep[cod] = {}; m.reps.push(rep); }
   Object.assign(rep, { 'ID reporte': idReporte_(cod, corte['Corte']), 'Ciclo': i.ciclo, 'Corte': corte['Corte'], 'COD INTERNO': cod,
     'Unidad reportante': i.unidad, 'Estado situacional': txt_(d.estado), 'Estado': sinOrgano_(i.organo) ? E_OG : E_ORG, 'Observación': '',
     'Registrado por': u.usuario, 'Fecha de registro': ahora_(), 'Validado por el órgano': '', 'Fecha de validación del órgano': '',
     'Validado por OGAME': '', 'Fecha de validación OGAME': '', 'Correcciones': rep['Correcciones'] || '' });
   ponerHitos_(m, rep, hitos);
-  guardarMesa_(m);
-  anotar_(u, 'Registro', rep['ID reporte']);
-  return { ok: true, estado: rep['Estado'], mensaje: 'Registro guardado.' };
+  return '';
 }
 function sinCorte_(ciclo) { return 'No hay un corte ' + ciclo.toLowerCase() + ' abierto: el registro y la validación se habilitan cuando OGAME lo abra.'; }
 

@@ -786,6 +786,7 @@
   .val-celda { display:flex; flex-direction:column; align-items:stretch; gap:6px; }
   .val-estado { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:700; color:var(--texto); line-height:1.3; }
   .val-nota { font-size:10.5px; color:var(--gris-texto); line-height:1.35; }
+  .val-nota.enviando { color:var(--azul); font-weight:700; }
   .val-marca { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; color:var(--texto); cursor:pointer; padding:3px 0; }
   .val-marca input, .fila-grupo input { width:15px; height:15px; accent-color:var(--azul); cursor:pointer; }
   .val-marca.no { opacity:.5; cursor:default; }
@@ -1420,13 +1421,29 @@ async function cargarDatos() {
   }
 }
 // Guarda y deja la página con lo que quedó grabado. Los guardados van de uno en uno, en orden.
-let colaGuardado = Promise.resolve();
+// Mientras uno viaja, los reportes o validaciones que se van sumando esperan juntos y salen en un solo envío.
+let colaGuardado = Promise.resolve(), espera = null;   // espera: { accion, items, r } todavía sin salir
+const AGRUPABLES = ['registrar', 'validarOrgano', 'validarOgame'];
 function guardar(payload) {
-  const r = colaGuardado.then(() => postBackend({ ...payload, conDatos: true, parcial: true })).then(d => {
-    if (d._ms) console.log('[servidor]', payload.accion, d._ms + ' ms');
+  if (!AGRUPABLES.includes(payload.accion)) { espera = null; return encolar(() => payload); }
+  const cods = payload.items.map(x => x.cod);
+  if (espera && espera.accion === payload.accion && !espera.items.some(x => cods.includes(x.cod))) espera.items.push(...payload.items);
+  else {
+    const lote = espera = { accion: payload.accion, items: [...payload.items] };
+    lote.r = encolar(() => { if (espera === lote) espera = null; return { accion: lote.accion, items: lote.items }; });
+  }
+  return espera.r.then(d => {   // a cada envío, solo lo suyo
+    if (!d.resultados) return d;
+    const mal = d.resultados.filter(x => cods.includes(x.cod) && !x.ok);
+    return { ...d, ok: !mal.length, mensaje: mal.map(x => (cods.length > 1 ? x.cod + ': ' : '') + x.mensaje).join(' | ') };
+  });
+}
+function encolar(armar) {
+  const r = colaGuardado.then(() => { const p = armar(); return postBackend({ ...p, conDatos: true, parcial: true }).then(d => {
+    if (d._ms) console.log('[servidor]', p.accion, (p.items || []).length || '', d._ms + ' ms');
     if (d.datos && d.datos.ok) { aplicarDatos({ ...base, ...d.datos }); aplicarFiltros(); }   // lo que no cambió no viene de nuevo
     return d;
-  });
+  }); });
   colaGuardado = r.catch(() => {});
   return r;
 }
@@ -1434,10 +1451,10 @@ function guardar(payload) {
 // — Envíos en segundo plano —
 // La ventana se cierra al enviar y se puede seguir trabajando. Si algo falla, el aviso queda con lo escrito para reintentar.
 let envios = [], nEnvio = 0;
-function enviarEnSegundoPlano(rotulo, payload, exito, { alCambiar, corregir } = {}) {
+function enviarEnSegundoPlano(rotulo, payload, exito, { alEnviar, alCambiar, corregir } = {}) {
   const e = { n: ++nEnvio, rotulo, error: '', alCambiar, corregir };
   e.ir = async () => {
-    e.error = ''; dibujarEnvios();
+    e.error = ''; dibujarEnvios(); if (alEnviar) alEnviar();
     try {
       const d = await guardar(payload);
       if (!d.ok) throw new Error(d.mensaje || 'No se pudo guardar.');
@@ -1451,7 +1468,9 @@ function enviarEnSegundoPlano(rotulo, payload, exito, { alCambiar, corregir } = 
 function dibujarEnvios() {
   let c = document.getElementById('envios');
   if (!c) { c = document.createElement('div'); c.id = 'envios'; c.setAttribute('role', 'status'); document.body.appendChild(c); }
-  c.innerHTML = envios.map(e => `<div class="envio${e.error ? ' error' : ''}"><div><b>${e.error ? 'No se envió: ' : 'Enviando: '}</b>${esc(e.rotulo.length > 90 ? e.rotulo.slice(0, 88) + '…' : e.rotulo)}${e.error ? `<div class="envio-error">${esc(e.error)}</div>` : ''}</div>
+  // Hasta dos en curso se muestran por su nombre; más, en una sola línea para no tapar la lista
+  const curso = envios.filter(e => !e.error), juntos = curso.length > 2;
+  c.innerHTML = (juntos ? `<div class="envio"><div><b>Enviando ${curso.length} cambios</b> · puedes seguir trabajando</div></div>` : '') + envios.filter(e => e.error || !juntos).map(e => `<div class="envio${e.error ? ' error' : ''}"><div><b>${e.error ? 'No se envió: ' : 'Enviando: '}</b>${esc(e.rotulo.length > 90 ? e.rotulo.slice(0, 88) + '…' : e.rotulo)}${e.error ? `<div class="envio-error">${esc(e.error)}</div>` : ''}</div>
     ${e.error ? `<div class="envio-botones"><button class="btn-corte" onclick="descartarEnvio(${e.n})">Descartar</button><button class="btn-corte primario" onclick="envios.find(x=>x.n===${e.n}).ir()">Reintentar</button>${e.corregir ? `<button class="btn-corte" onclick="corregirEnvio(${e.n})">Corregir</button>` : ''}</div>` : ''}</div>`).join('');
 }
 function descartarEnvio(n) { const e = envios.find(x => x.n === n); envios = envios.filter(x => x !== e); dibujarEnvios(); if (e.alCambiar) e.alCambiar(n); }
@@ -3624,7 +3643,7 @@ function celdaValidacion(i, est) {
     ${nota ? `<div class="val-nota">${nota}</div>` : ''}
     ${e === 'observado' && est.observacion ? `<div class="val-obs-texto">${esc(est.observacion)}</div>` : ''}
     ${puedeVerCorte() ? `<div class="val-nota">${hubAsignado(i) ? 'Responsable: <b>' + esc(i.respOgame) + '</b>' : 'Sin responsable asignado'}</div>` : ''}
-    ${enviando.has(i.codigo) ? '<div class="val-nota">Enviando…</div>' : ''}
+    ${enviando.has(i.codigo) ? '<div class="val-nota enviando">Enviando…</div>' : ''}
     ${tocaValidar(i) ? `<label class="val-marca${n ? ' no' : ''}"><input type="checkbox" ${marcadas.has(i.codigo) ? 'checked' : ''} ${n ? 'disabled' : ''} onchange="marcarFila('${cod}', this.checked)"> Seleccionar</label>
       <button class="val-btn si" ${n ? 'disabled' : ''} onclick="validarFilas(['${cod}'])">✓ Validar</button>
       <button class="val-btn" onclick="abrirDevolver('${cod}')" title="Devolver a la unidad con una observación">↩ Devolver</button>
@@ -3644,11 +3663,12 @@ function actualizarBarraLote() {
   document.getElementById('lote-bar').classList.toggle('visible', n > 0);
 }
 
-function enviarValidacion(items, rotulo, exito, corregir) {
-  items.forEach(x => { enviando.add(x.cod); marcadas.delete(x.cod); });
-  renderTabla();
-  enviarEnSegundoPlano(rotulo, { accion: accionNivel(), items }, () => exito,
-    { corregir, alCambiar: () => { items.forEach(x => enviando.delete(x.cod)); renderTabla(); } });
+function enviarValidacion(items, rotulo, exito, corregir) { enviarFilas(accionNivel(), items, rotulo, exito, corregir); }
+// La fila queda «Enviando…» y no se puede volver a editar hasta que el servidor responda
+function enviarFilas(accion, items, rotulo, exito, corregir) {
+  enviarEnSegundoPlano(rotulo, { accion, items }, () => exito,
+    { corregir, alEnviar: () => { items.forEach(x => { enviando.add(x.cod); marcadas.delete(x.cod); }); renderTabla(); },
+      alCambiar: () => { items.forEach(x => enviando.delete(x.cod)); renderTabla(); } });
 }
 const nombreDe = cod => intervenciones.find(i => i.codigo === cod)?.nombre || cod;
 function validarFilas(cods) {
@@ -3697,6 +3717,7 @@ function registroAnteriorAlCorte(codigo, est) {
 function bloqueoLapiz(interv, est, acc) {
   acc = acc || accionLapiz(interv);
   const ciclo = cicloDe(interv);
+  if (enviando.has(interv.codigo)) return 'Se está enviando lo último que guardaste: espera un momento.';
   if (corteCerrado(ciclo)) return `No hay un corte ${ciclo.toLowerCase()} abierto: el registro se habilita cuando OGAME lo abra.`;
   if (esConcluida(interv)) return 'Hitos concluidos: todos sus hitos de seguimiento están cumplidos. No se reporta; queda con lo que está.';
   const tiene = !!(est && est.fechaReg);
@@ -3843,13 +3864,8 @@ function prepararBotonesEdicion() {
   rotularGuardar();
 }
 ['input', 'change'].forEach(ev => document.getElementById('modal-overlay').addEventListener(ev, () => { if (intervModal && accionModal) rotularGuardar(); }));
-async function guardarRegistro() {
+function guardarRegistro() {
   if (!intervModal) return;
-
-  const btn = document.getElementById('btn-guardar');
-  btn.disabled = true;
-  btn.textContent = 'Guardando…';
-  const restaurar = () => { if (intervModal) rotularGuardar(); };
 
   // recoger datos del modal
   const hitos = [];
@@ -3889,7 +3905,6 @@ async function guardarRegistro() {
     primerError.focus();
     primerError.scrollIntoView({ block: 'center', behavior: 'smooth' });
     mostrarToast('Indica el motivo de reprogramación de los hitos marcados como «Reprogramado».', 'error');
-    restaurar();
     return;
   }
 
@@ -3908,7 +3923,6 @@ async function guardarRegistro() {
   if (nIncoh) {
     if (primerFecha) primerFecha.scrollIntoView({ block: 'center', behavior: 'smooth' });
     mostrarToast(`Revisa ${nIncoh === 1 ? 'la fecha de 1 hito' : 'las fechas de ' + nIncoh + ' hitos'}: no es coherente con su estado.`, 'error');
-    restaurar();
     return;
   }
 
@@ -3916,27 +3930,27 @@ async function guardarRegistro() {
   if (!estado) {
     mostrarToast('Escribe el estado situacional.', 'error');
     document.getElementById('m-estado').focus();
-    restaurar();
     return;
   }
-  const payload = accionModal !== 'registrar'
-    ? { accion: accionModal === 'n2' ? 'validarOgame' : 'validarOrgano', items: [{ cod, decision: 'Validado', validar: true, estado, hitos }] }
-    : { accion: 'registrar', cod, estado, hitos };
-
-  try {
-    const data = await guardar(payload);
-    if (data.ok) {
-      cerrarModal();
-      mostrarToast(payload.accion === 'registrar' ? 'Registro guardado correctamente' : 'Validado', 'exito');
-    } else {
-      mostrarToast(data.mensaje || 'No se pudo guardar. Intenta de nuevo.', 'error');
-    }
-  } catch (e) {
-    mostrarToast(e.message, 'error');
-    console.error(e);
-  } finally {
-    restaurar();
+  const reg = accionModal === 'registrar', escrito = { estado, hitos };
+  const item = reg ? { cod, estado, hitos } : { cod, decision: 'Validado', validar: true, estado, hitos };
+  cerrarModal();
+  enviarFilas(reg ? 'registrar' : accionNivel(), [item], (reg ? 'Reporte · ' : 'Validar · ') + nombreDe(cod), reg ? 'Registro guardado' : 'Validado', err => reabrirReporte(cod, escrito, err));
+}
+// Si no se pudo guardar, la ventana vuelve a abrirse con lo que se había escrito
+function reabrirReporte(cod, escrito, error) {
+  abrirModal(cod);
+  if (intervModal && document.getElementById('tab-reporte').disabled !== true) {
+    document.getElementById('m-estado').value = escrito.estado;
+    escrito.hitos.forEach(h => {
+      const tr = document.querySelector(`#modal-hitos-body [data-codhito="${CSS.escape(h.codhito)}"]`)?.closest('tr'); if (!tr) return;
+      const [mes, anio] = h.fecha.split('-'), sel = tr.querySelector('.hito-estado');
+      tr.querySelector('.hito-mes').value = mes ? MESES_ABR.indexOf(mes) + 1 : ''; tr.querySelector('.hito-anio').value = anio ? '20' + anio : '';
+      sel.value = h.estado; tr.nextElementSibling.querySelector('.hito-motivo').value = h.motivo; cambioEstadoHito(sel);
+    });
+    rotularGuardar();
   }
+  if (error) mostrarToast(error, 'error');
 }
 
 // ── TOAST ──────────────────────────────────────────────────────────────────────
